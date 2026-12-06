@@ -1,6 +1,6 @@
 # Tiny War
 
-A two-player pixelated Three.js castle duel. Create a room, send the invite to a friend and keep the host tab open during the match. Each player deploys soldiers from their own device.
+A pixelated Three.js castle duel. Choose **Play against AI** to command blue against a computer-controlled red castle. For multiplayer, create a room, send the invite to a friend and keep the host tab open during the match.
 
 ## Hosting
 

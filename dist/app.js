@@ -2,6 +2,7 @@ import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './ga
 import {battlefield} from './art.js?v=village1';
 import {village, updateVillage} from './village.js?v=reserves1';
 import {connect, request} from './peer.js';
+import {createOpponent} from './opponent.js';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board');
@@ -13,13 +14,15 @@ let game = create(), send, inviteLink, disconnectReason, ended = false;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
 let selected = null;
+let opponent = null;
+const playing = () => Boolean(opponent || send);
 const houses = village(el('houses'),team,type=>{
   selected=type;
   note('Place your '+type+' squad on your half.');
 },(type,e)=>{
   if(document.elementFromPoint(e.clientX,e.clientY)===board) place(e,type);
 },type=>{
-  if (!send) return;
+  if (!playing()) return;
   if (team===0) upgrade(game,team,type);
   else send({type:'upgrade',troop:type});
 });
@@ -46,14 +49,26 @@ function action(label, run) {
   actions.append(b);
 }
 function lobby() {
-  dialog(inviteId ? 'Join castle duel' : 'Challenge a friend', inviteId
+  dialog(inviteId ? 'Join castle duel' : 'Choose your opponent', inviteId
     ? 'Command the red castle on this device. The duel begins when both players connect.'
-    : 'Create a room and send the invite to a friend. Each of you commands one castle on your own device.');
-  if (!renderer || !window.RTCPeerConnection) {
-    el('mdesc').textContent = 'Open this game in a browser with WebGL and WebRTC enabled.';
+    : 'Command the blue castle against the AI, or create a room to challenge a friend.');
+  if (!renderer) {
+    el('mdesc').textContent = 'Open this game in a browser with WebGL enabled.';
+    return;
+  }
+  if (!inviteId) action('Play against AI', startSolo);
+  if (!window.RTCPeerConnection) {
+    el('mdesc').textContent = inviteId ? 'Joining a room requires WebRTC.' : 'Play against the AI on this device. Multiplayer requires WebRTC.';
     return;
   }
   action(inviteId ? 'Join as red' : 'Create room', start);
+}
+function startSolo() {
+  reset();
+  opponent = createOpponent();
+  selected = null;
+  el('players').textContent = 'Blue · vs AI';
+  note('You command blue. The AI commands red.');
 }
 function invite() {
   dialog('Invite your opponent', publicHosting ? 'Send this link to your opponent and keep this page open while they join.' : 'Share this link with a friend on the same network. Keep this page open while they join.');
@@ -116,6 +131,12 @@ function rematch() {
 }
 function result() {
   ended = true;
+  if (opponent) {
+    dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'You win' : 'AI wins', 'The duel is over.');
+    action('Play again', startSolo);
+    action('Leave duel', () => location.assign(location.pathname));
+    return;
+  }
   dialog(game.winner === 2 ? 'Draw' : names[game.winner] + ' castle wins',
     myVote ? 'Waiting for your opponent to accept.' : theirVote ? 'Your opponent wants a rematch.' : 'The duel is over.');
   if (!myVote) action('Play again', () => {
@@ -141,7 +162,7 @@ function receive(msg) {
   }
 }
 function place(e,type=selected) {
-  if (!send || game.winner!==null) return;
+  if (!playing() || game.winner!==null) return;
   if (!type) return note('Select a ready squad in your village.');
   const p=renderer.point(e);
   if (!p || !openGround(team,p.x,p.z)) return note('Choose open ground on your half.');
@@ -152,7 +173,7 @@ function place(e,type=selected) {
 board.onclick=e=>place(e);
 el('options').onclick = () => {
   if (disconnectReason) return disconnected(disconnectReason);
-  if (!send) return inviteLink ? invite() : lobby();
+  if (!playing()) return inviteLink ? invite() : lobby();
   if (game.winner !== null) return result();
   dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');
   action('Resume duel', () => menu.close());
@@ -161,9 +182,10 @@ el('options').onclick = () => {
 document.body.classList.toggle('red-player', team === 1);
 let ticks = 0;
 setInterval(() => {
-  if (!send || team !== 0) return;
+  if (!playing() || team !== 0 || (opponent && menu.open)) return;
+  opponent?.(game);
   step(game, .05);
-  if (++ticks % 2 === 0) send({type:'state',game});
+  if (send && ++ticks % 2 === 0) send({type:'state',game});
 }, 50);
 function frame(now) {
   renderer?.draw(game, team);
@@ -171,11 +193,11 @@ function frame(now) {
     el(id).firstChild.nodeValue = game.hp[i] + ' ';
     el(id+'bar').style.width = game.hp[i] + '%';
   }
-  updateVillage(houses,game,team,selected,Boolean(send) && game.winner===null,troops,MAX_LEVEL);
+  updateVillage(houses,game,team,selected,playing() && game.winner===null,troops,MAX_LEVEL);
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
-  if (now > noteUntil) el('hint').textContent = send ? 'Drag a squad from your village onto your half.' : 'Waiting for a peer-to-peer duel.';
-  if (send && game.winner !== null && !ended) result();
+  if (now > noteUntil) el('hint').textContent = playing() ? 'Drag a squad from your village onto your half.' : 'Open the match menu to play.';
+  if (playing() && game.winner !== null && !ended) result();
   requestAnimationFrame(frame);
 }
 lobby();
