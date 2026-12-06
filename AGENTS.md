@@ -8,7 +8,7 @@ The source branch is `main`. GitHub Pages serves the root of `gh-pages`. The fil
 
 ## Know which rules you are changing
 
-At the time of writing, the published source was `15fd540` (`army2`). The working tree also contained the `collisions1` revision. The mechanics below describe **that working tree**. The published revision had a 48 × 70 field, level-one training times of 10/12/15 seconds, and three house levels. Use `git diff HEAD -- dist` for pending changes and `git show <commit>:dist/game.js` for the balance of a particular release.
+These rules were checked against the deployed `collisions1` game, source commit `1624d96`. Use `git diff HEAD -- dist` for pending changes and `git show <commit>:dist/game.js` for the balance of a particular release.
 
 | File | Responsibility |
 | --- | --- |
@@ -37,7 +37,25 @@ At the time of writing, the published source was `15fd540` (`army2`). The workin
 | Archery lodge · archer | 10 | 18 s | 12 | 3 | 1.9 | 5 advancing, 8 holding | 1.2 s |
 | Stables · cavalry | 5 | 23 s | 26 | 4, plus 2 vs archers | 4.2 | 1.35 | 0.9 s |
 
-Each unit chooses its own target. Advancing units generally engage the nearest enemy within six tiles and otherwise approach the opposing castle. Archers deal damage on arrow impact. Holding archers stay in place and use their extended range. Cavalry prefers nearby archers until an enemy engages it in melee. Use `troopStats(type, level).size` for squad headcount. The raw `batch` field is an input to the size formula.
+### Scaling from level 1 to level 10
+
+Apply each increment once per level above 1. Squad size increases by one for every house level. Level 1 has zero resistance. HP, speed, attack interval, collision radius and the cavalry bonus stay constant.
+
+| Troop | Training time per level | Damage per level | Resistance per level | Range per level | Collision radius |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Soldier | −0.25 s | +0.10 | +2.7 percentage points | 0 | 0.52 |
+| Archer | −0.60 s | +0.28 | +1.8 percentage points | +0.30 tiles in either stance | 0.50 |
+| Cavalry | −0.80 s | +0.50 | +2.4 percentage points | 0 | 0.74 |
+
+At level 10 this produces 29 soldiers in 12.75 s, 19 archers in 12.6 s, or 14 riders in 15.8 s. Use `troopStats(type, level)` for the effective stats. The raw `batch` value feeds the formula `size = 5 × batch + level − 1`.
+
+### Combat and placement details
+
+- Advancing troops acquire the nearest enemy within the greater of six tiles and their attack range. Holding archers acquire targets within their hold range. Cavalry prefers an archer within six tiles unless another enemy is already within the rider’s melee range.
+- Collision clearance can extend troop-to-troop reach to the sum of both radii plus 0.08 tiles. Castle attacks use the closest point on the castle’s 5.4 × 3.7 footprint. Units route around obstructing castles. Moving units yield to holding archers during separation.
+- Archer and tower shots resolve against the original target ID after `max(0.18 s, distance / 14)`. On impact, troop HP loss is capped at remaining HP and reduced by resistance. The team earns upgrade progress for actual HP removed, including by its towers. Excess progress above 200 is discarded until the team spends its charge.
+- The village counter includes the entire reserve. When more than four squads are waiting, the animated yard depicts the oldest two and newest two. To spend a ready upgrade, use the upgrade button or right-click its house. Right-clicking the battlefield with archers selected issues the hold deployment instead.
+- On each AI order, red attempts one affordable upgrade, then deploys one available squad. Its default priority is soldiers, archers, cavalry. A blue archer at z < 3 changes that order to cavalry, soldiers, archers. Red targets the deepest blue incursion on its side, or the detected archer when sending cavalry. AI archers deploy behind the front line in advancing stance.
 
 ## Run and check a change
 
