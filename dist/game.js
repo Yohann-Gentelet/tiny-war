@@ -7,11 +7,11 @@ export const troops = {soldier, archer, cavalry};
 
 const castleBow = {range:7, damage:4, interval:1.5};
 export const MAX_LEVEL = 3;
-function newHouse(type) {
-  return {level:1, stock:[troops[type].batch], progress:0, deployed:0};
+function newHouse() {
+  return {level:1, stock:[], progress:0, deployed:0};
 }
 export function create() {
-  const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse(type)]));
+  const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
   return {time:0, hp:[100,100], castleReady:[0,0], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
 }
 export function upgrade(s,team,type) {

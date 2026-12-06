@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,DEPLOY_LINE} from './game.js?v=thirds1';
+import {W,H,CASTLE_Z,DEPLOY_LINE} from './game.js?v=training1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));

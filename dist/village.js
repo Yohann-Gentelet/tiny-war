@@ -10,7 +10,7 @@ function yardTroops(house,time,training) {
     const batch=first+index;
     for(let i=0;i<house.stock[index];i++){
       const seed=batch*13+i*7;
-      const age=time-batch*training-i*.19+(batch===0?3.5:0);
+      const age=time-batch*training-i*.19;
       if(age<0)continue;
       const anchorX=74+((batch*43+i*19)%83);
       const anchorY=20+((batch*17+i*11)%30);
