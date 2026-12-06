@@ -1,8 +1,8 @@
-import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=reserves1';
-import {battlefield} from './art.js?v=village1';
-import {village, updateVillage} from './village.js?v=reserves1';
+import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=cavalry1';
+import {battlefield} from './art.js?v=cavalry1';
+import {village, updateVillage} from './village.js?v=cavalry1';
 import {connect, request} from './peer.js';
-import {createOpponent} from './opponent.js';
+import {createOpponent} from './opponent.js?v=cavalry1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board');
@@ -151,7 +151,7 @@ function receive(msg) {
   if (team === 0 && msg.type === 'deploy') deploy(game, 1, msg.x, msg.z, msg.troop);
   if (team === 0 && msg.type === 'upgrade') upgrade(game, 1, msg.troop);
   if (team === 1 && msg.type === 'state') {
-    if (!msg.game.villages) return disconnected('Both players need the village update. Refresh and create a new room.');
+    if (!msg.game.villages?.[0]?.cavalry) return disconnected('Both players need the cavalry update. Refresh and create a new room.');
     game = msg.game;
   }
   if (team === 1 && msg.type === 'restart') reset();

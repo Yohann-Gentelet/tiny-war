@@ -1,14 +1,15 @@
 export const W = 32, H = 50, CASTLE_Z = 21;
 export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:10, batch:4};
 export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, training:12, batch:2};
-export const troops = {soldier, archer};
+export const cavalry = {hp:26, attack:4, archerBonus:2, speed:4.2, range:1.35, interval:.9, training:15, batch:1};
+export const troops = {soldier, archer, cavalry};
 
 export const MAX_LEVEL = 3;
 function newHouse(type) {
   return {level:1, stock:[troops[type].batch], progress:0, deployed:0};
 }
 export function create() {
-  const village = () => ({soldier:newHouse('soldier'), archer:newHouse('archer')});
+  const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse(type)]));
   return {time:0, hp:[100,100], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
 }
 export function upgrade(s,team,type) {
@@ -61,12 +62,15 @@ export function step(s, dt) {
   }
   for (const u of s.units) {
     const stats = troops[u.type ?? 'soldier'];
-    let foe=null, best=36;
+    let foe=null, best=36, nearestArcher=null, archerDistance=36;
     for (const v of s.units) {
       if (u.team===v.team) continue;
       const d=(u.x-v.x)**2+(u.z-v.z)**2;
+      if (u.type==='cavalry' && v.type==='archer' && d<archerDistance) {nearestArcher=v; archerDistance=d;}
       if (d<best) {best=d; foe=v;}
     }
+    // A rider can pursue a bowman until another enemy engages it in melee.
+    if (nearestArcher && best>stats.range**2) foe=nearestArcher;
     const enemy=1-u.team, x=foe?.x??0, z=foe?.z??(enemy===0?CASTLE_Z:-CASTLE_Z);
     const dx=x-u.x, dz=z-u.z, distance=Math.hypot(dx,dz);
     const reach=stats.range+(foe?0:.95);
@@ -81,7 +85,10 @@ export function step(s, dt) {
       if (u.type==='archer') {
         s.arrows.push({id:++s.serial,team:u.team,target:foe?.id??null,x:u.x,z:u.z,toX:x,toZ:z,
           start:s.time,end:s.time+Math.max(.18,distance/14)});
-      } else strike(foe?.id??null,enemy,stats.attack);
+      } else {
+        const bonus=u.type==='cavalry' && foe?.type==='archer' ? cavalry.archerBonus : 0;
+        strike(foe?.id??null,enemy,stats.attack+bonus);
+      }
     }
   }
   s.arrows=s.arrows.filter(arrow=>{

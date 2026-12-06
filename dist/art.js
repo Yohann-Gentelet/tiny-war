@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z} from './game.js?v=village1';
+import {W,H,CASTLE_Z} from './game.js?v=cavalry1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -22,6 +22,17 @@ function soldierModel(team, type='soldier') {
     mesh.position.set(x, y, z);
     mesh.scale.set(width, height, depth);
     figure.add(mesh);
+  }
+  if (type === 'cavalry') {
+    for (const x of [-.23,.23]) for (const z of [-.38,.38]) part(box,x,.26,z,.18,.50,.20);
+    part(round,0,.63,0,.40,.34,.76);
+    part(box,0,.94,.46,.34,.59,.31);
+    part(round,0,1.19,.66,.23,.25,.35);
+    for (const x of [-.17,.17]) part(hood,x,1.44,.55,.18,.40,.18);
+    part(round,0,1.15,-.13,.28,.39,.26);
+    part(helmet,0,1.56,-.10,.81,.82,.77);
+    part(box,0,.56,-.70,.16,.5,.16);
+    return figure;
   }
   for (const x of [-.23, .23]) part(round, x, .18, .07, .18, .18, .24);
   part(round, 0, .64, 0, .42, .50, .34);
