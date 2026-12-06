@@ -1,4 +1,5 @@
-import {MAX_LEVEL, squadCount, troopStats, upgradeCost, upgradesRemaining} from './game.js?v=upgrade-cost1';
+import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeCost, upgradesRemaining} from './game.js?v=strategy1';
+import {SPECIALIZATIONS, specializedTraining} from './specializations.js?v=strategy1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
 // Derive poses from match time so snapshots, pauses and rematches stay in sync.
@@ -83,11 +84,24 @@ function drawYard(canvas,type,team,house,time,training) {
     else {poly(color,[[x-4,y-3],[x,y-9],[x+5,y-3]]);rect(shade,x+6,y-2,2,6);}
   }
 }
-export function village(container,team,onSelect,onDrop,onUpgrade) {
+export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,onSpecialize}) {
   const views=[];
   for(const [type,title] of [['soldier','Barracks'],['archer','Archery lodge'],['cavalry','Stables']]){
     const house=document.createElement('section');house.className='house';
     house.innerHTML='<div class="house-head"><kbd aria-hidden="true"></kbd><h2></h2><small></small></div><button class="yard" aria-pressed="false"><canvas width="180" height="64"></canvas><span class="selection-badge" aria-hidden="true" hidden>Selected</span></button><div class="house-details"><span class="house-meta"></span><button class="upgrade"></button></div><div class="training"><i></i></div><span class="train-label"></span>';
+    house.insertAdjacentHTML('beforeend',`
+      <details class="house-action rush" hidden>
+        <summary>Finish training</summary>
+        <p class="rush-preview"></p>
+        <button type="button" class="spend">Spend charge</button>
+      </details>
+      <details class="house-action specialize" hidden>
+        <summary>Choose specialization</summary>
+        <div class="role-options"></div>
+        <p class="role-preview"></p>
+        <button type="button" class="commit-role" disabled>Choose for this match</button>
+      </details>
+      <p class="chosen-role" hidden></p>`);
     container.append(house);house.querySelector('h2').textContent=title;
     house.querySelector('kbd').textContent=squadKeys[type];
     const yard=house.querySelector('.yard'), canvas=yard.firstChild, upgrade=house.querySelector('.upgrade');
@@ -103,16 +117,40 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
       if(!drag||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&!drag.badge)return;
       if(!drag.badge){drag.badge=document.createElement('div');drag.badge.className='drag-squad';drag.badge.textContent=yard.getAttribute('aria-label');document.body.append(drag.badge);}
       drag.badge.style.left=e.clientX+'px';drag.badge.style.top=e.clientY+'px';
+      onDrag(e);
     };
     yard.onpointerup=e=>{if(drag?.badge){drag.badge.remove();onDrop(type,e);}drag=null;};
-    yard.onlostpointercapture=()=>{drag?.badge?.remove();drag=null;};
+    yard.onlostpointercapture=()=>{drag?.badge?.remove();drag=null;onDrag(null);};
     upgrade.onclick=()=>onUpgrade(type);
     house.oncontextmenu=e=>{
       if(e.button!==2||upgrade.disabled)return;
       e.preventDefault();
       upgrade.click();
     };
-    views.push({type,house,yard,canvas,upgrade,selection:house.querySelector('.selection-badge'),level:house.querySelector('small'),meta:house.querySelector('.house-meta'),bar:house.querySelector('.training i'),label:house.querySelector('.train-label'),key:''});
+    const rush=house.querySelector('.rush'), rushPreview=house.querySelector('.rush-preview');
+    rush.querySelector('.spend').onclick=()=>onRush(type);
+    const specialize=house.querySelector('.specialize'), roleOptions=house.querySelector('.role-options');
+    const rolePreview=house.querySelector('.role-preview'), commitRole=house.querySelector('.commit-role');
+    const view={type,house,yard,canvas,upgrade,rush,rushPreview,specialize,rolePreview,
+      selectedRole:null,commitRole,chosenRole:house.querySelector('.chosen-role'),
+      selection:house.querySelector('.selection-badge'),level:house.querySelector('small'),
+      meta:house.querySelector('.house-meta'),bar:house.querySelector('.training i'),
+      label:house.querySelector('.train-label'),key:''};
+    for (const [id,role] of Object.entries(SPECIALIZATIONS[type])) {
+      const option=document.createElement('button');
+      option.type='button';
+      option.textContent=role.name;
+      option.setAttribute('aria-pressed','false');
+      roleOptions.append(option);
+      option.onclick=()=>{
+        view.selectedRole=id;
+        rolePreview.textContent=role.description;
+        commitRole.disabled=false;
+        for (const button of roleOptions.children) button.setAttribute('aria-pressed',String(button===option));
+      };
+    }
+    commitRole.onclick=()=>onSpecialize(type,view.selectedRole);
+    views.push(view);
   }
   return views;
 }
@@ -132,16 +170,39 @@ export function updateVillage(views,game,team,selected,playing){
     const h=game.villages[team][v.type], n=squadCount(h.stock[0]);
     const locked=h.level===0;
     const stats=troopStats(v.type,locked?1:h.level);
-    const remaining=Math.ceil(stats.training-h.progress);
+    const duration=locked ? stats.training : trainingTime(v.type,h);
+    const remaining=Math.max(0,Math.ceil(duration-h.progress));
+    const rush=playing && rushTrainingPreview(game,team,v.type);
+    v.rush.hidden=!rush;
+    if (rush) {
+      const deferred=h.level<MAX_LEVEL ? `Level ${h.level+1} ${v.house.querySelector('h2').textContent} upgrade deferred.` : 'The charge could upgrade another house.';
+      const seconds=Math.max(.1,Math.ceil(rush.secondsSaved*10)/10);
+      const message=`${rush.count} troops ready now · ${seconds}s saved. ${deferred}`;
+      if (v.rushPreview.textContent!==message) v.rushPreview.textContent=message;
+    } else if (v.rush.open) v.rush.open=false;
+    const specialization=SPECIALIZATIONS[v.type][h.specialization];
+    v.specialize.hidden=!playing||h.level<3||Boolean(specialization);
+    v.chosenRole.hidden=!specialization;
+    if (specialization && v.chosenRole.textContent!==specialization.name) {
+      v.chosenRole.textContent=specialization.name;
+      v.chosenRole.title=specialization.description;
+    }
+    if (h.level<3 && v.selectedRole) {
+      v.specialize.open=false;
+      v.selectedRole=null;
+      v.commitRole.disabled=true;
+      v.rolePreview.textContent='';
+      for (const option of v.specialize.querySelectorAll('[aria-pressed]')) option.setAttribute('aria-pressed','false');
+    }
     const total=h.stock.reduce((units,squad)=>units+squadCount(squad),0);
     const isSelected=!locked&&selected===v.type;
-    const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected].join('|');
+    const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected,h.specialization].join('|');
     const frame=Math.floor(game.time*12);
     if(frame!==v.frame || key!==v.key){
-      drawYard(v.canvas,v.type,team,h,game.time,stats.training);
+      drawYard(v.canvas,v.type,team,h,game.time,duration);
       v.frame=frame;
     }
-    v.bar.style.width=(h.progress/stats.training*100)+'%';
+    v.bar.style.width=(h.progress/duration*100)+'%';
     if(key===v.key)continue;
     v.key=key;
     v.level.textContent=locked?'Locked':'LV '+h.level+'/'+MAX_LEVEL;
@@ -165,7 +226,8 @@ export function updateVillage(views,game,team,selected,playing){
     const attack=formatStat(preview.attack);
     const resistance=formatStat(preview.resistance*100);
     const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)' : '';
-    v.upgrade.title=(maxed?'Level ':locked?'Unlock at level ':'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '+formatStat(preview.training)+'s training · '+attack+' attack · '+resistance+'% resistance'+range;
+    const previewTraining=specializedTraining(v.type,h.specialization,preview.training);
+    v.upgrade.title=(maxed?'Level ':locked?'Unlock at level ':'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '+formatStat(previewTraining)+'s training · '+attack+' attack · '+resistance+'% resistance'+range;
     v.label.textContent=locked?'Costs 1 upgrade':!playing?'Awaiting duel':'Next '+stats.size+' in '+remaining+'s';
   }
 }

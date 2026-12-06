@@ -28,7 +28,8 @@ export function publicRoom(opponent, onInvite, onOpen, onMessage, onClose) {
     connection.on('close', () => stop('Your opponent disconnected.'));
   }
   peer.on('open', id => {
-    if (opponent) accept(peer.connect(opponent, {reliable:true, serialization:'json'}));
+    // The binary channel chunks snapshots when the battlefield outgrows one message.
+    if (opponent) accept(peer.connect(opponent, {reliable:true, serialization:'binary'}));
     else onInvite(id);
   });
   peer.on('connection', connection => {

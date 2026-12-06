@@ -1,8 +1,12 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=upgrade-cost1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=strategy1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
+const militiaPaint = ['#648d8b','#a67868'].map(color=>new T.MeshLambertMaterial({color,flatShading:true}));
+const metalPaint = new T.MeshLambertMaterial({color:'#d2c4a0',flatShading:true});
+const timberPaint = new T.MeshLambertMaterial({color:'#73543a',flatShading:true});
+const stonePaint = new T.MeshLambertMaterial({color:'#c6b898',flatShading:true});
 const round = new T.SphereGeometry(1, 12, 8);
 
 // A single curved profile gives the pawn a rounded helmet and a short brim.
@@ -16,13 +20,18 @@ const bow = new T.TorusGeometry(.46,.075,4,10,Math.PI);
 const arrowShape = new T.ConeGeometry(.105,.64,5);
 const arrowPaint = new T.MeshBasicMaterial({color:0xffe5a0});
 const holdRing = new T.RingGeometry(.33,.46,12).rotateX(-Math.PI/2);
-function soldierModel(team, type='soldier', hold=false) {
+const captureRing = new T.RingGeometry(.94,1,48).rotateX(-Math.PI/2);
+const spawnRing = new T.RingGeometry(.98,1,48).rotateX(-Math.PI/2);
+const shieldShape = new T.CylinderGeometry(.56,.56,.15,6).rotateX(Math.PI/2);
+const postShape = new T.ConeGeometry(.19,.44,5);
+function soldierModel(team, type='soldier', hold=false, role, planted=false) {
   const figure = new T.Group();
-  function part(geometry, x, y, z, width, height, depth) {
-    const mesh = new T.Mesh(geometry, soldierPaint[team]);
+  function part(geometry, x, y, z, width, height, depth, material=role==='militia' ? militiaPaint[team] : soldierPaint[team]) {
+    const mesh = new T.Mesh(geometry,material);
     mesh.position.set(x, y, z);
     mesh.scale.set(width, height, depth);
     figure.add(mesh);
+    return mesh;
   }
   if (type === 'cavalry') {
     for (const x of [-.23,.23]) for (const z of [-.38,.38]) part(box,x,.26,z,.18,.50,.20);
@@ -33,6 +42,14 @@ function soldierModel(team, type='soldier', hold=false) {
     part(round,0,1.15,-.13,.28,.39,.26);
     part(helmet,0,1.56,-.10,.81,.82,.77);
     part(box,0,.56,-.70,.16,.5,.16);
+    if (role==='scout') {
+      part(box,.32,1.53,-.42,.06,1.06,.06,timberPaint);
+      part(box,.32,1.95,-.63,.07,.29,.45);
+    }
+    if (role==='heavy') {
+      for (const x of [-.36,.36]) part(box,x,.69,-.02,.16,.48,.97,metalPaint);
+      part(helmet,0,1.33,.68,.58,.75,.53,metalPaint);
+    }
     return figure;
   }
   for (const x of [-.23, .23]) part(round, x, .18, .07, .18, .18, .24);
@@ -40,10 +57,32 @@ function soldierModel(team, type='soldier', hold=false) {
   if (type === 'archer') {
     if (hold) figure.add(new T.Mesh(holdRing,arrowPaint));
     part(hood, 0, 1.16, 0, 1, 1, 1);
-    part(bow, .41, .67, .22, 1, .76, 1);
-    figure.children.at(-1).rotation.z = -Math.PI/2;
-    part(box, .41, .67, .22, .038, .92, .04);
-  } else part(helmet, 0, 1.12, .03, 1.1, 1, .94);
+    const bowSize=role==='longbow' ? 1.45 : role==='skirmisher' ? .74 : 1;
+    part(bow,.41,.67,.22,1,.76*bowSize,bowSize).rotation.z=-Math.PI/2;
+    part(box,.41,.67,.22,.038,.92*bowSize,.04,timberPaint);
+    if (role==='skirmisher') part(box,-.25,.78,-.31,.24,.64,.24,timberPaint).rotation.z=-.42;
+  } else {
+    part(helmet,0,1.12,.03,1.1,1,.94,role==='militia' ? militiaPaint[team] : metalPaint);
+    if (role==='shieldbearer') {
+      part(shieldShape,0,.72,.49,.93,1.17,1,metalPaint);
+      part(shieldShape,0,.72,.57,.72,.92,.35);
+      part(round,0,.72,.66,.15,.15,.09,metalPaint);
+    }
+    if (role==='pikeman') {
+      if (planted) {
+        part(box,.32,.6,.87,.075,.075,2.38,timberPaint).rotation.x=.29;
+        part(postShape,.32,.96,2.14,.55,.92,.55,metalPaint).rotation.x=Math.PI/2-.29;
+      } else {
+        part(box,.35,1.05,.27,.075,1.92,.075,timberPaint).rotation.z=-.23;
+        part(postShape,.6,2.04,.27,.55,.92,.55,metalPaint).rotation.z=-.23;
+      }
+    }
+    if (role==='engineer') {
+      part(box,-.24,.73,-.37,.52,.55,.33,timberPaint);
+      part(box,.41,.73,.32,.09,.91,.09,timberPaint).rotation.z=.28;
+      part(box,.29,1.18,.32,.38,.15,.22,metalPaint);
+    }
+  }
   return figure;
 }
 function light(s){s.add(new T.HemisphereLight(0xfff8db,0x85917b,2.0));const l=new T.DirectionalLight(0xffefd2,2.2);l.position.set(-12,25,12);s.add(l);}
@@ -86,7 +125,175 @@ export function battlefield(canvas){
  }castle(0);castle(1);
  const dummy=new T.Object3D();for(const [col,list] of batches){const m=new T.InstancedMesh(box,new T.MeshLambertMaterial({color:col}),list.length);
  list.forEach(([x,y,z,w,h,d],i)=>{dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);});scene.add(m);}
- const units=new Map(),ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
+ const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
+ const troopShapes=new Map(), troopBatches=new Map(), worldPart=new T.Matrix4();
+ const selectedPaint=new T.MeshBasicMaterial({color:'#fff1ab'});
+ function troopPart(geometry,material) {
+   const key=geometry.id+':'+material.id;
+   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,matrices:[],count:0});
+   return troopBatches.get(key);
+ }
+ function addTroopPart(batch,transform) {
+   const index=batch.count++;
+   if (!batch.matrices[index]) batch.matrices[index]=new T.Matrix4();
+   batch.matrices[index].copy(transform);
+ }
+ function drawTroops(s,preview) {
+   for (const batch of troopBatches.values()) batch.count=0;
+   for (const unit of s.units) {
+     const role=unit.militia ? 'militia' : unit.role;
+     const key=[unit.team,unit.type,unit.hold,role,unit.planted].join('|');
+     if (!troopShapes.has(key)) {
+       const model=soldierModel(unit.team,unit.type,unit.hold,role,unit.planted);
+       troopShapes.set(key,model.children.map(part=>{
+         part.updateMatrix();
+         return {matrix:part.matrix,batch:troopPart(part.geometry,part.material)};
+       }));
+     }
+     const stationary=unit.hold||unit.planting||unit.order==='guard'||unit.order==='waiting';
+     const bob=stationary ? 0 : .055*Math.abs(Math.sin(s.time*9+unit.id));
+     dummy.position.set(unit.x,.12+bob,unit.z);
+     dummy.rotation.set(unit.hit>.67?.15:0,unit.heading,0);
+     dummy.scale.set(1,1,1);
+     dummy.updateMatrix();
+     for (const {batch,matrix} of troopShapes.get(key)) {
+       addTroopPart(batch,worldPart.multiplyMatrices(dummy.matrix,matrix));
+     }
+     if (unit.squad===preview.fieldSquad && preview.fieldSquad!=null) {
+       worldPart.makeTranslation(unit.x,.125,unit.z);
+       addTroopPart(troopPart(holdRing,selectedPaint),worldPart);
+     }
+   }
+   for (const batch of troopBatches.values()) {
+     if (!batch.count) {
+       if (batch.mesh) batch.mesh.count=0;
+       continue;
+     }
+     if (!batch.mesh || batch.capacity<batch.count) {
+       if (batch.mesh) {scene.remove(batch.mesh);batch.mesh.dispose();}
+       batch.capacity=Math.max(32,2**Math.ceil(Math.log2(batch.count)));
+       batch.mesh=new T.InstancedMesh(batch.geometry,batch.material,batch.capacity);
+       batch.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+       batch.mesh.frustumCulled=false;
+       scene.add(batch.mesh);
+     }
+     batch.mesh.count=batch.count;
+     for (let i=0;i<batch.count;i++) batch.mesh.setMatrixAt(i,batch.matrices[i]);
+     batch.mesh.instanceMatrix.needsUpdate=true;
+   }
+ }
+ function part(parent,geometry,paint,x,y,z,width,height,depth) {
+   const mesh=new T.Mesh(geometry,paint);
+   mesh.position.set(x,y,z);
+   mesh.scale.set(width,height,depth);
+   parent.add(mesh);
+   return mesh;
+ }
+ const towerModels=new Map(), barricadeModels=new Map();
+ const fieldPaint=color=>new T.MeshBasicMaterial({color,transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide});
+ const neutralFlag=new T.MeshLambertMaterial({color:'#e4d7a4'});
+ const redFlag=soldierPaint[1], blueFlag=soldierPaint[0];
+ const teamFlag=[blueFlag,redFlag];
+ const rallies=colors.map((color,team)=>{
+   const flag=new T.Group();
+   part(flag,box,timberPaint,0,1.1,0,.13,2.1,.13);
+   part(flag,box,teamFlag[team],.58,1.82,0,1.16,.54,.11);
+   part(flag,holdRing,fieldPaint(color),0,.13,0,2.4,1,2.4);
+   scene.add(flag);
+   return flag;
+ });
+ function drawTowers(s,side) {
+   for (const tower of s.towers) {
+     let model=towerModels.get(tower.id);
+     if (!model) {
+       const group=new T.Group();
+       group.position.set(tower.x,0,tower.z);
+       const offset=Math.sign(tower.x)*2.8;
+       part(group,box,stonePaint,offset,1.1,0,1.6,2.2,1.6);
+       part(group,box,stonePaint,offset,2.3,0,2,.28,2);
+       for (const x of [-.7,.7]) for (const z of [-.7,.7]) part(group,box,stonePaint,offset+x,2.58,z,.42,.46,.42);
+       part(group,box,timberPaint,offset,2.95,0,.1,1.7,.1);
+       const flag=part(group,box,neutralFlag,offset+.47,3.54,0,.94,.55,.09);
+       const capture=part(group,captureRing,fieldPaint('#eed79a'),0,.13,0,tower.radius,1,tower.radius);
+       const spawn=part(group,spawnRing,fieldPaint('#e4ef90'),0,.13,0,tower.spawnRadius,1,tower.spawnRadius);
+       scene.add(group);
+       model={flag,capture,spawn};
+       towerModels.set(tower.id,model);
+     }
+     model.flag.material=teamFlag[tower.owner]??neutralFlag;
+     model.capture.material.color.set(tower.contested ? '#ffd37f' : colors[tower.capturing??tower.owner]??'#eed79a');
+     model.spawn.visible=tower.owner!==null;
+     model.spawn.material.color.set(tower.owner===side && !tower.contested && tower.readyAt<=s.time+1e-8 ? '#ebf490' : '#383b29');
+   }
+ }
+ function drawBarricades(s) {
+   const active=new Set();
+   for (const b of s.barricades??[]) {
+     active.add(b.id);
+     let model=barricadeModels.get(b.id);
+     if (!model) {
+       const group=new T.Group();
+       group.position.set(b.x,0,b.z);
+       const across=b.halfWidth>b.halfDepth;
+       const length=2*Math.max(b.halfWidth,b.halfDepth);
+       group.rotation.y=across ? 0 : Math.PI/2;
+       part(group,box,timberPaint,0,.58,0,length,.25,.3);
+       part(group,box,timberPaint,0,.95,0,length,.20,.3);
+       const stakes=Math.max(3,Math.round(length/.65));
+       for (let i=0;i<stakes;i++) {
+         const x=length*((i+.5)/stakes-.5);
+         part(group,box,timberPaint,x,.68,0,.27,1.18,.32).rotation.x=i%2 ? .14 : -.14;
+         part(group,postShape,metalPaint,x,1.34,0,.82,.86,.82);
+       }
+       const health=part(group,box,teamFlag[b.team],0,1.88,0,length,.11,.13);
+       scene.add(group);
+       model={group,health,length};
+       barricadeModels.set(b.id,model);
+     }
+     model.health.scale.x=model.length*(b.hp/b.maxHp);
+   }
+   for (const [id,model] of barricadeModels) if (!active.has(id)) {
+     scene.remove(model.group);
+     barricadeModels.delete(id);
+   }
+ }
+ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
+ footprintPaint.opacity=.45;
+ const route=new T.Line(new T.BufferGeometry(),new T.LineDashedMaterial({color:'#fff3ae',dashSize:1.6,gapSize:.85,depthWrite:false}));
+ route.frustumCulled=false;
+ route.renderOrder=1;
+ scene.add(route);
+ const ghosts=new T.Group();
+ scene.add(ghosts);
+ const footprint=part(scene,box,footprintPaint,0,.15,0,1,.045,1);
+ const blocked=part(scene,captureRing,fieldPaint('#f09d83'),0,.15,0,1.5,1,1.5);
+ let drawnRoute;
+ function drawPreview(preview) {
+   const {positions=[],route:points,barricade,blocked:invalid}=preview;
+   route.visible=Boolean(points?.length>1);
+   if (route.visible && drawnRoute!==points) {
+     if (route.geometry.getAttribute('position')?.count!==points.length) {
+       route.geometry.dispose();
+       route.geometry=new T.BufferGeometry();
+     }
+     route.geometry.setFromPoints(points.map(p=>new T.Vector3(p.x,.17,p.z)));
+     route.computeLineDistances();
+     drawnRoute=points;
+   }
+   for (let i=ghosts.children.length;i<positions.length;i++) part(ghosts,holdRing,previewPaint,0,.14,0,1.4,1,1.4);
+   for (const [i,ghost] of ghosts.children.entries()) {
+     ghost.visible=i<positions.length;
+     if (ghost.visible) ghost.position.set(positions[i].x,.14,positions[i].z);
+   }
+   blocked.visible=Boolean(invalid);
+   if (invalid) blocked.position.set(invalid.x,.15,invalid.z);
+   footprint.visible=Boolean(barricade);
+   if (barricade) {
+     footprint.position.set(barricade.x,.15,barricade.z);
+     footprint.scale.set(2*barricade.halfWidth,.045,2*barricade.halfDepth);
+     footprintPaint.color.set(barricade.legal ? '#e3ef90' : '#f09d83');
+   }
+ }
  const arrowMeshes = new Map();
  function drawArrows(s) {
    const active = new Set();
@@ -136,8 +343,17 @@ export function battlefield(canvas){
    renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
  }
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
- return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
- for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type,u.hold);scene.add(m);units.set(u.id,m);}const bob=u.hold?0:.055*Math.abs(Math.sin(s.time*9+u.id));m.position.set(u.x,.12+bob,u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
+ const screenVector=new T.Vector3(), troopPoint=new T.Vector3();
+ return {draw(s,side,preview={}){
+   if(side!==facing){facing=side;resize(side);}
+   drawTowers(s,side);
+   drawBarricades(s);
+   drawPreview(preview);
+   for (const [team,flag] of rallies.entries()) flag.position.set(s.rallies[team].x,0,s.rallies[team].z);
+   drawTroops(s,preview);
+   drawArrows(s);
+   renderer.render(scene,camera);
+ },
  zoomTo(level,e){
    if(e){
      const anchor=screenPoint(e);
@@ -157,19 +373,20 @@ export function battlefield(canvas){
  troopAt(e,bounds,troops){
    ray.setFromCamera(screenPoint(e,bounds),camera);
    let closest, distance=Infinity;
-   const hits=[];
-   for(const troop of troops){
-     const model=units.get(troop.id);
-     // Every troop model fits within two tiles of its origin.
-     if(ray.ray.distanceSqToPoint(model.position)>4) continue;
-     hits.length=0;
-     ray.intersectObject(model,true,hits);
-     if(hits[0] && hits[0].distance<distance){
-       closest=troop;
-       distance=hits[0].distance;
-     }
+   for (const troop of troops) {
+     troopPoint.set(troop.x,troop.type==='cavalry' ? .95 : .8,troop.z);
+     const d=ray.ray.distanceSqToPoint(troopPoint);
+     const radius=troop.type==='cavalry' ? .95 : .76;
+     if (d>=distance || d>radius**2) continue;
+     closest=troop;
+     distance=d;
    }
    return closest;
+ },
+ project(x,z,y=0){
+   screenVector.set(x,y,z).project(camera);
+   if (Math.abs(screenVector.x)>.995 || Math.abs(screenVector.y)>.995) return null;
+   return {x:(screenVector.x+1)*canvas.clientWidth/2,y:(1-screenVector.y)*canvas.clientHeight/2};
  },
  point(e){ray.setFromCamera(screenPoint(e),camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};
 }

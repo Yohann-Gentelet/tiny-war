@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  barricadePreview, chooseSpecialization, create, deploy, march, orderEscort, placeBarricade,
+  rushTraining, setPikes, setRally, step, troopStats, upgrade, upgradeCost, upgradesRemaining
+} from '../dist/game.js';
+import {createOpponent} from '../dist/opponent.js';
+
+function advance(game, seconds) {
+  for (let tick = 0; tick < Math.round(seconds / .05); tick++) step(game, .05);
+}
+
+function reserve(game, team, type, count = troopStats(type).size) {
+  const house = game.villages[team][type];
+  house.level = Math.max(1, house.level);
+  house.stock.push({count, trainedAt: game.time});
+  return house;
+}
+
+test('castle militia follow both match clocks with every house locked', () => {
+  const game = create();
+  for (const team of [0, 1]) {
+    const wave = game.units.filter(unit => unit.team === team);
+    assert.equal(wave.length, 6);
+    assert.ok(wave.every(unit => unit.militia && unit.level === 1 && unit.type === 'soldier'));
+  }
+  assert.equal(game.nextWaveAt, 10);
+  advance(game, 9.95);
+  assert.equal(game.units.length, 12);
+  advance(game, .05);
+  assert.equal(game.units.length, 24);
+  assert.equal(game.nextWaveAt, 20);
+  assert.ok(game.villages.every(village => Object.values(village).every(house => !house.level && !house.stock.length)));
+  assert.equal(create().nextWaveAt, 10);
+});
+
+test('militia damage earns no charge, even when trained troops hit the same target', () => {
+  const game = create();
+  game.upgradeCharge[0] = 0;
+  const militia = game.units.find(unit => unit.team === 0);
+  const target = game.units.find(unit => unit.team === 1);
+  game.units = [militia, target];
+  Object.assign(militia, {x: 0, z: 0, hit: 0});
+  Object.assign(target, {x: 0, z: -1.08, hit: 90});
+  step(game, .05);
+  assert.equal(target.hp, 16);
+  assert.equal(game.upgradeCharge[0], 0);
+
+  const trained = {...militia, id: ++game.serial, militia: false, x: 0, z: -2.16, hit: 0};
+  game.units.push(trained);
+  militia.hit = 0;
+  step(game, .05);
+  assert.equal(target.hp, 8);
+  assert.equal(game.upgradeCharge[0], 4);
+});
+
+test('a rush completes exactly one trained squad at the existing upgrade price', () => {
+  const game = create();
+  assert.equal(rushTraining(game, 0, 'cavalry'), false);
+  assert.ok(upgrade(game, 0, 'cavalry'));
+  advance(game, 1);
+  const remaining = upgradesRemaining(game, 0);
+  const price = upgradeCost(remaining);
+  game.upgradeCharge[0] = price;
+  assert.ok(rushTraining(game, 0, 'cavalry'));
+  assert.equal(rushTraining(game, 0, 'cavalry'), false);
+  const house = game.villages[0].cavalry;
+  assert.equal(house.stock.length, 1);
+  assert.equal(house.stock[0].count, troopStats('cavalry').size);
+  assert.equal(house.progress, 0);
+  assert.equal(upgradesRemaining(game, 0), remaining);
+  assert.equal(upgradeCost(upgradesRemaining(game, 0)), price);
+
+  game.villages[0].soldier.level = 10;
+  game.villages[0].archer.level = 9;
+  advance(game, 1);
+  assert.equal(upgradesRemaining(game, 0), 0);
+  assert.equal(rushTraining(game, 0, 'cavalry'), false);
+});
+
+test('trained squads claim, contest and recapture a tower with a shared deployment cooldown', () => {
+  const game = create();
+  const [west] = game.towers;
+  const blue = reserve(game, 0, 'cavalry');
+  assert.ok(deploy(game, 0, west.x, 23, 'cavalry', false, {destination: west.id}));
+  advance(game, 12);
+  assert.equal(west.owner, 0);
+
+  blue.stock.length = 0;
+  reserve(game, 0, 'cavalry');
+  const options = {spawn: west.id};
+  assert.ok(deploy(game, 0, west.x, west.z, 'cavalry', false, options));
+  const readyAt = west.readyAt;
+  assert.ok(readyAt > game.time);
+  reserve(game, 0, 'cavalry');
+  assert.equal(deploy(game, 0, west.x, west.z, 'cavalry', false, options), false);
+  assert.equal(blue.stock.length, 1);
+  assert.equal(west.readyAt, readyAt);
+
+  const red = reserve(game, 1, 'cavalry', 1);
+  assert.ok(deploy(game, 1, west.x, -23, 'cavalry', false, {destination: west.id}));
+  const raider = game.units.find(unit => unit.team === 1 && !unit.militia);
+  const guard = game.units.find(unit => unit.team === 0 && unit.order === 'guard');
+  game.units = [guard, raider];
+  Object.assign(raider, {x: west.x + 2, z: west.z, hp: 1000, hit: 90});
+  Object.assign(guard, {x: west.x - 2, z: west.z, hp: 1000, hit: 90});
+  advance(game, 2);
+  assert.equal(west.owner, 0);
+  assert.equal(west.progress, 0);
+  assert.equal(west.readyAt, readyAt);
+  game.units = [raider];
+  advance(game, 5);
+  assert.equal(west.owner, 1);
+  assert.equal(west.readyAt, readyAt);
+  assert.equal(red.stock.length, 0);
+});
+
+test('one March order releases archers behind a passing wave while riders take the opposite flank', () => {
+  const game = create();
+  reserve(game, 0, 'archer');
+  reserve(game, 0, 'cavalry');
+  assert.ok(setRally(game, 0, -5, 33));
+  assert.ok(deploy(game, 0, -5, 34, 'archer', false, {rally: true}));
+  advance(game, 20);
+  const archers = game.units.filter(unit => unit.team === 0 && unit.type === 'archer');
+  assert.equal(archers.length, 10);
+  assert.ok(archers.every(unit => unit.order === 'waiting'));
+  assert.equal(game.nextWaveAt, 30);
+  const secondWave = game.units.filter(unit => unit.team === 0 && unit.militia && unit.id > 12 && unit.z < game.rallies[0].z);
+  assert.equal(secondWave.length, 6);
+  assert.ok(march(game, 0, 'castle'));
+  assert.ok(archers.every(unit => unit.order === 'march'));
+  assert.equal(march(game, 0, 'castle'), false);
+  const east = game.towers.find(tower => tower.id === 'east');
+  assert.ok(deploy(game, 0, east.x, 23, 'cavalry', false, {destination: east.id}));
+  advance(game, 12);
+  assert.equal(east.owner, 0);
+});
+
+test('a blocked tower cannot spend a reserve or start its deployment cooldown', () => {
+  const game = create();
+  const [tower] = game.towers;
+  const house = reserve(game, 0, 'cavalry', 1);
+  tower.owner = 0;
+  const unit = game.units.find(unit => unit.team === 0);
+  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) {
+    game.units.push({...unit, id: ++game.serial, x: tower.x + x, z: tower.z + z});
+  }
+  const options = {spawn: tower.id};
+  assert.equal(deploy(game, 0, tower.x, tower.z, 'cavalry', false, options), false);
+  assert.equal(house.stock.length, 1);
+  assert.equal(tower.readyAt, 0);
+  game.units = [unit];
+  assert.ok(deploy(game, 0, 0, 24, 'cavalry'));
+  assert.equal(deploy(game, 0, tower.x, tower.z, 'cavalry', false, options), false);
+  assert.equal(tower.readyAt, 0);
+});
+
+test('choosing a role applies to queued squads and leaves existing troops alone', () => {
+  const game = create();
+  const house = reserve(game, 0, 'soldier', 2);
+  assert.equal(chooseSpecialization(game, 0, 'soldier', 'shieldbearer'), false);
+  assert.ok(deploy(game, 0, -6, 25, 'soldier'));
+  const troops = game.units.filter(unit => unit.squad !== undefined);
+  house.level = 3;
+  reserve(game, 0, 'soldier', 2);
+  reserve(game, 0, 'archer', 2);
+  assert.ok(chooseSpecialization(game, 0, 'soldier', 'shieldbearer'));
+  assert.equal(chooseSpecialization(game, 0, 'soldier', 'pikeman'), false);
+  assert.ok(deploy(game, 0, 6, 25, 'soldier'));
+  assert.ok(deploy(game, 0, 6, 28, 'archer'));
+  const shield = game.units.find(unit => unit.role === 'shieldbearer');
+  const archers = game.units.find(unit => unit.type === 'archer').squad;
+  assert.ok(troops.every(unit => unit.role === undefined && unit.level === 1));
+  assert.equal(orderEscort(game, 1, shield.squad, archers), false);
+  assert.ok(orderEscort(game, 0, shield.squad, archers));
+  assert.equal(shield.escort, archers);
+});
+
+test('planted pikes punish oncoming cavalry', () => {
+  const game = create();
+  reserve(game, 0, 'soldier', 1).level = 3;
+  reserve(game, 1, 'cavalry', 1);
+  assert.ok(chooseSpecialization(game, 0, 'soldier', 'pikeman'));
+  assert.ok(deploy(game, 0, 0, 25, 'soldier'));
+  assert.ok(deploy(game, 1, 0, -25, 'cavalry'));
+  const pike = game.units.find(unit => unit.role === 'pikeman');
+  const rider = game.units.find(unit => unit.type === 'cavalry');
+  assert.ok(setPikes(game, 0, pike.squad, true));
+  advance(game, 1.25);
+  assert.ok(pike.planted);
+  Object.assign(pike, {x: 0, z: 0});
+  Object.assign(rider, {x: 0, z: -2.4});
+  advance(game, .05);
+  assert.ok(rider.stagger > 0);
+  assert.ok(rider.hp < 20);
+});
+
+test('engineers get one barricade that allies detour around and enemies can destroy', () => {
+  const game = create();
+  reserve(game, 0, 'soldier');
+  assert.ok(deploy(game, 0, 11, 25, 'soldier', false, {engineer: true}));
+  const engineers = game.units.filter(unit => unit.role === 'engineer');
+  assert.equal(engineers.length, 3);
+  assert.equal(barricadePreview(game, 0, engineers[0].squad, 11, 22).legal, true);
+  assert.ok(placeBarricade(game, 0, engineers[0].squad, 11, 22));
+  assert.equal(placeBarricade(game, 0, engineers[0].squad, 18, 22), false);
+  const [wall] = game.barricades;
+  assert.ok(wall.hp > 0);
+  assert.equal(wall.halfWidth * 2, 6);
+  assert.equal(game.villages[0].soldier.stock.length, 0);
+  game.units = engineers;
+  advance(game, 8);
+  assert.ok(engineers.every(unit => unit.z < wall.z));
+  assert.equal(game.barricades[0], wall);
+
+  reserve(game, 1, 'cavalry');
+  assert.ok(deploy(game, 1, 0, -25, 'cavalry'));
+  const rider = game.units.find(unit => unit.type === 'cavalry');
+  assert.ok(rider);
+  game.units = [rider];
+  // Isolate a rider facing the obstacle on a castle route.
+  Object.assign(wall, {x: 0, z: 0, hp: 4});
+  Object.assign(rider, {x: 0, z: -2});
+  advance(game, 1);
+  assert.equal(game.barricades.length, 0);
+});
+
+test('the solo opponent dispatches reserve squads to center and a flank', () => {
+  const game = create();
+  const opponent = createOpponent();
+  let center = false;
+  let flank = false;
+  for (let tick = 0; tick < 1400; tick++) {
+    opponent(game);
+    step(game, .05);
+    for (const unit of game.units) {
+      if (unit.team !== 1 || unit.militia) continue;
+      if (unit.destination === 'castle') center = true;
+      else if (['west', 'east'].includes(unit.destination)) flank = true;
+    }
+    if (center && flank) break;
+  }
+  assert.ok(center);
+  assert.ok(flank);
+});

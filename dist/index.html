@@ -1,8 +1,19 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=troop-hover1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=strategy1"></head><body>
 <header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div><i></i><span class="mode">Castle duel</span><button id="options">Match menu <b>☰</b></button></header>
 <main><div class="topline"><div class="arena-label"><span class="dot"></span> BATTLEFIELD</div><span class="clock" id="clock">00:00</span></div>
 <div class="field">
-  <canvas id="board" aria-label="Battlefield. Select a deployment point in your home third." tabindex="0"></canvas>
+  <canvas id="board" aria-label="Battlefield. Select a squad and preview its deployment on the map." tabindex="0"></canvas>
+  <div id="field-markers" aria-label="Castle waves and side towers">
+    <output id="blue-wave" class="field-marker wave-marker" data-team="0" aria-label="Blue castle wave timer"></output>
+    <output id="red-wave" class="field-marker wave-marker" data-team="1" aria-label="Red castle wave timer"></output>
+    <span id="rally-marker" class="field-marker rally-marker">Rally</span>
+    <button id="west-tower" class="field-marker tower-marker" type="button" aria-pressed="false">
+      <strong>West tower</strong><span></span><progress max="5" aria-label="West tower capture" hidden></progress>
+    </button>
+    <button id="east-tower" class="field-marker tower-marker" type="button" aria-pressed="false">
+      <strong>East tower</strong><span></span><progress max="5" aria-label="East tower capture" hidden></progress>
+    </button>
+  </div>
   <div id="troop-stats" class="troop-stats" role="tooltip" hidden>
     <strong></strong>
     <div class="troop-team"></div>
@@ -15,7 +26,6 @@
       <dt>Attack interval</dt><dd data-stat="interval"></dd>
     </dl>
   </div>
-</div>
 <div id="map-zoom" class="map-zoom" role="group" aria-label="Battlefield zoom" hidden>
   <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
   <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
@@ -23,12 +33,34 @@
 </div>
 <section class="score red"><small><span class="shield"></span> RED CASTLE</small><strong id="red">1000 <em>/ 1000</em></strong><div class="meter"><i id="redbar"></i></div></section>
 <section class="score blue"><small><span class="shield"></span> BLUE CASTLE</small><strong id="blue">1000 <em>/ 1000</em></strong><div class="meter"><i id="bluebar"></i></div></section>
-<div id="hint" role="status">Waiting for a peer-to-peer duel.</div></main>
+</div>
+<div id="tactics">
+  <div class="order-controls" role="group" aria-label="Deployment">
+    <label>From <select id="deploy-from"><option value="home">Home</option><option value="west">West tower</option><option value="east">East tower</option></select></label>
+    <label>To <select id="objective"><option value="castle">Enemy castle</option><option value="west">West tower</option><option value="east">East tower</option></select></label>
+    <label>Order <select id="approach"><option value="direct">Advance</option><option value="rally">Gather at rally</option><option value="hold">Hold archers</option><option value="engineer">Deploy engineers</option></select></label>
+  </div>
+  <div class="order-controls" role="group" aria-label="Field commands">
+    <button id="deploy" type="button" disabled>Deploy</button>
+    <button id="move-rally" type="button" aria-pressed="false">Move rally</button>
+    <button id="march" type="button" disabled>March</button>
+    <label id="field-order-label" hidden>Squad <select id="field-order">
+      <option value="">Choose order</option><option value="escort">Escort</option>
+      <option value="plant">Plant pikes</option><option value="unplant">Raise pikes</option>
+      <option value="barricade">Build barricade</option>
+    </select></label>
+    <label id="orientation-label" hidden>Facing <select id="orientation">
+      <option value="x">Across field</option><option value="z">Along field</option>
+    </select></label>
+    <button id="build" type="button" hidden>Build</button>
+  </div>
+  <div id="hint" role="status">Waiting for a duel.</div>
+</div></main>
 <aside id="village" aria-label="Your village">
 <div class="village-heading"><h1>Your village</h1><span id="players">Waiting for opponent</span></div>
 <div class="upgrade-meter"><output id="upgrade-budget"></output> <span id="damage-label"></span><progress id="damage-meter" aria-label="Charge toward next upgrade" value="0"></progress></div>
 <div id="houses"></div>
-<p class="orders">Select with 1–3, then click behind your line, or drag a ready squad there. Right-click with archers selected to hold position.</p>
+<p class="orders">Select a ready squad or press 1–3. Tap the field to preview, then deploy. You can also drag a squad onto the field.</p>
 </aside>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third. Soldiers engage nearby enemies, then advance on the opposing castle.</p><div id="actions"></div></dialog>
-<script type="module" src="app.js?v=troop-hover1"></script></body></html>
+<script type="module" src="app.js?v=strategy1"></script></body></html>
