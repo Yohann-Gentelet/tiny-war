@@ -1,8 +1,8 @@
-import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=cavalry1';
-import {battlefield} from './art.js?v=cavalry1';
+import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=castlebow1';
+import {battlefield} from './art.js?v=castlebow1';
 import {village, updateVillage} from './village.js?v=yard1';
 import {connect, request} from './peer.js';
-import {createOpponent} from './opponent.js?v=cavalry1';
+import {createOpponent} from './opponent.js?v=castlebow1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board');

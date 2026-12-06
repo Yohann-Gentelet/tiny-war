@@ -4,13 +4,14 @@ export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, traini
 export const cavalry = {hp:26, attack:4, archerBonus:2, speed:4.2, range:1.35, interval:.9, training:15, batch:1};
 export const troops = {soldier, archer, cavalry};
 
+const castleBow = {range:7, damage:4, interval:1.5};
 export const MAX_LEVEL = 3;
 function newHouse(type) {
   return {level:1, stock:[troops[type].batch], progress:0, deployed:0};
 }
 export function create() {
   const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse(type)]));
-  return {time:0, hp:[100,100], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
+  return {time:0, hp:[100,100], castleReady:[0,0], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
 }
 export function upgrade(s,team,type) {
   if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type)) return false;
@@ -44,6 +45,29 @@ export function deploy(s,team,x,z,type='soldier') {
   for (const [px,pz] of positions) s.units.push({id:++s.serial,type,team,x:px,z:pz,hp:troops[type].hp,hit:0,heading:team?0:Math.PI});
   return true;
 }
+function fireArrow(s,team,target,x,z,toX,toZ,damage,height=1) {
+  const flight=Math.max(.18,Math.hypot(toX-x,toZ-z)/14);
+  s.arrows.push({id:++s.serial,team,target,x,z,toX,toZ,damage,height,start:s.time,end:s.time+flight});
+}
+
+function defendCastles(s) {
+  for (const team of [0,1]) {
+    if (s.time+1e-8<s.castleReady[team] || s.hp[team]<=0) continue;
+    const z=team===0?CASTLE_Z:-CASTLE_Z;
+    let target=null, nearest=castleBow.range**2;
+    for (const unit of s.units) {
+      if (unit.team===team) continue;
+      const distance=unit.x**2+(unit.z-z)**2;
+      if (distance<=nearest) {target=unit;nearest=distance;}
+    }
+    if (!target) continue;
+    const towerX=target.x<0?-1.9:1.9;
+    const towerZ=z+(target.z<z?-1.05:1.05);
+    fireArrow(s,team,target.id,towerX,towerZ,target.x,target.z,castleBow.damage,3.3);
+    s.castleReady[team]=s.time+castleBow.interval;
+  }
+}
+
 export function step(s, dt) {
   if (s.winner!==null) return;
   s.time += dt;
@@ -55,6 +79,7 @@ export function step(s, dt) {
       house.progress=Math.max(0,house.progress-duration);
     }
   }
+  defendCastles(s);
   const damage = new Map(), bases = [0,0];
   function strike(target, enemy, amount) {
     if (target===null) bases[enemy] += amount;
@@ -83,8 +108,7 @@ export function step(s, dt) {
     } else if (u.hit===0) {
       u.hit=stats.interval;
       if (u.type==='archer') {
-        s.arrows.push({id:++s.serial,team:u.team,target:foe?.id??null,x:u.x,z:u.z,toX:x,toZ:z,
-          start:s.time,end:s.time+Math.max(.18,distance/14)});
+        fireArrow(s,u.team,foe?.id??null,u.x,u.z,x,z,archer.attack);
       } else {
         const bonus=u.type==='cavalry' && foe?.type==='archer' ? cavalry.archerBonus : 0;
         strike(foe?.id??null,enemy,stats.attack+bonus);
@@ -93,7 +117,7 @@ export function step(s, dt) {
   }
   s.arrows=s.arrows.filter(arrow=>{
     if (s.time<arrow.end) return true;
-    strike(arrow.target,1-arrow.team,archer.attack);
+    strike(arrow.target,1-arrow.team,arrow.damage);
     return false;
   });
   for (const u of s.units) u.hp-=damage.get(u.id)||0;

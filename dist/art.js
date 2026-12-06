@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z} from './game.js?v=cavalry1';
+import {W,H,CASTLE_Z} from './game.js?v=castlebow1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -95,10 +95,11 @@ export function battlefield(canvas){
      }
      const t = Math.min(1,Math.max(0,(s.time-a.start)/(a.end-a.start)));
      const dx=a.toX-a.x, dz=a.toZ-a.z;
-     mesh.position.set(a.x+dx*t,1+2.4*t*(1-t),a.z+dz*t);
+     const drop=(a.height??1)-1;
+     mesh.position.set(a.x+dx*t,1+drop*(1-t)+2.4*t*(1-t),a.z+dz*t);
      mesh.rotation.order='YXZ';
      mesh.rotation.y=Math.atan2(dx,dz);
-     mesh.rotation.x=Math.atan2(Math.hypot(dx,dz),2.4*(1-2*t));
+     mesh.rotation.x=Math.atan2(Math.hypot(dx,dz),2.4*(1-2*t)-drop);
    }
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {scene.remove(mesh);arrowMeshes.delete(id);}
  }
