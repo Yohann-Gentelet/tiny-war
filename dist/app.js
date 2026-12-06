@@ -4,7 +4,7 @@ import {create, step, deploy, upgrade, CASTLE_HP, troopStats, deploymentPreview,
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
 import {battlefield} from './art.js?v=direct1';
 import {village, updateVillage, squadKeys} from './village.js?v=direct1';
-import {connect, request} from './peer.js';
+import {connect, request} from './peer.js?v=rooms1';
 import {createOpponent} from './opponent.js?v=direct1';
 
 const el = id => document.getElementById(id);
@@ -188,7 +188,7 @@ async function start() {
     menu.close();
   }
   if (publicHosting) {
-    const {publicRoom} = await import('./public-room.js?v=strategy1');
+    const {publicRoom} = await import('./public-room.js?v=rooms1');
     publicRoom(inviteId, showInvite, connected, receive, disconnected);
     return;
   }

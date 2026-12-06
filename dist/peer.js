@@ -34,11 +34,13 @@ export async function connect(room, onOpen, onMessage, onClose) {
     dc.onmessage = e => {try {onMessage(JSON.parse(e.data));} catch {stop('Invalid game update.');}};
     dc.onclose = () => stop('Your opponent disconnected.');
   }
-  const start = Date.now();
+  let connectionStarted = room.team === 1 ? Date.now() : null;
   async function poll() {
     try {
       while (!closed && !connected) {
-        if (Date.now() - start > 300000) throw Error('Connection timed out. Create a fresh invite and check that both devices can reach each other.');
+        if (connectionStarted !== null && Date.now() - connectionStarted > 300000) {
+          throw Error('Connection timed out. Create a fresh invite and check that both devices can reach each other.');
+        }
         const batch = await request(path + '&after=' + cursor, 'GET', room.key);
         for (const msg of batch) {
           cursor++;
@@ -47,6 +49,7 @@ export async function connect(room, onOpen, onMessage, onClose) {
             else queuedCandidates.push(msg.candidate);
             continue;
           }
+          connectionStarted ??= Date.now();
           await pc.setRemoteDescription(msg);
           for (const c of queuedCandidates.splice(0)) await pc.addIceCandidate(c);
           if (msg.type === 'offer') {
