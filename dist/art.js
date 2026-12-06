@@ -11,7 +11,11 @@ const helmet = new T.LatheGeometry([
   [.44, 0], [.38, .17], [.23, .29], [0, .34]
 ].map(([radius, height]) => new T.Vector2(radius, height)), 12);
 
-function soldierModel(team) {
+const hood = new T.ConeGeometry(.48,.64,8);
+const bow = new T.TorusGeometry(.46,.075,4,10,Math.PI);
+const arrowShape = new T.ConeGeometry(.105,.64,5);
+const arrowPaint = new T.MeshBasicMaterial({color:0xffe5a0});
+function soldierModel(team, type='soldier') {
   const figure = new T.Group();
   function part(geometry, x, y, z, width, height, depth) {
     const mesh = new T.Mesh(geometry, soldierPaint[team]);
@@ -21,11 +25,16 @@ function soldierModel(team) {
   }
   for (const x of [-.23, .23]) part(round, x, .18, .07, .18, .18, .24);
   part(round, 0, .64, 0, .42, .50, .34);
-  part(helmet, 0, 1.12, .03, 1.1, 1, .94);
+  if (type === 'archer') {
+    part(hood, 0, 1.16, 0, 1, 1, 1);
+    part(bow, .41, .67, .22, 1, .76, 1);
+    figure.children.at(-1).rotation.z = -Math.PI/2;
+    part(box, .41, .67, .22, .038, .92, .04);
+  } else part(helmet, 0, 1.12, .03, 1.1, 1, .94);
   return figure;
 }
 function light(s){s.add(new T.HemisphereLight(0xfff8db,0x85917b,2.0));const l=new T.DirectionalLight(0xffefd2,2.2);l.position.set(-12,25,12);s.add(l);}
-export function battlefield(canvas,portrait,team){
+export function battlefield(canvas,portrait,team,archerPortrait){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true});renderer.setClearColor(0,0);const scene=new T.Scene();light(scene);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
  const batches=new Map();function tile(x,y,z,w,h,d,col){if(!batches.has(col))batches.set(col,[]);batches.get(col).push([x,y,z,w,h,d]);}
@@ -62,10 +71,33 @@ export function battlefield(canvas,portrait,team){
  list.forEach(([x,y,z,w,h,d],i)=>{dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);});scene.add(m);}
  const units=new Map(),ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
  const badgeScene=new T.Scene();light(badgeScene);const k=soldierModel(team);badgeScene.add(k);const bc=new T.OrthographicCamera(-.93,.93,.94,-.94,.1,20);bc.position.set(2.4,1.75,4);bc.lookAt(0,.77,0);
- const pr=new T.WebGLRenderer({canvas:portrait,alpha:true,antialias:false});pr.setSize(76,76,false);pr.render(badgeScene,bc);
+ const pr=new T.WebGLRenderer({canvas:portrait,alpha:true,antialias:false});pr.setSize(76,76,false);const archerBadge=soldierModel(team,'archer');
+ badgeScene.remove(k);badgeScene.add(archerBadge);pr.render(badgeScene,bc);
+ archerPortrait.getContext('2d').drawImage(portrait,0,0);
+ badgeScene.remove(archerBadge);badgeScene.add(k);pr.render(badgeScene,bc);
+ const arrowMeshes = new Map();
+ function drawArrows(s) {
+   const active = new Set();
+   for (const a of s.arrows ?? []) {
+     active.add(a.id);
+     let mesh = arrowMeshes.get(a.id);
+     if (!mesh) {
+       mesh = new T.Mesh(arrowShape,arrowPaint);
+       scene.add(mesh);
+       arrowMeshes.set(a.id,mesh);
+     }
+     const t = Math.min(1,Math.max(0,(s.time-a.start)/(a.end-a.start)));
+     const dx=a.toX-a.x, dz=a.toZ-a.z;
+     mesh.position.set(a.x+dx*t,1+2.4*t*(1-t),a.z+dz*t);
+     mesh.rotation.order='YXZ';
+     mesh.rotation.y=Math.atan2(dx,dz);
+     mesh.rotation.x=Math.atan2(Math.hypot(dx,dz),2.4*(1-2*t));
+   }
+   for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {scene.remove(mesh);arrowMeshes.delete(id);}
+ }
  function resize(side){const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h;const span=Math.max(34,29/ratio);camera.left=-span*ratio/2;camera.right=-camera.left;camera.top=span/2;camera.bottom=-camera.top;camera.position.set(0,53,side===1?-31:31);camera.lookAt(0,.55,0);camera.updateProjectionMatrix();camera.updateMatrixWorld();renderer.setSize(Math.max(1,Math.round(w/1.7)),Math.max(1,Math.round(h/1.7)),false);}
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
  return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
- for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team);scene.add(m);units.set(u.id,m);}m.position.set(u.x,.12+.055*Math.abs(Math.sin(s.time*9+u.id)),u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}renderer.render(scene,camera);},
+ for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type);scene.add(m);units.set(u.id,m);}m.position.set(u.x,.12+.055*Math.abs(Math.sin(s.time*9+u.id)),u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
  point(e){const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};
 }

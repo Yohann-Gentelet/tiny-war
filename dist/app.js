@@ -1,4 +1,4 @@
-import {create, step, deploy, W, H} from './game.js';
+import {create, step, deploy, readyAt, W, H} from './game.js';
 import {battlefield} from './art.js';
 import {connect, request} from './peer.js';
 
@@ -11,7 +11,9 @@ const names = ['Blue', 'Red'];
 let game = create(), send, inviteLink, disconnectReason, ended = false;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
-try {renderer = battlefield(board, el('portrait'), team);} catch { /* Display a rendering error in the lobby. */ }
+let selected = 'soldier';
+const cards = [...document.querySelectorAll('.troop-card')];
+try {renderer = battlefield(board, el('portrait'), team, el('archer-portrait'));} catch { /* Display a rendering error in the lobby. */ }
 
 function note(text) {
   el('hint').textContent = text;
@@ -115,7 +117,7 @@ function result() {
 }
 function receive(msg) {
   if (!send) return;
-  if (team === 0 && msg.type === 'deploy') deploy(game, 1, msg.x, msg.z);
+  if (team === 0 && msg.type === 'deploy') deploy(game, 1, msg.x, msg.z, msg.troop);
   if (team === 1 && msg.type === 'state') game = msg.game;
   if (team === 1 && msg.type === 'restart') reset();
   if (msg.type === 'rematch' && game.winner !== null) {
@@ -131,15 +133,22 @@ function place(e) {
     return note('Deploy on your half of the field.');
   }
   if (Math.abs(p.x)<2.3 && Math.abs(p.z-(team===0?12:-12))<2) return note('Choose open ground beside your castle.');
-  if (game.ready[team] > game.time) return note('Your soldier is cooling down.');
-  if (team === 0) deploy(game, 0, p.x, p.z);
-  else send({type:'deploy', x:p.x, z:p.z});
+  if (readyAt(game, team, selected) > game.time) return note('Your ' + selected + ' is cooling down.');
+  if (team === 0) deploy(game, 0, p.x, p.z, selected);
+  else send({type:'deploy', troop:selected, x:p.x, z:p.z});
 }
 board.onclick = place;
 board.ondragover = e => e.preventDefault();
 board.ondrop = e => {e.preventDefault(); place(e);};
-el('card').ondragstart = e => e.dataTransfer.setData('text/plain','soldier');
-el('card').onclick = () => note('Tap your half to deploy a soldier.');
+for (const card of cards) {
+  function select() {
+    selected = card.dataset.type;
+    for (const button of cards) button.setAttribute('aria-pressed', String(button===card));
+    note('Tap your half to deploy your ' + selected + '.');
+  }
+  card.onclick = select;
+  card.ondragstart = e => {select(); e.dataTransfer.setData('text/plain',selected);};
+}
 el('options').onclick = () => {
   if (disconnectReason) return disconnected(disconnectReason);
   if (!send) return inviteLink ? invite() : lobby();
@@ -161,9 +170,11 @@ function frame(now) {
     el(id).firstChild.nodeValue = game.hp[i] + ' ';
     el(id+'bar').style.width = game.hp[i] + '%';
   }
-  const wait = Math.max(0,game.ready[team]-game.time);
-  el('card').disabled = !send || game.winner !== null;
-  el('ready').textContent = !send ? 'WAITING' : wait ? '◷ '+wait.toFixed(1)+'s' : '◆ READY';
+  for (const card of cards) {
+    const wait = Math.max(0, readyAt(game,team,card.dataset.type)-game.time);
+    card.disabled = !send || game.winner !== null;
+    card.querySelector('.cardfoot span').textContent = !send ? 'WAITING' : wait ? '◷ '+wait.toFixed(1)+'s' : '◆ READY';
+  }
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
   if (now > noteUntil) el('hint').textContent = send ? 'Deploy on your half of the field.' : 'Waiting for a peer-to-peer duel.';
