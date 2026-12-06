@@ -1,6 +1,6 @@
-import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL, STORAGE} from './game.js?v=village1';
+import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=reserves1';
 import {battlefield} from './art.js?v=village1';
-import {village, updateVillage} from './village.js?v=village1';
+import {village, updateVillage} from './village.js?v=reserves1';
 import {connect, request} from './peer.js';
 
 const el = id => document.getElementById(id);
@@ -171,7 +171,7 @@ function frame(now) {
     el(id).firstChild.nodeValue = game.hp[i] + ' ';
     el(id+'bar').style.width = game.hp[i] + '%';
   }
-  updateVillage(houses,game,team,selected,Boolean(send) && game.winner===null,troops,MAX_LEVEL,STORAGE);
+  updateVillage(houses,game,team,selected,Boolean(send) && game.winner===null,troops,MAX_LEVEL);
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
   if (now > noteUntil) el('hint').textContent = send ? 'Drag a squad from your village onto your half.' : 'Waiting for a peer-to-peer duel.';

@@ -18,7 +18,7 @@ function drawYard(canvas,type,team,house) {
   rect('#65583f',43,4,2,12);rect(team?'#dd7c6a':'#69bdca',45,4,10,5);
   for(let i=1;i<house.level;i++)rect('#f4d68b',16+i*6,24,4,3);
   const color=team?'#dd7968':'#5db5c9',shade=team?'#a15548':'#427e92';
-  for(const [batch,n] of house.stock.entries()) for(let i=0;i<n;i++){
+  for(const [batch,n] of house.stock.slice(0,2).entries()) for(let i=0;i<n;i++){
     const x=71+(i%3)*11+batch*54, y=27+Math.floor(i/3)*13;
     rect('#75895a',x-3,y+5,10,2);rect(shade,x-2,y+1,3,5);rect(shade,x+2,y+1,3,5);
     rect(color,x-2,y-3,7,7);
@@ -51,20 +51,21 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
   }
   return views;
 }
-export function updateVillage(views,game,team,selected,playing,stats,maxLevel,storage){
+export function updateVillage(views,game,team,selected,playing,stats,maxLevel){
   for(const v of views){
-    const h=game.villages[team][v.type], n=h.stock[0]??0, cost=h.level*2, full=h.stock.length>=storage;
-    const key=[h.level,h.stock.join(),h.deployed,Math.ceil(stats[v.type].training-h.progress),playing,selected].join('|');
+    const h=game.villages[team][v.type], n=h.stock[0]??0, cost=h.level*2;
+    const key=[h.level,h.stock.length,n,h.stock[1],h.deployed,Math.ceil(stats[v.type].training-h.progress),playing,selected].join('|');
     if(key===v.key)continue;
     v.key=key;drawYard(v.canvas,v.type,team,h);
     v.level.textContent='LV '+h.level;
     v.yard.disabled=!n;v.yard.setAttribute('aria-pressed',String(selected===v.type&&n>0));
     v.yard.setAttribute('aria-label',n+' '+v.type+'s');
-    v.meta.textContent=n?n+' '+v.type+'s ready':'Training';
+    const total=h.stock.reduce((units,size)=>units+size,0);
+    v.meta.textContent=n?total+' '+v.type+'s · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
     v.upgrade.disabled=!playing||h.level>=maxLevel||h.deployed<cost;
     v.upgrade.textContent=h.level>=maxLevel?'Max level':h.deployed>=cost?'Upgrade +1':'Upgrade '+h.deployed+'/'+cost;
     v.upgrade.title='Deploy '+cost+' squads from this house to add one unit to each newly trained squad.';
-    v.bar.style.width=(full?100:h.progress/stats[v.type].training*100)+'%';
-    v.label.textContent=!playing?'Awaiting duel':full?'Yard full · '+storage+' squads':'Next '+(stats[v.type].batch+h.level-1)+' in '+Math.ceil(stats[v.type].training-h.progress)+'s';
+    v.bar.style.width=(h.progress/stats[v.type].training*100)+'%';
+    v.label.textContent=!playing?'Awaiting duel':'Next '+(stats[v.type].batch+h.level-1)+' in '+Math.ceil(stats[v.type].training-h.progress)+'s';
   }
 }

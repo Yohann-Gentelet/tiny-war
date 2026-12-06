@@ -4,7 +4,6 @@ export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, traini
 export const troops = {soldier, archer};
 
 export const MAX_LEVEL = 3;
-export const STORAGE = 2;
 function newHouse(type) {
   return {level:1, stock:[troops[type].batch], progress:0, deployed:0};
 }
@@ -48,11 +47,11 @@ export function step(s, dt) {
   if (s.winner!==null) return;
   s.time += dt;
   for (const village of s.villages) for (const [type,house] of Object.entries(village)) {
-    if (house.stock.length>=STORAGE) continue;
+    const duration=troops[type].training;
     house.progress+=dt;
-    if (house.progress+1e-8>=troops[type].training) {
+    while (house.progress+1e-8>=duration) {
       house.stock.push(troops[type].batch+house.level-1);
-      house.progress=0;
+      house.progress=Math.max(0,house.progress-duration);
     }
   }
   const damage = new Map(), bases = [0,0];
