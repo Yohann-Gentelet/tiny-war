@@ -1,5 +1,6 @@
-import {UPGRADE_DAMAGE, squadSize} from './game.js?v=army2';
-// Training is continuous, so the house timer also dates each waiting squad.
+import {MAX_LEVEL, UPGRADE_DAMAGE, squadCount, troopStats} from './game.js?v=collisions1';
+export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
+const formatStat = value => Number(value.toFixed(2));
 // Derive poses from match time so snapshots, pauses and rematches stay in sync.
 function yardTroops(house,time,training) {
   const poses=[];
@@ -8,10 +9,12 @@ function yardTroops(house,time,training) {
   const count=house.stock.length;
   const visible=count<=4 ? Array.from({length:count},(_,i)=>i) : [0,1,count-2,count-1];
   for(const index of visible){
-    const batch=first+index;
-    for(let i=0;i<house.stock[index];i++){
+    const squad=house.stock[index];
+    const trainedAt=squad.trainedAt??(first+index)*training;
+    const batch=Math.round(trainedAt*100);
+    for(let i=0;i<squadCount(squad);i++){
       const seed=batch*13+i*7;
-      const age=time-batch*training-i*.19;
+      const age=time-trainedAt-i*.19;
       if(age<0)continue;
       const anchorX=74+((batch*43+i*19)%83);
       const anchorY=20+((batch*17+i*11)%30);
@@ -54,7 +57,7 @@ function drawYard(canvas,type,team,house,time,training) {
   rect('#554632',26,29,9,15);rect('#887344',17,28,5,6);rect('#65583f',52,27,4,7);
   rect('#65583f',43,4,2,12);const flag=team?'#dd7c6a':'#69bdca';
   rect(flag,45,4,5,5);rect(flag,50,4+Math.round(Math.sin(time*3)),5,5);
-  for(let i=1;i<house.level;i++)rect('#f4d68b',16+i*6,24,4,3);
+  for(let i=1;i<house.level;i++)rect('#f4d68b',15+i*4,24,3,3);
   if(stable){
     rect('#544d38',20,28,21,16);rect('#ad9063',19,36,24,3);
     for(const x of [18,29,41])rect('#876f49',x,34,3,11);
@@ -84,9 +87,11 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
   const views=[];
   for(const [type,title] of [['soldier','Barracks'],['archer','Archery lodge'],['cavalry','Stables']]){
     const house=document.createElement('section');house.className='house';
-    house.innerHTML='<div class="house-head"><h2></h2><small></small></div><button class="yard" aria-pressed="false"><canvas width="180" height="64"></canvas></button><div class="house-details"><span class="house-meta"></span><button class="upgrade"></button></div><div class="training"><i></i></div><span class="train-label"></span>';
+    house.innerHTML='<div class="house-head"><kbd aria-hidden="true"></kbd><h2></h2><small></small></div><button class="yard" aria-pressed="false"><canvas width="180" height="64"></canvas><span class="selection-badge" aria-hidden="true" hidden>Selected</span></button><div class="house-details"><span class="house-meta"></span><button class="upgrade"></button></div><div class="training"><i></i></div><span class="train-label"></span>';
     container.append(house);house.querySelector('h2').textContent=title;
+    house.querySelector('kbd').textContent=squadKeys[type];
     const yard=house.querySelector('.yard'), canvas=yard.firstChild, upgrade=house.querySelector('.upgrade');
+    yard.setAttribute('aria-keyshortcuts',squadKeys[type]);
     if(type==='cavalry') yard.title='Fast riders deal bonus damage to archers.';
     let drag;
     yard.onclick=()=>onSelect(type);
@@ -102,38 +107,57 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
     yard.onpointerup=e=>{if(drag?.badge){drag.badge.remove();onDrop(type,e);}drag=null;};
     yard.onlostpointercapture=()=>{drag?.badge?.remove();drag=null;};
     upgrade.onclick=()=>onUpgrade(type);
-    views.push({type,yard,canvas,upgrade,level:house.querySelector('small'),meta:house.querySelector('.house-meta'),bar:house.querySelector('.training i'),label:house.querySelector('.train-label'),key:''});
+    house.oncontextmenu=e=>{
+      if(e.button!==2||upgrade.disabled)return;
+      e.preventDefault();
+      upgrade.click();
+    };
+    views.push({type,house,yard,canvas,upgrade,selection:house.querySelector('.selection-badge'),level:house.querySelector('small'),meta:house.querySelector('.house-meta'),bar:house.querySelector('.training i'),label:house.querySelector('.train-label'),key:''});
   }
   return views;
 }
-export function updateVillage(views,game,team,selected,playing,stats,maxLevel){
+export function updateVillage(views,game,team,selected,playing){
   const damage=game.upgradeDamage[team];
   const ready=damage>=UPGRADE_DAMAGE;
-  const maxed=views.every(v=>game.villages[team][v.type].level>=maxLevel);
+  const allMaxed=views.every(v=>game.villages[team][v.type].level>=MAX_LEVEL);
   const meter=document.getElementById('damage-meter');
   meter.max=UPGRADE_DAMAGE;
   meter.value=damage;
-  document.getElementById('damage-label').textContent=maxed?'All troops upgraded':ready?'Choose a troop to upgrade':damage+' / '+UPGRADE_DAMAGE;
+  document.getElementById('damage-label').textContent=allMaxed?'All troops upgraded':playing&&ready?'Choose an upgrade':Math.floor(damage)+' / '+UPGRADE_DAMAGE;
   for(const v of views){
-    const h=game.villages[team][v.type], n=h.stock[0]??0;
-    const key=[h.level,h.stock.length,n,h.stock[1],ready,Math.ceil(stats[v.type].training-h.progress),playing,selected].join('|');
+    const h=game.villages[team][v.type], n=squadCount(h.stock[0]);
+    const stats=troopStats(v.type,h.level);
+    const remaining=Math.ceil(stats.training-h.progress);
+    const total=h.stock.reduce((units,squad)=>units+squadCount(squad),0);
+    const isSelected=selected===v.type;
+    const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected].join('|');
     const frame=Math.floor(game.time*12);
     if(frame!==v.frame || key!==v.key){
-      drawYard(v.canvas,v.type,team,h,game.time,stats[v.type].training);
+      drawYard(v.canvas,v.type,team,h,game.time,stats.training);
       v.frame=frame;
     }
+    v.bar.style.width=(h.progress/stats.training*100)+'%';
     if(key===v.key)continue;
     v.key=key;
-    v.level.textContent='LV '+h.level;
-    v.yard.disabled=!n;v.yard.setAttribute('aria-pressed',String(selected===v.type&&n>0));
+    v.level.textContent='LV '+h.level+'/'+MAX_LEVEL;
+    v.yard.disabled=!n;
+    v.yard.setAttribute('aria-pressed',String(isSelected));
+    v.house.classList.toggle('selected',isSelected);
+    v.selection.hidden=!isSelected;
     const unitName=count=>v.type==='cavalry'?(count===1?'rider':'riders'):v.type+(count===1?'':'s');
     v.yard.setAttribute('aria-label',n+' '+unitName(n));
-    const total=h.stock.reduce((units,size)=>units+size,0);
     v.meta.textContent=n?total+' '+unitName(total)+' · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
-    v.upgrade.disabled=!playing||h.level>=maxLevel||!ready;
-    v.upgrade.textContent=h.level>=maxLevel?'Max level':'Upgrade';
-    v.upgrade.title='Spend the full team damage bar to add 5 troops to each new '+v.type+' squad.';
-    v.bar.style.width=(h.progress/stats[v.type].training*100)+'%';
-    v.label.textContent=!playing?'Awaiting duel':'Next '+squadSize(v.type,h.level)+' in '+Math.ceil(stats[v.type].training-h.progress)+'s';
+    const maxed=h.level>=MAX_LEVEL;
+    const canUpgrade=playing&&ready&&!maxed;
+    v.house.classList.toggle('upgrade-ready',canUpgrade);
+    v.upgrade.disabled=!canUpgrade;
+    v.upgrade.textContent=maxed?'Max level':'Upgrade';
+    const previewLevel=maxed?h.level:h.level+1;
+    const preview=troopStats(v.type,previewLevel);
+    const attack=formatStat(preview.attack);
+    const resistance=formatStat(preview.resistance*100);
+    const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)' : '';
+    v.upgrade.title=(maxed?'Level ':'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '+formatStat(preview.training)+'s training · '+attack+' attack · '+resistance+'% resistance'+range;
+    v.label.textContent=!playing?'Awaiting duel':'Next '+stats.size+' in '+remaining+'s';
   }
 }

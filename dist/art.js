@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,DEPLOY_LINE} from './game.js?v=army2';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=collisions1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -15,7 +15,8 @@ const hood = new T.ConeGeometry(.48,.64,8);
 const bow = new T.TorusGeometry(.46,.075,4,10,Math.PI);
 const arrowShape = new T.ConeGeometry(.105,.64,5);
 const arrowPaint = new T.MeshBasicMaterial({color:0xffe5a0});
-function soldierModel(team, type='soldier') {
+const holdRing = new T.RingGeometry(.33,.46,12).rotateX(-Math.PI/2);
+function soldierModel(team, type='soldier', hold=false) {
   const figure = new T.Group();
   function part(geometry, x, y, z, width, height, depth) {
     const mesh = new T.Mesh(geometry, soldierPaint[team]);
@@ -37,6 +38,7 @@ function soldierModel(team, type='soldier') {
   for (const x of [-.23, .23]) part(round, x, .18, .07, .18, .18, .24);
   part(round, 0, .64, 0, .42, .50, .34);
   if (type === 'archer') {
+    if (hold) figure.add(new T.Mesh(holdRing,arrowPaint));
     part(hood, 0, 1.16, 0, 1, 1, 1);
     part(bow, .41, .67, .22, 1, .76, 1);
     figure.children.at(-1).rotation.z = -Math.PI/2;
@@ -72,7 +74,7 @@ export function battlefield(canvas){
  }
  function castle(team){const z=team?-CASTLE_Z:CASTLE_Z,front=team?1:-1,c=colors[team];
  function b(x,y,d,w,h,l,color){tile(x,y,z+d*front,w,h,l,color);}
- b(0,.14,0,5.4,.28,3.7,'#888964');b(0,1.1,0,4.5,2,2.8,'#b9ad8d');b(0,2,0,4.6,.25,2.95,'#ddd2ae');
+ b(0,.14,0,CASTLE_WIDTH,.28,CASTLE_DEPTH,'#888964');b(0,1.1,0,4.5,2,2.8,'#b9ad8d');b(0,2,0,4.6,.25,2.95,'#ddd2ae');
  b(0,.79,1.44,1.22,1.52,.09,'#66533e');b(0,1.4,1.52,1.42,.29,.14,'#8f836a');
  for(const x of [-1.9,1.9])for(const d of [-1.05,1.05]){
  b(x,1.55,d,1.12,3,1.12,'#c9bf9f');b(x,2.64,d,1.37,.28,1.37,'#958e75');b(x,2.88,d,1.37,.25,1.37,'#e0d6b6');
@@ -106,9 +108,21 @@ export function battlefield(canvas){
    }
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {scene.remove(mesh);arrowMeshes.delete(id);}
  }
- function resize(side){const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h;const span=Math.max(H*.90+4,(W+6)/ratio);camera.left=-span*ratio/2;camera.right=-camera.left;camera.top=span/2;camera.bottom=-camera.top;camera.position.set(0,53,side===1?-31:31);camera.lookAt(0,.55,0);camera.updateProjectionMatrix();camera.updateMatrixWorld();renderer.setSize(Math.max(1,Math.round(w/1.7)),Math.max(1,Math.round(h/1.7)),false);}
+ function resize(side){
+   const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h;
+   const span=Math.max(H*.90+4,(W+6)/ratio);
+   camera.left=-span*ratio/2;
+   camera.right=-camera.left;
+   camera.top=span/2;
+   camera.bottom=-camera.top;
+   camera.position.set(0,53,side===1?-31:31);
+   camera.lookAt(0,.55,0);
+   camera.updateProjectionMatrix();
+   camera.updateMatrixWorld();
+   renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
+ }
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
  return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
- for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type);scene.add(m);units.set(u.id,m);}m.position.set(u.x,.12+.055*Math.abs(Math.sin(s.time*9+u.id)),u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
+ for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type,u.hold);scene.add(m);units.set(u.id,m);}const bob=u.hold?0:.055*Math.abs(Math.sin(s.time*9+u.id));m.position.set(u.x,.12+bob,u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
  point(e){const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};
 }

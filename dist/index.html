@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=army2"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=orders1"></head><body>
 <header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div><i></i><span class="mode">Castle duel</span><button id="options">Match menu <b>☰</b></button></header>
 <main><div class="topline"><div class="arena-label"><span class="dot"></span> BATTLEFIELD</div><span class="clock" id="clock">00:00</span></div>
 <div class="field"><canvas id="board" aria-label="Battlefield. Select a deployment point in your home third." tabindex="0"></canvas></div>
@@ -9,7 +9,7 @@
 <div class="village-heading"><h1>Your village</h1><span id="players">Waiting for opponent</span></div>
 <div class="upgrade-meter"><label for="damage-meter">Team damage</label> <span id="damage-label"></span><progress id="damage-meter" value="0"></progress></div>
 <div id="houses"></div>
-<p class="orders">Drag a ready squad behind your colored line, or select it and tap the field.</p>
+<p class="orders">Select with 1–3, then click behind your line, or drag a ready squad there. Right-click with archers selected to hold position.</p>
 </aside>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third. Soldiers engage nearby enemies, then advance on the opposing castle.</p><div id="actions"></div></dialog>
-<script type="module" src="app.js?v=army2"></script></body></html>
+<script type="module" src="app.js?v=collisions1"></script></body></html>

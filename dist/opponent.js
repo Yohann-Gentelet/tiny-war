@@ -1,4 +1,4 @@
-import {deploy, upgrade, CASTLE_Z, DEPLOY_LINE} from './game.js?v=army2';
+import {deploy, upgrade, CASTLE_Z, DEPLOY_LINE} from './game.js?v=collisions1';
 
 export function createOpponent() {
   let nextOrder = 5;
