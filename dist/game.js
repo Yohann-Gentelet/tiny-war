@@ -1,28 +1,60 @@
-export const W = 22, H = 30, COOLDOWN = 3;
-export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, cooldown:COOLDOWN};
-export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, cooldown:5};
+export const W = 32, H = 50, CASTLE_Z = 21;
+export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:10, batch:4};
+export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, training:12, batch:2};
 export const troops = {soldier, archer};
 
+export const MAX_LEVEL = 3;
+export const STORAGE = 2;
+function newHouse(type) {
+  return {level:1, stock:[troops[type].batch], progress:0, deployed:0};
+}
 export function create() {
-  return {time:0, hp:[100,100], ready:[0,0], archerReady:[0,0], units:[], arrows:[], serial:0, winner:null};
+  const village = () => ({soldier:newHouse('soldier'), archer:newHouse('archer')});
+  return {time:0, hp:[100,100], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
 }
-export function readyAt(s, team, type) {
-  return type === 'archer' ? (s.archerReady?.[team] ?? 0) : s.ready[team];
+export function upgrade(s,team,type) {
+  if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type)) return false;
+  const house=s.villages[team][type];
+  if (house.level>=MAX_LEVEL || house.deployed<house.level*2) return false;
+  house.level++;
+  house.deployed=0;
+  return true;
 }
-export function deploy(s, team, x, z, type='soldier') {
-  if (!Object.hasOwn(troops,type) || s.winner!==null || ![0,1].includes(team)) return false;
-  if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x)>W/2 || Math.abs(z)>H/2) return false;
-  if ((team===0 ? z<=0 : z>=0) || s.time+1e-8<readyAt(s,team,type)) return false;
-  if (Math.abs(x)<2.3 && Math.abs(z-(team===0?12:-12))<2) return false;
-  const stats = troops[type];
-  s.units.push({id:++s.serial, type, team, x, z, hp:stats.hp, hit:0, heading:team?0:Math.PI});
-  const timers = type==='archer' ? s.archerReady : s.ready;
-  timers[team] = s.time+stats.cooldown;
+export function openGround(team,x,z) {
+  return Number.isFinite(x) && Number.isFinite(z) && Math.abs(x)<=W/2 && Math.abs(z)<=H/2
+    && (team===0 ? z>0 : z<0) && !(Math.abs(x)<2.5 && Math.abs(Math.abs(z)-CASTLE_Z)<2.1);
+}
+export function deploy(s,team,x,z,type='soldier') {
+  if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type) || !openGround(team,x,z)) return false;
+  const house=s.villages[team][type], count=house.stock[0];
+  if (!count) return false;
+  const cols=Math.ceil(Math.sqrt(count)), rows=Math.ceil(count/cols);
+  const cx=Math.max(-W/2+1,Math.min(W/2-1,x));
+  const depth=Math.max(1.2,Math.min(H/2-1.2,Math.abs(z)));
+  const positions=[];
+  for (let i=0;i<count;i++) {
+    const row=Math.floor(i/cols), rowSize=Math.min(cols,count-row*cols);
+    const px=cx+(i%cols-(rowSize-1)/2)*.95;
+    let pz=(depth+(row-(rows-1)/2)*.95)*(team===0?1:-1);
+    if (!openGround(team,px,pz)) pz=(CASTLE_Z-2.2-row*.95)*(team===0?1:-1);
+    positions.push([px,pz]);
+  }
+  house.stock.shift();
+  house.deployed++;
+  for (const [px,pz] of positions) s.units.push({id:++s.serial,type,team,x:px,z:pz,hp:troops[type].hp,hit:0,heading:team?0:Math.PI});
   return true;
 }
 export function step(s, dt) {
   if (s.winner!==null) return;
   s.time += dt;
+  for (const village of s.villages) for (const [type,house] of Object.entries(village)) {
+    if (house.stock.length>=STORAGE) continue;
+    house.progress+=dt;
+    if (house.progress+1e-8>=troops[type].training) {
+      house.stock.push(troops[type].batch+house.level-1);
+      house.progress=0;
+    }
+  }
   const damage = new Map(), bases = [0,0];
   function strike(target, enemy, amount) {
     if (target===null) bases[enemy] += amount;
@@ -36,7 +68,7 @@ export function step(s, dt) {
       const d=(u.x-v.x)**2+(u.z-v.z)**2;
       if (d<best) {best=d; foe=v;}
     }
-    const enemy=1-u.team, x=foe?.x??0, z=foe?.z??(enemy===0?12:-12);
+    const enemy=1-u.team, x=foe?.x??0, z=foe?.z??(enemy===0?CASTLE_Z:-CASTLE_Z);
     const dx=x-u.x, dz=z-u.z, distance=Math.hypot(dx,dz);
     const reach=stats.range+(foe?0:.95);
     u.heading=Math.atan2(dx,dz);

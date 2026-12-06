@@ -1,5 +1,6 @@
-import {create, step, deploy, readyAt, W, H} from './game.js?v=archers2';
-import {battlefield} from './art.js?v=archers2';
+import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL, STORAGE} from './game.js?v=village1';
+import {battlefield} from './art.js?v=village1';
+import {village, updateVillage} from './village.js?v=village1';
 import {connect, request} from './peer.js';
 
 const el = id => document.getElementById(id);
@@ -11,9 +12,18 @@ const names = ['Blue', 'Red'];
 let game = create(), send, inviteLink, disconnectReason, ended = false;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
-let selected = 'soldier';
-const cards = [...document.querySelectorAll('.troop-card')];
-try {renderer = battlefield(board, el('portrait'), team, el('archer-portrait'));} catch { /* Display a rendering error in the lobby. */ }
+let selected = null;
+const houses = village(el('houses'),team,type=>{
+  selected=type;
+  note('Place your '+type+' squad on your half.');
+},(type,e)=>{
+  if(document.elementFromPoint(e.clientX,e.clientY)===board) place(e,type);
+},type=>{
+  if (!send) return;
+  if (team===0) upgrade(game,team,type);
+  else send({type:'upgrade',troop:type});
+});
+try {renderer = battlefield(board);} catch { /* Display a rendering error in the lobby. */ }
 
 function note(text) {
   el('hint').textContent = text;
@@ -118,7 +128,11 @@ function result() {
 function receive(msg) {
   if (!send) return;
   if (team === 0 && msg.type === 'deploy') deploy(game, 1, msg.x, msg.z, msg.troop);
-  if (team === 1 && msg.type === 'state') game = msg.game;
+  if (team === 0 && msg.type === 'upgrade') upgrade(game, 1, msg.troop);
+  if (team === 1 && msg.type === 'state') {
+    if (!msg.game.villages) return disconnected('Both players need the village update. Refresh and create a new room.');
+    game = msg.game;
+  }
   if (team === 1 && msg.type === 'restart') reset();
   if (msg.type === 'rematch' && game.winner !== null) {
     theirVote = true;
@@ -126,30 +140,16 @@ function receive(msg) {
     rematch();
   }
 }
-function place(e) {
-  if (!send || game.winner !== null) return;
-  const p = renderer.point(e);
-  if (!p || Math.abs(p.x)>W/2 || Math.abs(p.z)>H/2 || (team === 0 ? p.z <= 0 : p.z >= 0)) {
-    return note('Deploy on your half of the field.');
-  }
-  if (Math.abs(p.x)<2.3 && Math.abs(p.z-(team===0?12:-12))<2) return note('Choose open ground beside your castle.');
-  if (readyAt(game, team, selected) > game.time) return note('Your ' + selected + ' is cooling down.');
-  if (team === 0) deploy(game, 0, p.x, p.z, selected);
-  else send({type:'deploy', troop:selected, x:p.x, z:p.z});
+function place(e,type=selected) {
+  if (!send || game.winner!==null) return;
+  if (!type) return note('Select a ready squad in your village.');
+  const p=renderer.point(e);
+  if (!p || !openGround(team,p.x,p.z)) return note('Choose open ground on your half.');
+  if (!game.villages[team][type].stock.length) return note('That house is still training.');
+  if (team===0) deploy(game,team,p.x,p.z,type);
+  else send({type:'deploy',troop:type,x:p.x,z:p.z});
 }
-board.onclick = place;
-board.ondragover = e => e.preventDefault();
-board.ondrop = e => {e.preventDefault(); place(e);};
-for (const card of cards) {
-  function select() {
-    selected = card.dataset.type;
-    for (const button of cards) button.setAttribute('aria-pressed', String(button===card));
-    note(send ? 'Tap your half to deploy your ' + selected + '.' : 'Selected ' + selected + ' for your next duel.');
-  }
-  card.onpointerdown = e => {if (e.isPrimary && e.button === 0) select();};
-  card.onclick = select;
-  card.ondragstart = e => {select(); e.dataTransfer.setData('text/plain',selected);};
-}
+board.onclick=e=>place(e);
 el('options').onclick = () => {
   if (disconnectReason) return disconnected(disconnectReason);
   if (!send) return inviteLink ? invite() : lobby();
@@ -171,14 +171,10 @@ function frame(now) {
     el(id).firstChild.nodeValue = game.hp[i] + ' ';
     el(id+'bar').style.width = game.hp[i] + '%';
   }
-  for (const card of cards) {
-    const wait = Math.max(0, readyAt(game,team,card.dataset.type)-game.time);
-    // Cards choose a troop. The battlefield handles match and cooldown restrictions.
-    card.querySelector('.cardfoot span').textContent = !send ? 'WAITING' : wait ? '◷ '+wait.toFixed(1)+'s' : '◆ READY';
-  }
+  updateVillage(houses,game,team,selected,Boolean(send) && game.winner===null,troops,MAX_LEVEL,STORAGE);
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
-  if (now > noteUntil) el('hint').textContent = send ? 'Deploy on your half of the field.' : 'Waiting for a peer-to-peer duel.';
+  if (now > noteUntil) el('hint').textContent = send ? 'Drag a squad from your village onto your half.' : 'Waiting for a peer-to-peer duel.';
   if (send && game.winner !== null && !ended) result();
   requestAnimationFrame(frame);
 }

@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H} from './game.js';
+import {W,H,CASTLE_Z} from './game.js?v=village1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -34,15 +34,16 @@ function soldierModel(team, type='soldier') {
   return figure;
 }
 function light(s){s.add(new T.HemisphereLight(0xfff8db,0x85917b,2.0));const l=new T.DirectionalLight(0xffefd2,2.2);l.position.set(-12,25,12);s.add(l);}
-export function battlefield(canvas,portrait,team,archerPortrait){
+export function battlefield(canvas){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true});renderer.setClearColor(0,0);const scene=new T.Scene();light(scene);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
  const batches=new Map();function tile(x,y,z,w,h,d,col){if(!batches.has(col))batches.set(col,[]);batches.get(col).push([x,y,z,w,h,d]);}
  let seed=367;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
  const grass=['#8aab60','#93b667','#8eb064','#9aba6d','#88a85d'];
- for(let x=-13;x<=13;x++)for(let z=-16;z<=16;z++){
- if(Math.abs(x)>11&&Math.abs(z)>14&&Math.abs(x)+Math.abs(z)>28)continue;
- const edge=Math.abs(x)===13||Math.abs(z)===16||Math.abs(x)+Math.abs(z)>=28;
+ const ex=W/2+2, ez=H/2+1;
+ for(let x=-ex;x<=ex;x++)for(let z=-ez;z<=ez;z++){
+ if(Math.abs(x)+Math.abs(z)>ex+ez-1)continue;
+ const edge=Math.abs(x)===ex||Math.abs(z)===ez||Math.abs(x)+Math.abs(z)>=ex+ez-1;
  const h=edge?.8+rand()*.5:1.5;
  tile(x,-h/2-.08,z,1.01,h,1.01,rand()>.6?'#77694d':'#856e4f');
  tile(x,-.05,z,1.01,.19,1.01,grass[Math.floor(rand()*5)]);
@@ -52,10 +53,10 @@ export function battlefield(canvas,portrait,team,archerPortrait){
  if(!path&&rand()>.66){const px=x+rand()*.6-.3,pz=z+rand()*.6-.3;tile(px,.11,pz,.11,.13,.11,'#708a4c');tile(px+.13,.09,pz,.09,.09,.1,'#78934d');if(rand()>.79)tile(px,.19,pz,.13,.07,.13,'#e4cf8b');}
  }
  function tree(x,z,scale){tile(x,.5*scale,z,.38*scale,scale,.38*scale,'#715136');for(let i=0;i<4;i++){const w=(2.05-i*.46)*scale;tile(x,(1+i*.51)*scale,z,w,.73*scale,w,['#476844','#527b48','#618b4f','#729a56'][i]);}}
- for(const side of [-1,1])for(let z=-14;z<=14;z+=2.1){if(rand()<.2)continue;tree(side*(10.8+rand()*1.5),z+rand(),.7+rand()*.45);}
- for(let i=0;i<38;i++){const x=(6+rand()*5)*(rand()<.5?-1:1),z=rand()*29-14,k=.24+rand()*.44;tile(x,.18,z,k,.4,k*.8,'#8a907a');tile(x-.23,.1,z+.18,.26,.2,.3,'#a4a68c');}
- for(let x=-10.5;x<11;x+=1.1)tile(x,.1,0,.54,.03,.12,'#f1dd9d');
- function castle(team){const z=team?-12:12,front=team?1:-1,c=colors[team];
+ for(const side of [-1,1])for(let z=-ez+2;z<=ez-2;z+=2.1){if(rand()<.2)continue;tree(side*(ex-2+rand()*1.5),z+rand(),.7+rand()*.45);}
+ for(let i=0;i<38;i++){const x=(W/4+rand()*W/4)*(rand()<.5?-1:1),z=(rand()-.5)*H,k=.24+rand()*.44;tile(x,.18,z,k,.4,k*.8,'#8a907a');tile(x-.23,.1,z+.18,.26,.2,.3,'#a4a68c');}
+ for(let x=-W/2+.5;x<W/2;x+=1.1)tile(x,.1,0,.54,.03,.12,'#f1dd9d');
+ function castle(team){const z=team?-CASTLE_Z:CASTLE_Z,front=team?1:-1,c=colors[team];
  function b(x,y,d,w,h,l,color){tile(x,y,z+d*front,w,h,l,color);}
  b(0,.14,0,5.4,.28,3.7,'#888964');b(0,1.1,0,4.5,2,2.8,'#b9ad8d');b(0,2,0,4.6,.25,2.95,'#ddd2ae');
  b(0,.79,1.44,1.22,1.52,.09,'#66533e');b(0,1.4,1.52,1.42,.29,.14,'#8f836a');
@@ -70,11 +71,6 @@ export function battlefield(canvas,portrait,team,archerPortrait){
  const dummy=new T.Object3D();for(const [col,list] of batches){const m=new T.InstancedMesh(box,new T.MeshLambertMaterial({color:col}),list.length);
  list.forEach(([x,y,z,w,h,d],i)=>{dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);});scene.add(m);}
  const units=new Map(),ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
- const badgeScene=new T.Scene();light(badgeScene);const k=soldierModel(team);badgeScene.add(k);const bc=new T.OrthographicCamera(-.93,.93,.94,-.94,.1,20);bc.position.set(2.4,1.75,4);bc.lookAt(0,.77,0);
- const pr=new T.WebGLRenderer({canvas:portrait,alpha:true,antialias:false});pr.setSize(76,76,false);const archerBadge=soldierModel(team,'archer');
- badgeScene.remove(k);badgeScene.add(archerBadge);pr.render(badgeScene,bc);
- archerPortrait.getContext('2d').drawImage(portrait,0,0);
- badgeScene.remove(archerBadge);badgeScene.add(k);pr.render(badgeScene,bc);
  const arrowMeshes = new Map();
  function drawArrows(s) {
    const active = new Set();
@@ -95,7 +91,7 @@ export function battlefield(canvas,portrait,team,archerPortrait){
    }
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {scene.remove(mesh);arrowMeshes.delete(id);}
  }
- function resize(side){const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h;const span=Math.max(34,29/ratio);camera.left=-span*ratio/2;camera.right=-camera.left;camera.top=span/2;camera.bottom=-camera.top;camera.position.set(0,53,side===1?-31:31);camera.lookAt(0,.55,0);camera.updateProjectionMatrix();camera.updateMatrixWorld();renderer.setSize(Math.max(1,Math.round(w/1.7)),Math.max(1,Math.round(h/1.7)),false);}
+ function resize(side){const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h;const span=Math.max(H*.90+4,(W+6)/ratio);camera.left=-span*ratio/2;camera.right=-camera.left;camera.top=span/2;camera.bottom=-camera.top;camera.position.set(0,53,side===1?-31:31);camera.lookAt(0,.55,0);camera.updateProjectionMatrix();camera.updateMatrixWorld();renderer.setSize(Math.max(1,Math.round(w/1.7)),Math.max(1,Math.round(h/1.7)),false);}
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
  return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
  for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type);scene.add(m);units.set(u.id,m);}m.position.set(u.x,.12+.055*Math.abs(Math.sin(s.time*9+u.id)),u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
