@@ -1,4 +1,4 @@
-import {deploy, upgrade, CASTLE_Z, DEPLOY_LINE} from './game.js?v=collisions1';
+import {deploy, upgrade, CASTLE_Z, DEPLOY_LINE} from './game.js?v=upgrade-cost1';
 
 export function createOpponent() {
   let nextOrder = 5;
@@ -13,7 +13,9 @@ export function createOpponent() {
     }
     const exposedArcher = game.units.find(u => u.team===0 && u.type==='archer' && u.z<3);
     const order = exposedArcher ? ['cavalry','soldier','archer'] : ['soldier','archer','cavalry'];
-    for (const choice of order) if (upgrade(game,1,choice)) break;
+    const locked = order.find(type => village[type].level===0);
+    if (locked) upgrade(game,1,locked);
+    else for (const choice of order) if (upgrade(game,1,choice)) break;
     const type = order.find(type => village[type].stock.length);
     if (!type) return;
     if (type==='cavalry' && exposedArcher) threat=exposedArcher;

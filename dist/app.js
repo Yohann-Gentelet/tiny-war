@@ -1,11 +1,17 @@
-import {create, step, deploy, upgrade, openGround, CASTLE_HP} from './game.js?v=collisions1';
-import {battlefield} from './art.js?v=collisions1';
-import {village, updateVillage, squadKeys} from './village.js?v=collisions1';
+import {create, step, deploy, upgrade, openGround, CASTLE_HP, troopStats} from './game.js?v=upgrade-cost1';
+import {battlefield} from './art.js?v=troop-hover1';
+import {village, updateVillage, squadKeys} from './village.js?v=upgrade-cost1';
 import {connect, request} from './peer.js';
-import {createOpponent} from './opponent.js?v=collisions1';
+import {createOpponent} from './opponent.js?v=upgrade-cost1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint');
+const zoomIn = el('zoom-in'), zoomOut = el('zoom-out'), zoomReset = el('zoom-reset');
+const tooltip = el('troop-stats');
+const troopTitle = tooltip.querySelector('strong'), troopTeam = tooltip.querySelector('.troop-team');
+const statFields = tooltip.querySelectorAll('[data-stat]');
+const maxZoom = 3, zoomStep = 1.25;
+let zoom = 1, pan = null, panned = false, hoverPointer = null;
 const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
@@ -26,13 +32,16 @@ const houses = village(el('houses'),team,selectSquad,(type,e)=>{
   else send({type:'upgrade',troop:type});
 });
 try {renderer = battlefield(board);} catch { /* Display a rendering error in the lobby. */ }
+el('map-zoom').hidden = !renderer;
 
 function selectSquad(type) {
+  if (game.villages[team][type].level===0) return note('Unlock '+squadNames[type].toLowerCase()+' in your village.');
   selected=type;
   noteUntil=0;
 }
 function deploymentHint() {
   if (!playing()) return 'Open the match menu to play.';
+  if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
   if (!selected) return 'Select or drag a squad from your village.';
   if (selected==='archer') return 'Archers selected · Click to advance or right-click to hold.';
   return squadNames[selected]+' selected · Deploy behind your colored line.';
@@ -42,6 +51,8 @@ function note(text) {
   noteUntil = performance.now() + 2200;
 }
 function dialog(title, description) {
+  hoverPointer = null;
+  tooltip.hidden = true;
   el('mtitle').textContent = title;
   el('mdesc').textContent = description;
   actions.replaceChildren();
@@ -76,7 +87,6 @@ function startSolo() {
   reset();
   opponent = createOpponent();
   el('players').textContent = 'Blue · vs AI';
-  note('You command blue. The AI commands red.');
 }
 function invite() {
   dialog('Invite your opponent', publicHosting ? 'Send this link to your opponent and keep this page open while they join.' : 'Share this link with a friend on the same network. Keep this page open while they join.');
@@ -107,7 +117,6 @@ async function start() {
     send = write;
     el('players').textContent = names[team] + ' · Connected';
     menu.close();
-    note('Connected. You command the ' + names[team].toLowerCase() + ' castle.');
   }
   if (publicHosting) {
     const {publicRoom} = await import('./public-room.js');
@@ -161,7 +170,7 @@ function receive(msg) {
   if (team === 0 && msg.type === 'deploy') deploy(game, 1, msg.x, msg.z, msg.troop, msg.hold);
   if (team === 0 && msg.type === 'upgrade') upgrade(game, 1, msg.troop);
   if (team === 1 && msg.type === 'state') {
-    if (!Array.isArray(msg.game.upgradeDamage)) return disconnected('Both players need the shared upgrade update. Refresh and create a new room.');
+    if (!Array.isArray(msg.game?.upgradeCharge)) return disconnected('Both players need the troop unlock update. Refresh and create a new room.');
     game = msg.game;
   }
   if (team === 1 && msg.type === 'restart') reset();
@@ -173,7 +182,7 @@ function receive(msg) {
 }
 function place(e,type=selected,hold=false) {
   if (!canDeploy()) return;
-  if (!type) return note('Select a ready squad in your village.');
+  if (!type) return note(deploymentHint());
   const p=renderer.point(e);
   if (!p || !openGround(team,p.x,p.z)) return note('Choose open ground in your home third.');
   if (!game.villages[team][type].stock.length) return note('That house is still training.');
@@ -181,14 +190,107 @@ function place(e,type=selected,hold=false) {
   else send({type:'deploy',troop:type,x:p.x,z:p.z,hold});
   if (hold) note('Archers holding position · Extended range.');
 }
-board.onclick=e=>place(e);
+function trackHover(e) {
+  if (!e.isPrimary || e.pointerType==='touch') return;
+  hoverPointer=e.buttons ? null : {clientX:e.clientX,clientY:e.clientY};
+}
+function updateTroopTooltip() {
+  if (!hoverPointer || menu.open || !game.units.length) {
+    tooltip.hidden=true;
+    return;
+  }
+  const bounds=board.getBoundingClientRect();
+  const x=hoverPointer.clientX-bounds.left, y=hoverPointer.clientY-bounds.top;
+  const unit=x>=0 && y>=0 && x<bounds.width && y<bounds.height
+    ? renderer.troopAt(hoverPointer,bounds,game.units) : null;
+  tooltip.hidden=!unit;
+  if (!unit) return;
+
+  const type=unit.type??'soldier', level=unit.level??1;
+  const stats=troopStats(type,level);
+  const holding=type==='archer' && unit.hold===true;
+  const value=n=>Number(n.toFixed(2));
+  const values={
+    health:`${value(unit.hp)} / ${stats.hp}`,
+    damage:`${value(stats.attack)}${stats.archerBonus ? ` (+${stats.archerBonus} vs archers)` : ''}`,
+    resistance:`${value(stats.resistance*100)}%`,
+    range:`${value(holding ? stats.holdRange : stats.range)} tiles`,
+    speed:`${value(stats.speed)} tiles/s`,
+    interval:`${value(stats.interval)} s`
+  };
+  const title=`${type[0].toUpperCase()+type.slice(1)} · Lv ${level}`;
+  const side=names[unit.team]+(holding ? ' · Holding' : '');
+  if (troopTitle.textContent!==title) troopTitle.textContent=title;
+  if (troopTeam.textContent!==side) troopTeam.textContent=side;
+  if (tooltip.dataset.team!==String(unit.team)) tooltip.dataset.team=unit.team;
+  for (const field of statFields) {
+    const text=values[field.dataset.stat];
+    if (field.textContent!==text) field.textContent=text;
+  }
+  const width=tooltip.offsetWidth, height=tooltip.offsetHeight, gap=12;
+  const left=x+gap+width<=bounds.width ? x+gap : x-gap-width;
+  const top=y+gap+height<=bounds.height ? y+gap : y-gap-height;
+  tooltip.style.left=Math.max(0,Math.min(left,bounds.width-width))+'px';
+  tooltip.style.top=Math.max(0,Math.min(top,bounds.height-height))+'px';
+}
+function setZoom(level,e) {
+  const nextZoom=Math.max(1,Math.min(maxZoom,level));
+  if (nextZoom===zoom) return;
+  renderer.zoomTo(nextZoom,e);
+  zoom=nextZoom;
+  zoomIn.disabled=zoom===maxZoom;
+  zoomOut.disabled=zoomReset.disabled=zoom===1;
+  board.classList.toggle('is-zoomed',zoom>1);
+}
+zoomIn.onclick=()=>setZoom(zoom*zoomStep);
+zoomOut.onclick=()=>setZoom(zoom/zoomStep);
+zoomReset.onclick=()=>setZoom(1);
+board.addEventListener('wheel',e=>{
+  if (!renderer || menu.open || e.ctrlKey || e.metaKey || !e.deltaY) return;
+  e.preventDefault();
+  const deltaUnit=e.deltaMode===1 ? 16 : e.deltaMode===2 ? board.clientHeight : 1;
+  setZoom(zoom*Math.exp(-e.deltaY*deltaUnit*.002),e);
+},{passive:false});
+board.onpointerdown=e=>{
+  trackHover(e);
+  if (!e.isPrimary || e.button!==0) return;
+  panned=false;
+  if (zoom>1) pan={id:e.pointerId,x:e.clientX,y:e.clientY};
+};
+board.onpointerenter=trackHover;
+board.onpointermove=e=>{
+  trackHover(e);
+  if (pan?.id!==e.pointerId) return;
+  const dx=e.clientX-pan.x, dy=e.clientY-pan.y;
+  if (!panned) {
+    if (Math.hypot(dx,dy)<5) return;
+    panned=true;
+    board.setPointerCapture(e.pointerId);
+    board.classList.add('is-panning');
+  }
+  renderer.panBy(dx,dy);
+  pan.x=e.clientX;
+  pan.y=e.clientY;
+};
+function endPan(e) {
+  if (pan?.id!==e.pointerId) return;
+  pan=null;
+  board.classList.remove('is-panning');
+}
+board.onpointerup=e=>{endPan(e);trackHover(e);};
+board.onlostpointercapture=endPan;
+board.onpointercancel=e=>{hoverPointer=null;endPan(e);};
+board.onpointerleave=e=>{hoverPointer=null;if (!panned) endPan(e);};
+window.addEventListener('blur',()=>{hoverPointer=null;});
+board.onclick=e=>{if (!panned || e.detail===0) place(e);};
 board.oncontextmenu=e=>{
   if (e.button!==2 || !canDeploy()) return;
   e.preventDefault();
-  if (selected!=='archer') return note('Select archers with 2 to hold a position.');
+  if (selected!=='archer') return note(game.villages[team].archer.level===0?'Unlock archers in your village.':'Select archers with 2 to hold a position.');
   place(e,selected,true);
 };
 window.addEventListener('keydown',e=>{
+  if (e.key==='Escape') hoverPointer=null;
   if (!canDeploy() || e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
     || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   const type=Object.keys(squadKeys).find(type=>squadKeys[type]===e.key);
@@ -215,6 +317,7 @@ setInterval(() => {
 }, 50);
 function frame(now) {
   renderer?.draw(game, team);
+  if (renderer) updateTroopTooltip();
   for (const [i,id] of ['blue','red'].entries()) {
     el(id).firstChild.nodeValue = Math.ceil(game.hp[i]) + ' ';
     el(id+'bar').style.width = (100*game.hp[i]/CASTLE_HP) + '%';

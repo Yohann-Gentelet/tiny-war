@@ -1,4 +1,4 @@
-import {MAX_LEVEL, UPGRADE_DAMAGE, squadCount, troopStats} from './game.js?v=collisions1';
+import {MAX_LEVEL, squadCount, troopStats, upgradeCost, upgradesRemaining} from './game.js?v=upgrade-cost1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
 // Derive poses from match time so snapshots, pauses and rematches stay in sync.
@@ -117,19 +117,24 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
   return views;
 }
 export function updateVillage(views,game,team,selected,playing){
-  const damage=game.upgradeDamage[team];
-  const ready=damage>=UPGRADE_DAMAGE;
-  const allMaxed=views.every(v=>game.villages[team][v.type].level>=MAX_LEVEL);
+  const budget=upgradesRemaining(game,team);
+  const cost=upgradeCost(budget);
+  const charge=budget>0 ? game.upgradeCharge[team] : 0;
+  const ready=budget>0&&charge>=cost;
   const meter=document.getElementById('damage-meter');
-  meter.max=UPGRADE_DAMAGE;
-  meter.value=damage;
-  document.getElementById('damage-label').textContent=allMaxed?'All troops upgraded':playing&&ready?'Choose an upgrade':Math.floor(damage)+' / '+UPGRADE_DAMAGE;
+  meter.max=cost||1;
+  meter.value=charge;
+  const budgetLabel=document.getElementById('upgrade-budget');
+  const budgetText=budget===0?'Upgrade limit reached':budget+' upgrade'+(budget===1?'':'s')+' left';
+  if (budgetLabel.textContent!==budgetText) budgetLabel.textContent=budgetText;
+  document.getElementById('damage-label').textContent=budget===0?'':playing&&ready?'1 upgrade ready':Math.floor(charge)+' / '+cost;
   for(const v of views){
     const h=game.villages[team][v.type], n=squadCount(h.stock[0]);
-    const stats=troopStats(v.type,h.level);
+    const locked=h.level===0;
+    const stats=troopStats(v.type,locked?1:h.level);
     const remaining=Math.ceil(stats.training-h.progress);
     const total=h.stock.reduce((units,squad)=>units+squadCount(squad),0);
-    const isSelected=selected===v.type;
+    const isSelected=!locked&&selected===v.type;
     const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected].join('|');
     const frame=Math.floor(game.time*12);
     if(frame!==v.frame || key!==v.key){
@@ -139,25 +144,28 @@ export function updateVillage(views,game,team,selected,playing){
     v.bar.style.width=(h.progress/stats.training*100)+'%';
     if(key===v.key)continue;
     v.key=key;
-    v.level.textContent='LV '+h.level+'/'+MAX_LEVEL;
-    v.yard.disabled=!n;
+    v.level.textContent=locked?'Locked':'LV '+h.level+'/'+MAX_LEVEL;
+    v.yard.disabled=locked||!n;
     v.yard.setAttribute('aria-pressed',String(isSelected));
+    v.house.classList.toggle('locked',locked);
     v.house.classList.toggle('selected',isSelected);
     v.selection.hidden=!isSelected;
     const unitName=count=>v.type==='cavalry'?(count===1?'rider':'riders'):v.type+(count===1?'':'s');
     v.yard.setAttribute('aria-label',n+' '+unitName(n));
-    v.meta.textContent=n?total+' '+unitName(total)+' · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
+    v.meta.textContent=locked?stats.size+' '+unitName(stats.size):n?total+' '+unitName(total)+' · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
     const maxed=h.level>=MAX_LEVEL;
     const canUpgrade=playing&&ready&&!maxed;
     v.house.classList.toggle('upgrade-ready',canUpgrade);
     v.upgrade.disabled=!canUpgrade;
-    v.upgrade.textContent=maxed?'Max level':'Upgrade';
+    const action=locked?'Unlock':'Upgrade';
+    v.upgrade.textContent=maxed?'Max level':action;
+    v.upgrade.setAttribute('aria-label',maxed?'Max level':action+' '+unitName(2));
     const previewLevel=maxed?h.level:h.level+1;
     const preview=troopStats(v.type,previewLevel);
     const attack=formatStat(preview.attack);
     const resistance=formatStat(preview.resistance*100);
     const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)' : '';
-    v.upgrade.title=(maxed?'Level ':'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '+formatStat(preview.training)+'s training · '+attack+' attack · '+resistance+'% resistance'+range;
-    v.label.textContent=!playing?'Awaiting duel':'Next '+stats.size+' in '+remaining+'s';
+    v.upgrade.title=(maxed?'Level ':locked?'Unlock at level ':'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '+formatStat(preview.training)+'s training · '+attack+' attack · '+resistance+'% resistance'+range;
+    v.label.textContent=locked?'Costs 1 upgrade':!playing?'Awaiting duel':'Next '+stats.size+' in '+remaining+'s';
   }
 }

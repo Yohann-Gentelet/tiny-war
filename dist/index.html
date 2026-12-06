@@ -1,15 +1,34 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=orders1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=troop-hover1"></head><body>
 <header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div><i></i><span class="mode">Castle duel</span><button id="options">Match menu <b>☰</b></button></header>
 <main><div class="topline"><div class="arena-label"><span class="dot"></span> BATTLEFIELD</div><span class="clock" id="clock">00:00</span></div>
-<div class="field"><canvas id="board" aria-label="Battlefield. Select a deployment point in your home third." tabindex="0"></canvas></div>
+<div class="field">
+  <canvas id="board" aria-label="Battlefield. Select a deployment point in your home third." tabindex="0"></canvas>
+  <div id="troop-stats" class="troop-stats" role="tooltip" hidden>
+    <strong></strong>
+    <div class="troop-team"></div>
+    <dl>
+      <dt>Health</dt><dd data-stat="health"></dd>
+      <dt>Damage</dt><dd data-stat="damage"></dd>
+      <dt>Resistance</dt><dd data-stat="resistance"></dd>
+      <dt>Range</dt><dd data-stat="range"></dd>
+      <dt>Speed</dt><dd data-stat="speed"></dd>
+      <dt>Attack interval</dt><dd data-stat="interval"></dd>
+    </dl>
+  </div>
+</div>
+<div id="map-zoom" class="map-zoom" role="group" aria-label="Battlefield zoom" hidden>
+  <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
+  <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+  <button id="zoom-reset" type="button" aria-label="Reset zoom" title="Reset zoom" disabled>↺</button>
+</div>
 <section class="score red"><small><span class="shield"></span> RED CASTLE</small><strong id="red">1000 <em>/ 1000</em></strong><div class="meter"><i id="redbar"></i></div></section>
 <section class="score blue"><small><span class="shield"></span> BLUE CASTLE</small><strong id="blue">1000 <em>/ 1000</em></strong><div class="meter"><i id="bluebar"></i></div></section>
 <div id="hint" role="status">Waiting for a peer-to-peer duel.</div></main>
 <aside id="village" aria-label="Your village">
 <div class="village-heading"><h1>Your village</h1><span id="players">Waiting for opponent</span></div>
-<div class="upgrade-meter"><label for="damage-meter">Team damage</label> <span id="damage-label"></span><progress id="damage-meter" value="0"></progress></div>
+<div class="upgrade-meter"><output id="upgrade-budget"></output> <span id="damage-label"></span><progress id="damage-meter" aria-label="Charge toward next upgrade" value="0"></progress></div>
 <div id="houses"></div>
 <p class="orders">Select with 1–3, then click behind your line, or drag a ready squad there. Right-click with archers selected to hold position.</p>
 </aside>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third. Soldiers engage nearby enemies, then advance on the opposing castle.</p><div id="actions"></div></dialog>
-<script type="module" src="app.js?v=collisions1"></script></body></html>
+<script type="module" src="app.js?v=troop-hover1"></script></body></html>

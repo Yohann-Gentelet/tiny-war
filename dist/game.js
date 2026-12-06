@@ -2,7 +2,7 @@ export const W = 64, H = 120, CASTLE_Z = H/2-4;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
 export const DEPLOY_LINE = H/6;
 export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:15, batch:4, radius:.52};
-export const archer = {hp:12, attack:3, speed:1.9, range:5, holdRange:8, interval:1.2, training:18, batch:2, radius:.50};
+export const archer = {hp:12, attack:3, speed:1.9, range:10, holdRange:16, interval:1.2, training:18, batch:2, radius:.50};
 export const cavalry = {hp:26, attack:4, archerBonus:2, speed:4.2, range:1.35, interval:.9, training:23, batch:1, radius:.74};
 export const troops = {soldier, archer, cavalry};
 
@@ -12,9 +12,12 @@ const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
 const radiusOf = unit => troops[unit.type??'soldier'].radius;
 
 const castleBow = {range:7, damage:4, interval:1.5};
+const archerAccuracy = {guaranteedRange:5, falloffPerTile:.04, cavalryFalloffPerTile:.06};
 export const CASTLE_HP = 1000;
-export const UPGRADE_DAMAGE = 200;
+const BASE_UPGRADE_DAMAGE = 600;
+const UPGRADE_DAMAGE_PER_LEVEL = 50;
 export const MAX_LEVEL = 10;
+export const UPGRADE_LIMIT = Math.floor(Object.keys(troops).length*MAX_LEVEL*2/3);
 
 const upgrades = {
   soldier: {training:.25, attack:.1, resistance:.027},
@@ -51,20 +54,30 @@ export function squadCount(squad) {
 }
 
 function newHouse() {
-  return {level:1, stock:[], progress:0};
+  return {level:0, stock:[], progress:0};
 }
 export function create() {
   const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
-  return {time:0, hp:[CASTLE_HP,CASTLE_HP], upgradeDamage:[0,0], castleReady:[0,0], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
+  return {time:0, hp:[CASTLE_HP,CASTLE_HP], upgradeCharge:[BASE_UPGRADE_DAMAGE,BASE_UPGRADE_DAMAGE], castleReady:[0,0], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
+}
+export function upgradesRemaining(s,team) {
+  const spent=Object.values(s.villages[team]).reduce((total,house)=>total+house.level,0);
+  return Math.max(0,UPGRADE_LIMIT-spent);
+}
+export function upgradeCost(upgradesLeft) {
+  if (upgradesLeft===0) return 0;
+  return BASE_UPGRADE_DAMAGE+(UPGRADE_LIMIT-upgradesLeft)*UPGRADE_DAMAGE_PER_LEVEL;
 }
 export function upgrade(s,team,type) {
   if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type)) return false;
   const house=s.villages[team][type];
-  if (house.level>=MAX_LEVEL || s.upgradeDamage[team]<UPGRADE_DAMAGE) return false;
-  const previousDuration=troopStats(type,house.level).training;
+  const cost=upgradeCost(upgradesRemaining(s,team));
+  if (house.level>=MAX_LEVEL || cost===0 || s.upgradeCharge[team]<cost) return false;
+  if (house.level>0) {
+    house.progress*=troopStats(type,house.level+1).training/troopStats(type,house.level).training;
+  }
   house.level++;
-  house.progress*=troopStats(type,house.level).training/previousDuration;
-  s.upgradeDamage[team]=0;
+  s.upgradeCharge[team]=0;
   return true;
 }
 export function openGround(team,x,z) {
@@ -82,7 +95,7 @@ function overlapsUnit(x,z,radius,unit) {
 export function deploy(s,team,x,z,type='soldier',hold=false) {
   if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type) || !openGround(team,x,z)) return false;
   const house=s.villages[team][type], count=squadCount(house.stock[0]);
-  if (!count) return false;
+  if (house.level===0 || !count) return false;
   const {radius}=troops[type], spacing=2*radius+.12, side=team===0?1:-1;
   const cols=Math.ceil(Math.sqrt(count)), rows=Math.ceil(count/cols);
   const colMargin=(cols-1)*spacing/2, rowMargin=(rows-1)*spacing/2;
@@ -222,9 +235,15 @@ function separateUnits(units) {
   }
 }
 
-function fireArrow(s,team,target,x,z,toX,toZ,damage,height=1) {
+function fireArrow(s,team,target,x,z,toX,toZ,damage,{height=1,missed=false}={}) {
+  if (missed) {
+    const dx=toX-x, dz=toZ-z;
+    const offset=(Math.random()<.5 ? -2 : 2)/Math.hypot(dx,dz);
+    toX+=dz*offset;
+    toZ-=dx*offset;
+  }
   const flight=Math.max(.18,Math.hypot(toX-x,toZ-z)/14);
-  s.arrows.push({id:++s.serial,team,target,x,z,toX,toZ,damage,height,start:s.time,end:s.time+flight});
+  s.arrows.push({id:++s.serial,team,target,x,z,toX,toZ,damage,height,missed,start:s.time,end:s.time+flight});
 }
 
 function defendCastles(s) {
@@ -240,7 +259,7 @@ function defendCastles(s) {
     if (!target) continue;
     const towerX=target.x<0?-1.9:1.9;
     const towerZ=z+(target.z<z?-1.05:1.05);
-    fireArrow(s,team,target.id,towerX,towerZ,target.x,target.z,castleBow.damage,3.3);
+    fireArrow(s,team,target.id,towerX,towerZ,target.x,target.z,castleBow.damage,{height:3.3});
     s.castleReady[team]=s.time+castleBow.interval;
   }
 }
@@ -249,6 +268,7 @@ export function step(s, dt) {
   if (s.winner!==null) return;
   s.time += dt;
   for (const village of s.villages) for (const [type,house] of Object.entries(village)) {
+    if (house.level===0) continue;
     const {size,training}=troopStats(type,house.level);
     house.progress+=dt;
     while (house.progress+1e-8>=training) {
@@ -299,7 +319,10 @@ export function step(s, dt) {
     } else if (u.hit===0) {
       u.hit=stats.interval;
       if (u.type==='archer') {
-        fireArrow(s,u.team,foe?.id??null,u.x,u.z,x,z,stats.attack);
+        const falloff=foe?.type==='cavalry' ? archerAccuracy.cavalryFalloffPerTile : archerAccuracy.falloffPerTile;
+        const missChance=(distance-archerAccuracy.guaranteedRange)*falloff;
+        const missed=missChance>0 && Math.random()<missChance;
+        fireArrow(s,u.team,foe?.id??null,u.x,u.z,x,z,stats.attack,{missed});
       } else {
         const bonus=u.type==='cavalry' && foe?.type==='archer' ? stats.archerBonus : 0;
         strike(foe?.id??null,enemy,stats.attack+bonus);
@@ -308,7 +331,7 @@ export function step(s, dt) {
   }
   s.arrows=s.arrows.filter(arrow=>{
     if (s.time<arrow.end) return true;
-    strike(arrow.target,1-arrow.team,arrow.damage);
+    if (!arrow.missed) strike(arrow.target,1-arrow.team,arrow.damage);
     return false;
   });
   const dealt = [0,0];
@@ -321,10 +344,15 @@ export function step(s, dt) {
     dealt[1-u.team]+=loss;
   }
   for (const team of [0,1]) {
+    const cost=upgradeCost(upgradesRemaining(s,team));
+    if (cost===0) {
+      s.upgradeCharge[team]=0;
+      continue;
+    }
     const enemy=1-team;
     dealt[team]+=Math.min(s.hp[enemy],bases[enemy]);
-    const earned=s.upgradeDamage[team]+dealt[team];
-    s.upgradeDamage[team]=earned+1e-8>=UPGRADE_DAMAGE ? UPGRADE_DAMAGE : earned;
+    const earned=s.upgradeCharge[team]+dealt[team];
+    s.upgradeCharge[team]=earned+1e-8>=cost ? cost : earned;
   }
   s.units=s.units.filter(u=>u.hp>0);
   separateUnits(s.units);

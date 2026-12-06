@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=collisions1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=upgrade-cost1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -100,29 +100,76 @@ export function battlefield(canvas){
      }
      const t = Math.min(1,Math.max(0,(s.time-a.start)/(a.end-a.start)));
      const dx=a.toX-a.x, dz=a.toZ-a.z;
-     const drop=(a.height??1)-1;
-     mesh.position.set(a.x+dx*t,1+drop*(1-t)+2.4*t*(1-t),a.z+dz*t);
+     const landingHeight=a.missed ? .12 : 1;
+     const drop=(a.height??1)-landingHeight;
+     mesh.position.set(a.x+dx*t,landingHeight+drop*(1-t)+2.4*t*(1-t),a.z+dz*t);
      mesh.rotation.order='YXZ';
      mesh.rotation.y=Math.atan2(dx,dz);
      mesh.rotation.x=Math.atan2(Math.hypot(dx,dz),2.4*(1-2*t)-drop);
    }
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {scene.remove(mesh);arrowMeshes.delete(id);}
  }
+ // Store the view center relative to the full battlefield view so it survives resizing.
+ let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight;
+ function updateProjection(){
+   const margin=1-1/zoom;
+   centerX=T.MathUtils.clamp(centerX,-margin,margin);
+   centerY=T.MathUtils.clamp(centerY,-margin,margin);
+   camera.left=(centerX-1/zoom)*halfWidth;
+   camera.right=(centerX+1/zoom)*halfWidth;
+   camera.top=(centerY+1/zoom)*halfHeight;
+   camera.bottom=(centerY-1/zoom)*halfHeight;
+   camera.updateProjectionMatrix();
+ }
+ function screenPoint(e,r=canvas.getBoundingClientRect()){
+   return {x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2};
+ }
  function resize(side){
    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h;
    const span=Math.max(H*.90+4,(W+6)/ratio);
-   camera.left=-span*ratio/2;
-   camera.right=-camera.left;
-   camera.top=span/2;
-   camera.bottom=-camera.top;
+   halfWidth=span*ratio/2;
+   halfHeight=span/2;
+   updateProjection();
    camera.position.set(0,53,side===1?-31:31);
    camera.lookAt(0,.55,0);
-   camera.updateProjectionMatrix();
    camera.updateMatrixWorld();
    renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
  }
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
  return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
  for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type,u.hold);scene.add(m);units.set(u.id,m);}const bob=u.hold?0:.055*Math.abs(Math.sin(s.time*9+u.id));m.position.set(u.x,.12+bob,u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
- point(e){const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};
+ zoomTo(level,e){
+   if(e){
+     const anchor=screenPoint(e);
+     const shift=1/zoom-1/level;
+     centerX+=anchor.x*shift;
+     centerY+=anchor.y*shift;
+   }
+   zoom=level;
+   updateProjection();
+ },
+ panBy(dx,dy){
+   const r=canvas.getBoundingClientRect();
+   centerX-=2*dx/(r.width*zoom);
+   centerY+=2*dy/(r.height*zoom);
+   updateProjection();
+ },
+ troopAt(e,bounds,troops){
+   ray.setFromCamera(screenPoint(e,bounds),camera);
+   let closest, distance=Infinity;
+   const hits=[];
+   for(const troop of troops){
+     const model=units.get(troop.id);
+     // Every troop model fits within two tiles of its origin.
+     if(ray.ray.distanceSqToPoint(model.position)>4) continue;
+     hits.length=0;
+     ray.intersectObject(model,true,hits);
+     if(hits[0] && hits[0].distance<distance){
+       closest=troop;
+       distance=hits[0].distance;
+     }
+   }
+   return closest;
+ },
+ point(e){ray.setFromCamera(screenPoint(e),camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};
 }
