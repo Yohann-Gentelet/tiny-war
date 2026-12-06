@@ -34,8 +34,9 @@ body{grid-template-columns:minmax(0,1fr) clamp(240px,25vw,350px);grid-template-r
 .map-zoom button{width:36px;height:36px;padding:0;border:1px solid #53604f;border-radius:4px;background:#213028ef;font:700 19px/1 ui-monospace,monospace}
 .map-zoom button:disabled{opacity:.55;cursor:default}
 .map-zoom button:focus-visible{outline:2px solid #ffcf75}
-#board.is-zoomed{touch-action:none;cursor:grab}
-#board.is-panning{cursor:grabbing}
+#board{touch-action:none}
+#board.is-zoomed{cursor:grab}
+#board.is-panning,#board.is-ordering{cursor:grabbing}
 @media(max-width:740px){.map-zoom{top:32px}.map-zoom button{width:40px;height:40px}}
 
 .troop-stats{position:absolute;z-index:2;pointer-events:none;width:min(226px,100%);padding:10px 12px;border:1px solid #718069;border-top:2px solid #86c8d9;border-radius:4px;background:#213028f5;box-shadow:0 3px 8px #111a16a0;font:12px/1.35 ui-monospace,Consolas,monospace}
@@ -49,27 +50,18 @@ body{grid-template-columns:minmax(0,1fr) clamp(240px,25vw,350px);grid-template-r
 
 main{display:grid;grid-template-rows:minmax(0,1fr) auto}
 .field{position:relative;inset:auto;min-height:0;overflow:hidden}
-#field-markers{position:absolute;inset:0;pointer-events:none}
-.field-marker{--marker:#dfcd9a;position:absolute;z-index:1;transform:translate(-50%,-100%);color:#f3e7c7;background:#213028f0;border:1px solid #637053;border-top:2px solid var(--marker);border-radius:3px;text-align:center;white-space:nowrap;font:600 11px/1.2 ui-monospace,Consolas,monospace}
-[data-team="0"].field-marker{--marker:#86c8d9}
-[data-team="1"].field-marker{--marker:#e78c77}
-.wave-marker{padding:3px 6px}
-.rally-marker{padding:2px 4px;transform:translate(9px,-100%)}
-.tower-marker{pointer-events:auto;min-width:76px;padding:4px 6px;min-height:36px}
-.tower-marker[aria-pressed=true]{border-color:#ffe19b;background:#3b4a32}
-.tower-marker:disabled{pointer-events:none}
-.tower-marker span{display:block;color:#d1d9bf;margin-top:2px}
-.tower-marker progress{display:block;width:100%;height:4px;margin-top:3px;accent-color:#e3c484}
-.tower-marker progress[data-team="0"]{accent-color:#86c8d9}
-.tower-marker progress[data-team="1"]{accent-color:#e78c77}
-.tower-marker progress[hidden]{display:none}
+.battle-time{display:flex;align-items:center;gap:10px;padding:2px 6px;border-radius:3px;background:#213028e8}
+#wave-clock{color:#c4ccb7;font:600 11px/1.3 ui-monospace,Consolas,monospace}
+#tower-controls{position:absolute;inset:0;pointer-events:none}
+.tower-control{position:absolute;width:25px;height:25px;transform:translate(-50%,-50%);padding:0;border:0;border-radius:4px;background:transparent;pointer-events:none}
 #tactics{position:relative;display:grid;gap:6px;padding:8px 12px 7px;background:#202d25;border-top:1px solid #53604f;z-index:2}
 .order-controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px 8px}
 .order-controls label{display:flex;align-items:center;gap:5px;color:#c4ccb7;font:600 11px ui-monospace,Consolas,monospace}
-.order-controls [hidden]{display:none}
+.order-controls[hidden],.order-controls [hidden]{display:none}
 .order-controls button,.order-controls select,.house-action button{font:600 12px system-ui;color:#eee8d5;background:#344538;border:1px solid #83916f;border-radius:4px;min-height:30px;padding:3px 7px}
 .order-controls button:disabled,.order-controls select:disabled,.house-action button:disabled{opacity:.55;cursor:default}
-.order-controls button[aria-pressed=true],.house-action button[aria-pressed=true],#deploy:not(:disabled),#march:not(:disabled),#build:not(:disabled){background:#dec78d;color:#232920;border-color:#ffe19b}
+.engineers{margin-bottom:5px}
+.engineers[aria-pressed=true],.house-action button[aria-pressed=true],#build:not(:disabled){background:#dec78d;color:#232920;border-color:#ffe19b}
 #hint{position:static;transform:none;width:auto;max-width:none;min-height:17px;padding:0;background:transparent;color:#d1d8c1}
 .house-action{margin-top:7px;border-top:1px solid #53604f;padding-top:5px;color:#e5d6a5;font:600 12px/1.35 system-ui}
 .house-action summary{cursor:pointer;padding:4px 0}
@@ -78,8 +70,6 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto}
 .role-options{display:flex;flex-wrap:wrap;gap:4px}
 @media(max-width:740px){
   body{grid-template-rows:50px minmax(350px,1fr) auto}
-  .field-marker{font-size:10px}
-  .tower-marker{min-height:40px;padding:4px 5px}
   #tactics{padding:6px 5px;gap:4px}
   .order-controls{gap:4px 5px}
   .order-controls label{font-size:10px;gap:3px}

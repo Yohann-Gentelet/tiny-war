@@ -1,7 +1,7 @@
 import {
-  CASTLE_Z, DEPLOY_LINE, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
+  CASTLE_Z, DEPLOY_LINE, LANE_EDGE, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   rushTraining, setPikes, upgrade
-} from './game.js?v=strategy1';
+} from './game.js?v=direct1';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
@@ -24,10 +24,10 @@ function towerSituation(game, tower) {
 }
 
 function deployAtHome(game, type, destination, threat, rally = false) {
-  const x = destination === 'castle' ? threat?.x ?? 0 : destination.x;
+  const x = destination === 'castle' ? Math.min(LANE_EDGE,Math.max(-LANE_EDGE,threat?.x ?? 0)) : destination.x;
   const front = threat?.z ?? -DEPLOY_LINE;
   const z = Math.max(-CASTLE_Z + 3, Math.min(-DEPLOY_LINE, front - (type === 'archer' ? 4 : 1)));
-  const order = {destination: destination.id ?? destination, rally};
+  const order = {rally};
   return deploy(game, TEAM, x, z, type, false, order)
     || deploy(game, TEAM, x, -DEPLOY_LINE - 6, type, false, order);
 }

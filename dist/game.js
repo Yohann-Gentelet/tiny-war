@@ -10,6 +10,7 @@ export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?
 export const W = 64, H = 120, CASTLE_Z = H/2-4;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
 export const DEPLOY_LINE = H/6;
+export const LANE_EDGE = W/6;
 export const WAVE_INTERVAL = 10, WAVE_SIZE = 6;
 export const TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
 export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:15, batch:4, radius:.52};
@@ -148,6 +149,9 @@ function towerById(s,id) {
 function validDestination(s,id) {
   return id==='castle' || Boolean(towerById(s,id));
 }
+export function laneDestination(x) {
+  return x < -LANE_EDGE ? 'west' : x > LANE_EDGE ? 'east' : 'castle';
+}
 function withinRadius(x,z,point,radius) {
   return (x-point.x)**2+(z-point.z)**2<=radius**2;
 }
@@ -183,7 +187,7 @@ function spawnWave(s) {
     for (const {x,z} of positions) {
       s.units.push({
         id:++s.serial,type:'soldier',level:1,team,x,z,hp:soldier.hp,hit:0,
-        heading:team?0:Math.PI,hold:false,militia:true,destination:'castle',order:'march'
+        heading:team?0:Math.PI,hold:false,militia:true,wave:s.time,destination:'castle',order:'march'
       });
     }
   }
@@ -191,7 +195,8 @@ function spawnWave(s) {
 export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={}) {
   if (s.winner!==null || !validTeam(team) || !validType(type)
     || !Number.isFinite(x) || !Number.isFinite(z) || !options || typeof options!=='object') return null;
-  const {destination='castle',rally=false,spawn='home',engineer=false}=options;
+  const {rally=false,spawn='home',engineer=false}=options;
+  const {destination=spawn==='home' && !hold ? laneDestination(x) : 'castle'}=options;
   if (!validDestination(s,destination) || typeof rally!=='boolean'
     || typeof engineer!=='boolean' || (engineer && type!=='soldier')) return null;
   const house=s.villages[team][type], available=squadCount(house.stock[0]);
@@ -238,12 +243,13 @@ export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={
   if (rally===true) route.push({...s.rallies[team]});
   else if (target) route.push({x:target.x,z:target.z});
   else if (type!=='archer' || hold!==true) route.push({x:clamp(cx,-castleHalfWidth,castleHalfWidth),z:castleCenters[1-team]});
-  return {positions,route};
+  return {positions,route,destination};
 }
 export function deploy(s,team,x,z,type='soldier',hold=false,options={}) {
   const preview=deploymentPreview(s,team,x,z,type,hold,options);
   if (!preview) return false;
-  const {destination='castle',rally=false,spawn='home',engineer=false}=options;
+  const {rally=false,spawn='home',engineer=false}=options;
+  const {destination}=preview;
   const house=s.villages[team][type], squad=++s.serial;
   const holding=type==='archer' && hold===true && rally!==true && destination==='castle';
   const role=engineer===true ? 'engineer' : house.specialization;
@@ -262,6 +268,8 @@ export function deploy(s,team,x,z,type='soldier',hold=false,options={}) {
   return true;
 }
 function giveOrder(unit,destination,rally=false) {
+  delete unit.rallyX;
+  delete unit.rallyZ;
   unit.destination=destination;
   unit.order=rally ? 'rally' : destination==='castle' ? 'march' : 'tower';
   if (unit.order!=='march') {
@@ -272,17 +280,56 @@ function giveOrder(unit,destination,rally=false) {
     delete unit.originZ;
   }
 }
+export function rallyGoal(s,team,x,z) {
+  if (!validTeam(team) || !Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x)>W/2 || Math.abs(z)>H/2) return null;
+  const tower=s.towers.find(tower=>withinRadius(x,z,tower,tower.radius));
+  if (tower) return {destination:tower.id,x:tower.x,z:tower.z};
+  const side=z<0 ? 1 : 0;
+  if (insideCastle(x,z,1.8)) {
+    return {destination:side===team ? 'point' : 'castle',x:0,z:castleCenters[side]};
+  }
+  if (s.barricades.some(wall=>insideBarricade(x,z,0,wall))) return null;
+  return {destination:'point',x,z};
+}
+export function sameTroopGroup(unit,other) {
+  return unit.team===other.team && (unit.id===other.id
+    || (unit.squad!==undefined && unit.squad===other.squad)
+    || (unit.militia && other.militia && unit.wave!==undefined && unit.wave===other.wave));
+}
+export function redirect(s,team,unitId,x,z,squad,wave) {
+  if (s.winner!==null || !validTeam(team) || !Number.isSafeInteger(unitId)) return false;
+  const goal=rallyGoal(s,team,x,z);
+  if (!goal) return false;
+  const picked=s.units.find(unit=>unit.team===team && unit.hp>0 && unit.id===unitId)
+    ?? {id:unitId,team,squad:Number.isSafeInteger(squad) ? squad : undefined,militia:Number.isFinite(wave),wave};
+  const troops=s.units.filter(unit=>unit.hp>0 && sameTroopGroup(unit,picked));
+  for (const troop of troops) {
+    giveOrder(troop,goal.destination,goal.destination==='point');
+    troop.hold=false;
+    delete troop.escort;
+    if (troop.planting) {
+      troop.planting=false;
+      troop.planted=false;
+    }
+    if (troop.setup) troop.setup=0;
+    if (goal.destination==='point') {
+      troop.rallyX=goal.x;
+      troop.rallyZ=goal.z;
+    }
+  }
+  return troops.length>0;
+}
 export function setRally(s,team,x,z) {
   if (s.winner!==null || !openGround(team,x,z) || s.barricades.some(b=>insideBarricade(x,z,0,b))) return false;
   s.rallies[team]={x,z};
   for (const unit of s.units) {
-    if (unit.team===team && unit.order==='waiting') giveOrder(unit,unit.destination,true);
+    if (unit.team===team && unit.order==='waiting' && unit.rallyX===undefined) giveOrder(unit,unit.destination,true);
   }
   return true;
 }
 export function march(s,team,destination='castle') {
   if (s.winner!==null || !validTeam(team) || !validDestination(s,destination)) return false;
-  const ready=new Set(s.units.filter(u=>u.team===team && u.order==='waiting').map(u=>u.squad));
+  const ready=new Set(s.units.filter(u=>u.team===team && u.order==='waiting' && u.rallyX===undefined).map(u=>u.squad));
   if (!ready.size) return false;
   for (const unit of s.units) {
     if (unit.team===team && ready.has(unit.squad)) giveOrder(unit,destination);
@@ -405,9 +452,11 @@ function separateUnits(units,barricades) {
             dx/=distance;
             dz/=distance;
           }
-          // Troops on a fixed order yield only to other troops on a fixed order.
+          // A squad shares the space around its rally point as the back ranks arrive.
+          const assembling=unit.rallyX!==undefined && unit.rallyX===other.rallyX && unit.rallyZ===other.rallyZ
+            && sameTroopGroup(unit,other);
           const holding=stationary(unit), otherHolding=stationary(other);
-          const share=holding===otherHolding ? .5 : holding ? 0 : 1;
+          const share=assembling || holding===otherHolding ? .5 : holding ? 0 : 1;
           const correction=clearance-distance;
           unit.x+=dx*correction*share;
           unit.z+=dz*correction*share;
@@ -478,6 +527,10 @@ function orderPosition(s,unit) {
     return {x:tower.x,z:tower.z,reach:tower.radius-.35};
   }
   if (unit.order==='rally' || unit.order==='waiting') {
+    if (unit.rallyX!==undefined) {
+      const reach=insideCastle(unit.rallyX,unit.rallyZ,0) ? 4.5 : RALLY_RADIUS;
+      return {x:unit.rallyX,z:unit.rallyZ,reach};
+    }
     return {...s.rallies[unit.team],reach:RALLY_RADIUS};
   }
   return null;
@@ -495,7 +548,7 @@ function enemyNearby(unit,range,nearby,anchor,escort) {
   let foe=null, best=(range+1e-7)**2, nearestArcher=null, archerDistance=36;
   for (const enemy of nearby) {
     if (unit.team===enemy.team) continue;
-    if (unit.militia && Math.abs(enemy.x)>castleHalfWidth+5) continue;
+    if (unit.militia && !anchor && Math.abs(enemy.x)>castleHalfWidth+5) continue;
     const distance=(unit.x-enemy.x)**2+(unit.z-enemy.z)**2;
     if (distance>best && distance>=archerDistance) continue;
     if (escort) {

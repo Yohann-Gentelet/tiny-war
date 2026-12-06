@@ -1,4 +1,4 @@
-import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeCost, upgradesRemaining} from './game.js?v=strategy1';
+import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeCost, upgradesRemaining} from './game.js?v=direct1';
 import {SPECIALIZATIONS, specializedTraining} from './specializations.js?v=strategy1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
@@ -84,7 +84,7 @@ function drawYard(canvas,type,team,house,time,training) {
     else {poly(color,[[x-4,y-3],[x,y-9],[x+5,y-3]]);rect(shade,x+6,y-2,2,6);}
   }
 }
-export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,onSpecialize}) {
+export function village(container,team,{onSelect,onDrop,onDrag,onEngineers,onUpgrade,onRush,onSpecialize}) {
   const views=[];
   for(const [type,title] of [['soldier','Barracks'],['archer','Archery lodge'],['cavalry','Stables']]){
     const house=document.createElement('section');house.className='house';
@@ -105,6 +105,17 @@ export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,
     container.append(house);house.querySelector('h2').textContent=title;
     house.querySelector('kbd').textContent=squadKeys[type];
     const yard=house.querySelector('.yard'), canvas=yard.firstChild, upgrade=house.querySelector('.upgrade');
+    let engineers;
+    if (type==='soldier') {
+      engineers=document.createElement('button');
+      engineers.type='button';
+      engineers.className='upgrade engineers';
+      engineers.textContent='Engineers';
+      engineers.title='Deploy three engineers with one ready Barracks squad.';
+      engineers.hidden=true;
+      engineers.onclick=onEngineers;
+      yard.after(engineers);
+    }
     yard.setAttribute('aria-keyshortcuts',squadKeys[type]);
     if(type==='cavalry') yard.title='Fast riders deal bonus damage to archers.';
     let drag;
@@ -131,7 +142,7 @@ export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,
     rush.querySelector('.spend').onclick=()=>onRush(type);
     const specialize=house.querySelector('.specialize'), roleOptions=house.querySelector('.role-options');
     const rolePreview=house.querySelector('.role-preview'), commitRole=house.querySelector('.commit-role');
-    const view={type,house,yard,canvas,upgrade,rush,rushPreview,specialize,rolePreview,
+    const view={type,house,yard,canvas,engineers,upgrade,rush,rushPreview,specialize,rolePreview,
       selectedRole:null,commitRole,chosenRole:house.querySelector('.chosen-role'),
       selection:house.querySelector('.selection-badge'),level:house.querySelector('small'),
       meta:house.querySelector('.house-meta'),bar:house.querySelector('.training i'),
@@ -154,7 +165,7 @@ export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,
   }
   return views;
 }
-export function updateVillage(views,game,team,selected,playing){
+export function updateVillage(views,game,team,selected,playing,engineersSelected){
   const budget=upgradesRemaining(game,team);
   const cost=upgradeCost(budget);
   const charge=budget>0 ? game.upgradeCharge[team] : 0;
@@ -196,7 +207,8 @@ export function updateVillage(views,game,team,selected,playing){
     }
     const total=h.stock.reduce((units,squad)=>units+squadCount(squad),0);
     const isSelected=!locked&&selected===v.type;
-    const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected,h.specialization].join('|');
+    const engineersActive=Boolean(v.engineers && isSelected && engineersSelected);
+    const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected,engineersActive,h.specialization].join('|');
     const frame=Math.floor(game.time*12);
     if(frame!==v.frame || key!==v.key){
       drawYard(v.canvas,v.type,team,h,game.time,duration);
@@ -208,6 +220,10 @@ export function updateVillage(views,game,team,selected,playing){
     v.level.textContent=locked?'Locked':'LV '+h.level+'/'+MAX_LEVEL;
     v.yard.disabled=locked||!n;
     v.yard.setAttribute('aria-pressed',String(isSelected));
+    if (v.engineers) {
+      v.engineers.hidden=!playing || !n;
+      v.engineers.setAttribute('aria-pressed',String(engineersActive));
+    }
     v.house.classList.toggle('locked',locked);
     v.house.classList.toggle('selected',isSelected);
     v.selection.hidden=!isSelected;

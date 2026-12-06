@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  barricadePreview, chooseSpecialization, create, deploy, march, orderEscort, placeBarricade,
-  rushTraining, setPikes, setRally, step, troopStats, upgrade, upgradeCost, upgradesRemaining
+  barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
+  orderEscort, placeBarricade, redirect, rushTraining, setPikes, setRally, step, troopStats,
+  upgrade, upgradeCost, upgradesRemaining
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
 
@@ -154,6 +155,63 @@ test('a blocked tower cannot spend a reserve or start its deployment cooldown', 
   assert.ok(deploy(game, 0, 0, 24, 'cavalry'));
   assert.equal(deploy(game, 0, tower.x, tower.z, 'cavalry', false, options), false);
   assert.equal(tower.readyAt, 0);
+});
+
+test('home drop lanes choose the same physical objectives for both players', () => {
+  const game = create();
+  for (const team of [0, 1]) {
+    const side = team ? -1 : 1;
+    for (const [x, destination] of [[-20, 'west'], [0, 'castle'], [20, 'east']]) {
+      reserve(game, team, 'cavalry', 1);
+      const preview = deploymentPreview(game, team, x, 24 * side, 'cavalry');
+      assert.equal(preview.destination, destination);
+      assert.equal(preview.route.at(-1).z, destination === 'castle' ? -CASTLE_Z * side : 0);
+      assert.ok(deploy(game, team, x, 24 * side, 'cavalry'));
+      assert.equal(game.units.at(-1).destination, destination);
+    }
+  }
+  const west = game.towers[0];
+  west.owner = 0;
+  reserve(game, 0, 'cavalry', 1);
+  assert.ok(deploy(game, 0, west.x, west.z, 'cavalry', false, {spawn: west.id}));
+  assert.equal(game.units.at(-1).destination, 'castle');
+  assert.ok(west.readyAt > game.time);
+});
+
+test('drag orders rally a friendly squad and snap to a tower or the enemy castle', () => {
+  const game = create();
+  reserve(game, 0, 'cavalry', 5);
+  assert.ok(deploy(game, 0, -19, 24, 'cavalry'));
+  const riders = game.units.filter(unit => unit.type === 'cavalry');
+  const [picked] = riders;
+  assert.equal(redirect(game, 1, picked.id, -18, 12), false);
+  assert.equal(redirect(game, 0, picked.id, Infinity, 12), false);
+  assert.ok(redirect(game, 0, picked.id, -18, 12));
+  assert.ok(riders.every(unit => unit.rallyX === -18 && unit.rallyZ === 12 && unit.order === 'rally'));
+  advance(game, 5);
+  assert.ok(riders.every(unit => unit.order === 'waiting' && Math.hypot(unit.x+18,unit.z-12) < 4.5));
+
+  const west = game.towers[0];
+  assert.ok(redirect(game, 0, picked.id, west.x-1, west.z+1));
+  assert.ok(riders.every(unit => unit.destination === west.id && unit.rallyX === undefined));
+  advance(game, 10);
+  assert.equal(west.owner, 0);
+  assert.ok(redirect(game, 0, picked.id, 0, -CASTLE_Z));
+  assert.ok(riders.every(unit => unit.order === 'march' && unit.destination === 'castle'));
+  assert.ok(redirect(game, 0, picked.id, 0, CASTLE_Z));
+  assert.ok(riders.every(unit => unit.order === 'rally' && unit.rallyZ === CASTLE_Z));
+});
+
+test('redirecting one militia soldier moves its entire friendly wave', () => {
+  const game = create();
+  const wave = game.units.filter(unit => unit.team === 0);
+  const [first] = wave;
+  assert.ok(redirect(game, 0, first.id, 15, 41));
+  assert.ok(wave.every(unit => unit.order === 'rally' && unit.rallyX === 15 && unit.rallyZ === 41));
+  assert.ok(game.units.filter(unit => unit.team === 1).every(unit => unit.order === 'march'));
+  advance(game, 10);
+  assert.equal(game.nextWaveAt, 20);
+  assert.ok(game.units.filter(unit => unit.wave === 10).every(unit => unit.order === 'march'));
 });
 
 test('choosing a role applies to queued squads and leaves existing troops alone', () => {

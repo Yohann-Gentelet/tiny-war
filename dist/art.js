@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=strategy1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,sameTroopGroup} from './game.js?v=direct1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -159,7 +159,7 @@ export function battlefield(canvas){
      for (const {batch,matrix} of troopShapes.get(key)) {
        addTroopPart(batch,worldPart.multiplyMatrices(dummy.matrix,matrix));
      }
-     if (unit.squad===preview.fieldSquad && preview.fieldSquad!=null) {
+     if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup)) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
        worldPart.makeTranslation(unit.x,.125,unit.z);
        addTroopPart(troopPart(holdRing,selectedPaint),worldPart);
      }
@@ -194,14 +194,31 @@ export function battlefield(canvas){
  const neutralFlag=new T.MeshLambertMaterial({color:'#e4d7a4'});
  const redFlag=soldierPaint[1], blueFlag=soldierPaint[0];
  const teamFlag=[blueFlag,redFlag];
- const rallies=colors.map((color,team)=>{
-   const flag=new T.Group();
-   part(flag,box,timberPaint,0,1.1,0,.13,2.1,.13);
-   part(flag,box,teamFlag[team],.58,1.82,0,1.16,.54,.11);
-   part(flag,holdRing,fieldPaint(color),0,.13,0,2.4,1,2.4);
-   scene.add(flag);
-   return flag;
- });
+ const rallyFlags=new Map(), rallyPaint=colors.map(fieldPaint);
+ function drawRallies(s,side) {
+   const active=new Set();
+   for (const unit of s.units) {
+     if (unit.team!==side || unit.rallyX===undefined) continue;
+     const id=unit.squad??`wave-${unit.wave ?? unit.id}`;
+     if (active.has(id)) continue;
+     active.add(id);
+     let flag=rallyFlags.get(id);
+     if (!flag) {
+       flag=new T.Group();
+       part(flag,box,timberPaint,0,1.1,0,.13,2.1,.13);
+       part(flag,box,teamFlag[side],.58,1.82,0,1.16,.54,.11);
+       part(flag,holdRing,rallyPaint[side],0,.13,0,2.4,1,2.4);
+       scene.add(flag);
+       rallyFlags.set(id,flag);
+     }
+     flag.position.set(unit.rallyX,0,unit.rallyZ);
+   }
+   for (const [id,flag] of rallyFlags) {
+     if (active.has(id)) continue;
+     scene.remove(flag);
+     rallyFlags.delete(id);
+   }
+ }
  function drawTowers(s,side) {
    for (const tower of s.towers) {
      let model=towerModels.get(tower.id);
@@ -215,15 +232,28 @@ export function battlefield(canvas){
        part(group,box,timberPaint,offset,2.95,0,.1,1.7,.1);
        const flag=part(group,box,neutralFlag,offset+.47,3.54,0,.94,.55,.09);
        const capture=part(group,captureRing,fieldPaint('#eed79a'),0,.13,0,tower.radius,1,tower.radius);
+       const progress=part(group,captureRing.clone(),fieldPaint('#eed79a'),0,.16,0,tower.radius,1,tower.radius);
        const spawn=part(group,spawnRing,fieldPaint('#e4ef90'),0,.13,0,tower.spawnRadius,1,tower.spawnRadius);
+       const recharge=part(group,spawnRing.clone(),fieldPaint('#e4ef90'),0,.16,0,tower.spawnRadius,1,tower.spawnRadius);
        scene.add(group);
-       model={flag,capture,spawn};
+       model={flag,capture,progress,spawn,recharge};
        towerModels.set(tower.id,model);
      }
      model.flag.material=teamFlag[tower.owner]??neutralFlag;
-     model.capture.material.color.set(tower.contested ? '#ffd37f' : colors[tower.capturing??tower.owner]??'#eed79a');
+     model.capture.material.color.set(tower.contested ? '#ffd37f' : colors[tower.owner]??'#eed79a');
+     model.capture.material.opacity=tower.capturing!==null ? .35 : .8;
+     model.progress.visible=tower.capturing!==null;
+     if (model.progress.visible) {
+       model.progress.material.color.set(colors[tower.capturing]);
+       model.progress.geometry.setDrawRange(0,6*Math.floor(48*tower.progress/TOWER_CAPTURE_TIME));
+     }
      model.spawn.visible=tower.owner!==null;
-     model.spawn.material.color.set(tower.owner===side && !tower.contested && tower.readyAt<=s.time+1e-8 ? '#ebf490' : '#383b29');
+     const cooling=tower.readyAt>s.time+1e-8;
+     model.spawn.material.color.set(tower.owner===side && !tower.contested && !cooling ? '#ebf490' : '#383b29');
+     model.recharge.visible=tower.owner===side && cooling;
+     if (model.recharge.visible) {
+       model.recharge.geometry.setDrawRange(0,6*Math.floor(48*(1-(tower.readyAt-s.time)/TOWER_COOLDOWN)));
+     }
    }
  }
  function drawBarricades(s) {
@@ -267,9 +297,23 @@ export function battlefield(canvas){
  scene.add(ghosts);
  const footprint=part(scene,box,footprintPaint,0,.15,0,1,.045,1);
  const blocked=part(scene,captureRing,fieldPaint('#f09d83'),0,.15,0,1.5,1,1.5);
+ const orderGoal=part(scene,captureRing,previewPaint,0,.17,0,2,1,2);
+ const laneGuides=new T.Group();
+ const lanePaint=new T.LineDashedMaterial({color:'#fff3ae',dashSize:1.55,gapSize:1.05,transparent:true,opacity:.75});
+ for (const edge of [-LANE_EDGE,LANE_EDGE]) {
+   const geometry=new T.BufferGeometry().setFromPoints([new T.Vector3(edge,.18,DEPLOY_LINE),new T.Vector3(edge,.18,H/2)]);
+   const line=new T.Line(geometry,lanePaint);
+   line.computeLineDistances();
+   laneGuides.add(line);
+ }
+ scene.add(laneGuides);
  let drawnRoute;
- function drawPreview(preview) {
-   const {positions=[],route:points,barricade,blocked:invalid}=preview;
+ function drawPreview(preview,side) {
+   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes}=preview;
+   laneGuides.visible=Boolean(lanes);
+   laneGuides.rotation.y=side ? Math.PI : 0;
+   orderGoal.visible=Boolean(goal);
+   if (goal) orderGoal.position.set(goal.x,.17,goal.z);
    route.visible=Boolean(points?.length>1);
    if (route.visible && drawnRoute!==points) {
      if (route.geometry.getAttribute('position')?.count!==points.length) {
@@ -348,8 +392,8 @@ export function battlefield(canvas){
    if(side!==facing){facing=side;resize(side);}
    drawTowers(s,side);
    drawBarricades(s);
-   drawPreview(preview);
-   for (const [team,flag] of rallies.entries()) flag.position.set(s.rallies[team].x,0,s.rallies[team].z);
+   drawPreview(preview,side);
+   drawRallies(s,side);
    drawTroops(s,preview);
    drawArrows(s);
    renderer.render(scene,camera);
@@ -373,10 +417,11 @@ export function battlefield(canvas){
  troopAt(e,bounds,troops){
    ray.setFromCamera(screenPoint(e,bounds),camera);
    let closest, distance=Infinity;
+   const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(zoom*bounds.width) : 0;
    for (const troop of troops) {
      troopPoint.set(troop.x,troop.type==='cavalry' ? .95 : .8,troop.z);
      const d=ray.ray.distanceSqToPoint(troopPoint);
-     const radius=troop.type==='cavalry' ? .95 : .76;
+     const radius=Math.max(touchRadius,troop.type==='cavalry' ? .95 : .76);
      if (d>=distance || d>radius**2) continue;
      closest=troop;
      distance=d;
