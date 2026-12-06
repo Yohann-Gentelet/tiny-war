@@ -1,5 +1,5 @@
-import {create, step, deploy, readyAt, W, H} from './game.js';
-import {battlefield} from './art.js';
+import {create, step, deploy, readyAt, W, H} from './game.js?v=archers2';
+import {battlefield} from './art.js?v=archers2';
 import {connect, request} from './peer.js';
 
 const el = id => document.getElementById(id);
@@ -144,8 +144,9 @@ for (const card of cards) {
   function select() {
     selected = card.dataset.type;
     for (const button of cards) button.setAttribute('aria-pressed', String(button===card));
-    note('Tap your half to deploy your ' + selected + '.');
+    note(send ? 'Tap your half to deploy your ' + selected + '.' : 'Selected ' + selected + ' for your next duel.');
   }
+  card.onpointerdown = e => {if (e.isPrimary && e.button === 0) select();};
   card.onclick = select;
   card.ondragstart = e => {select(); e.dataTransfer.setData('text/plain',selected);};
 }
@@ -172,7 +173,7 @@ function frame(now) {
   }
   for (const card of cards) {
     const wait = Math.max(0, readyAt(game,team,card.dataset.type)-game.time);
-    card.disabled = !send || game.winner !== null;
+    // Cards choose a troop. The battlefield handles match and cooldown restrictions.
     card.querySelector('.cardfoot span').textContent = !send ? 'WAITING' : wait ? '◷ '+wait.toFixed(1)+'s' : '◆ READY';
   }
   const seconds = Math.floor(game.time);

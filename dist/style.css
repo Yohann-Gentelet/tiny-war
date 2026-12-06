@@ -5,3 +5,5 @@ footer{justify-content:space-between;border-top:2px solid #57604b;box-shadow:0 -
 .hand{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:8px;max-width:96vw}
 .troop-card[aria-pressed=false]{border-color:#66765f;background:#2e3b30}
 @media(max-width:440px){.troop-card{width:45vw;grid-template-columns:42px 1fr;gap:3px 6px}.portrait canvas{width:42px;height:42px}.portrait{height:51px}.cardtext strong{font-size:19px}}
+.troop-card[aria-pressed="true"]{background:#47563b;border-color:#ffe19b;box-shadow:0 0 0 1px #ffe19b,0 4px 0 #121c18}
+.troop-card[aria-pressed="true"] .cardtext strong::after{content:" ✓";font:700 13px system-ui;color:#ffe19b}
