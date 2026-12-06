@@ -1,4 +1,4 @@
-import {deploy, upgrade, CASTLE_Z, DEPLOY_LINE} from './game.js?v=training1';
+import {deploy, upgrade, CASTLE_Z, DEPLOY_LINE} from './game.js?v=army2';
 
 export function createOpponent() {
   let nextOrder = 5;
@@ -13,12 +13,13 @@ export function createOpponent() {
     }
     const exposedArcher = game.units.find(u => u.team===0 && u.type==='archer' && u.z<3);
     const order = exposedArcher ? ['cavalry','soldier','archer'] : ['soldier','archer','cavalry'];
+    for (const choice of order) if (upgrade(game,1,choice)) break;
     const type = order.find(type => village[type].stock.length);
     if (!type) return;
     if (type==='cavalry' && exposedArcher) threat=exposedArcher;
     const x = threat?.x ?? 0;
     const front = threat?.z ?? -DEPLOY_LINE;
     const z = Math.max(-CASTLE_Z + 3, Math.min(-DEPLOY_LINE,front - (type === 'archer' ? 4 : 1)));
-    if (deploy(game, 1, x, z, type)) upgrade(game, 1, type);
+    deploy(game, 1, x, z, type);
   };
 }

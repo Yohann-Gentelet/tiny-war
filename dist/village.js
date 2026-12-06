@@ -1,3 +1,4 @@
+import {UPGRADE_DAMAGE, squadSize} from './game.js?v=army2';
 // Training is continuous, so the house timer also dates each waiting squad.
 // Derive poses from match time so snapshots, pauses and rematches stay in sync.
 function yardTroops(house,time,training) {
@@ -106,9 +107,16 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
   return views;
 }
 export function updateVillage(views,game,team,selected,playing,stats,maxLevel){
+  const damage=game.upgradeDamage[team];
+  const ready=damage>=UPGRADE_DAMAGE;
+  const maxed=views.every(v=>game.villages[team][v.type].level>=maxLevel);
+  const meter=document.getElementById('damage-meter');
+  meter.max=UPGRADE_DAMAGE;
+  meter.value=damage;
+  document.getElementById('damage-label').textContent=maxed?'All troops upgraded':ready?'Choose a troop to upgrade':damage+' / '+UPGRADE_DAMAGE;
   for(const v of views){
-    const h=game.villages[team][v.type], n=h.stock[0]??0, cost=h.level*2;
-    const key=[h.level,h.stock.length,n,h.stock[1],h.deployed,Math.ceil(stats[v.type].training-h.progress),playing,selected].join('|');
+    const h=game.villages[team][v.type], n=h.stock[0]??0;
+    const key=[h.level,h.stock.length,n,h.stock[1],ready,Math.ceil(stats[v.type].training-h.progress),playing,selected].join('|');
     const frame=Math.floor(game.time*12);
     if(frame!==v.frame || key!==v.key){
       drawYard(v.canvas,v.type,team,h,game.time,stats[v.type].training);
@@ -122,10 +130,10 @@ export function updateVillage(views,game,team,selected,playing,stats,maxLevel){
     v.yard.setAttribute('aria-label',n+' '+unitName(n));
     const total=h.stock.reduce((units,size)=>units+size,0);
     v.meta.textContent=n?total+' '+unitName(total)+' · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
-    v.upgrade.disabled=!playing||h.level>=maxLevel||h.deployed<cost;
-    v.upgrade.textContent=h.level>=maxLevel?'Max level':h.deployed>=cost?'Upgrade +1':'Upgrade '+h.deployed+'/'+cost;
-    v.upgrade.title='Deploy '+cost+' squads from this house to add one unit to each newly trained squad.';
+    v.upgrade.disabled=!playing||h.level>=maxLevel||!ready;
+    v.upgrade.textContent=h.level>=maxLevel?'Max level':'Upgrade';
+    v.upgrade.title='Spend the full team damage bar to add 5 troops to each new '+v.type+' squad.';
     v.bar.style.width=(h.progress/stats[v.type].training*100)+'%';
-    v.label.textContent=!playing?'Awaiting duel':'Next '+(stats[v.type].batch+h.level-1)+' in '+Math.ceil(stats[v.type].training-h.progress)+'s';
+    v.label.textContent=!playing?'Awaiting duel':'Next '+squadSize(v.type,h.level)+' in '+Math.ceil(stats[v.type].training-h.progress)+'s';
   }
 }

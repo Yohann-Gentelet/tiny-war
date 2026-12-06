@@ -1,4 +1,4 @@
-export const W = 32, H = 50, CASTLE_Z = 21;
+export const W = 48, H = 70, CASTLE_Z = H/2-4;
 export const DEPLOY_LINE = H/6;
 export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:10, batch:4};
 export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, training:12, batch:2};
@@ -6,20 +6,25 @@ export const cavalry = {hp:26, attack:4, archerBonus:2, speed:4.2, range:1.35, i
 export const troops = {soldier, archer, cavalry};
 
 const castleBow = {range:7, damage:4, interval:1.5};
+export const CASTLE_HP = 1000;
+export const UPGRADE_DAMAGE = 200;
+export function squadSize(type, level) {
+  return 5 * (troops[type].batch + level - 1);
+}
 export const MAX_LEVEL = 3;
 function newHouse() {
-  return {level:1, stock:[], progress:0, deployed:0};
+  return {level:1, stock:[], progress:0};
 }
 export function create() {
   const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
-  return {time:0, hp:[100,100], castleReady:[0,0], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
+  return {time:0, hp:[CASTLE_HP,CASTLE_HP], upgradeDamage:[0,0], castleReady:[0,0], villages:[village(),village()], units:[], arrows:[], serial:0, winner:null};
 }
 export function upgrade(s,team,type) {
   if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type)) return false;
   const house=s.villages[team][type];
-  if (house.level>=MAX_LEVEL || house.deployed<house.level*2) return false;
+  if (house.level>=MAX_LEVEL || s.upgradeDamage[team]<UPGRADE_DAMAGE) return false;
   house.level++;
-  house.deployed=0;
+  s.upgradeDamage[team]=0;
   return true;
 }
 export function openGround(team,x,z) {
@@ -31,7 +36,8 @@ export function deploy(s,team,x,z,type='soldier') {
   const house=s.villages[team][type], count=house.stock[0];
   if (!count) return false;
   const cols=Math.ceil(Math.sqrt(count)), rows=Math.ceil(count/cols);
-  const cx=Math.max(-W/2+1,Math.min(W/2-1,x));
+  const colMargin=(cols-1)*.95/2;
+  const cx=Math.max(-W/2+colMargin,Math.min(W/2-colMargin,x));
   const rowMargin=(rows-1)*.95/2;
   const depth=Math.max(DEPLOY_LINE+rowMargin,Math.min(H/2-rowMargin,Math.abs(z)));
   const positions=[];
@@ -43,7 +49,6 @@ export function deploy(s,team,x,z,type='soldier') {
     positions.push([px,pz]);
   }
   house.stock.shift();
-  house.deployed++;
   for (const [px,pz] of positions) s.units.push({id:++s.serial,type,team,x:px,z:pz,hp:troops[type].hp,hit:0,heading:team?0:Math.PI});
   return true;
 }
@@ -77,7 +82,7 @@ export function step(s, dt) {
     const duration=troops[type].training;
     house.progress+=dt;
     while (house.progress+1e-8>=duration) {
-      house.stock.push(troops[type].batch+house.level-1);
+      house.stock.push(squadSize(type,house.level));
       house.progress=Math.max(0,house.progress-duration);
     }
   }
@@ -122,7 +127,17 @@ export function step(s, dt) {
     strike(arrow.target,1-arrow.team,arrow.damage);
     return false;
   });
-  for (const u of s.units) u.hp-=damage.get(u.id)||0;
+  const dealt = [0,0];
+  for (const u of s.units) {
+    const loss=Math.min(u.hp,damage.get(u.id)||0);
+    u.hp-=loss;
+    dealt[1-u.team]+=loss;
+  }
+  for (const team of [0,1]) {
+    const enemy=1-team;
+    dealt[team]+=Math.min(s.hp[enemy],bases[enemy]);
+    s.upgradeDamage[team]=Math.min(UPGRADE_DAMAGE,s.upgradeDamage[team]+dealt[team]);
+  }
   s.units=s.units.filter(u=>u.hp>0);
   s.hp=s.hp.map((v,i)=>Math.max(0,v-bases[i]));
   if (s.hp.includes(0)) s.winner=s.hp.every(v=>v===0)?2:(s.hp[0]===0?1:0);

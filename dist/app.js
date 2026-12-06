@@ -1,8 +1,8 @@
-import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=training1';
-import {battlefield} from './art.js?v=training1';
-import {village, updateVillage} from './village.js?v=training1';
+import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL, CASTLE_HP} from './game.js?v=army2';
+import {battlefield} from './art.js?v=army2';
+import {village, updateVillage} from './village.js?v=army2';
 import {connect, request} from './peer.js';
-import {createOpponent} from './opponent.js?v=training1';
+import {createOpponent} from './opponent.js?v=army2';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board');
@@ -151,7 +151,7 @@ function receive(msg) {
   if (team === 0 && msg.type === 'deploy') deploy(game, 1, msg.x, msg.z, msg.troop);
   if (team === 0 && msg.type === 'upgrade') upgrade(game, 1, msg.troop);
   if (team === 1 && msg.type === 'state') {
-    if (!msg.game.villages?.[0]?.cavalry) return disconnected('Both players need the cavalry update. Refresh and create a new room.');
+    if (!Array.isArray(msg.game.upgradeDamage)) return disconnected('Both players need the shared upgrade update. Refresh and create a new room.');
     game = msg.game;
   }
   if (team === 1 && msg.type === 'restart') reset();
@@ -191,7 +191,7 @@ function frame(now) {
   renderer?.draw(game, team);
   for (const [i,id] of ['blue','red'].entries()) {
     el(id).firstChild.nodeValue = game.hp[i] + ' ';
-    el(id+'bar').style.width = game.hp[i] + '%';
+    el(id+'bar').style.width = (100*game.hp[i]/CASTLE_HP) + '%';
   }
   updateVillage(houses,game,team,selected,playing() && game.winner===null,troops,MAX_LEVEL);
   const seconds = Math.floor(game.time);
