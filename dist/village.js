@@ -1,5 +1,41 @@
-// Each yard depicts the squads currently waiting outside its own house.
-function drawYard(canvas,type,team,house) {
+// Training is continuous, so the house timer also dates each waiting squad.
+// Derive poses from match time so snapshots, pauses and rematches stay in sync.
+function yardTroops(house,time,training) {
+  const poses=[];
+  const newest=Math.round((time-house.progress)/training);
+  const first=newest-house.stock.length+1;
+  const count=house.stock.length;
+  const visible=count<=4 ? Array.from({length:count},(_,i)=>i) : [0,1,count-2,count-1];
+  for(const index of visible){
+    const batch=first+index;
+    for(let i=0;i<house.stock[index];i++){
+      const seed=batch*13+i*7;
+      const age=time-batch*training-i*.19+(batch===0?3.5:0);
+      if(age<0)continue;
+      const anchorX=74+((batch*43+i*19)%83);
+      const anchorY=20+((batch*17+i*11)%30);
+      let x,y,facing=1,walking=true;
+      if(age<.7){
+        x=30;y=36+age*16;
+      }else if(age<2.8){
+        const t=(age-.7)/2.1;
+        x=30+(anchorX-30)*t;
+        y=47.2+(anchorY-47.2)*Math.max(0,(t-.55)/.45);
+      }else{
+        const elapsed=age-2.8;
+        const leg=Math.floor(elapsed/3.5), phase=elapsed%3.5;
+        const t=Math.min(1,phase/2);
+        const offset=k=>k===0?[0,0]:[Math.sin(seed+2.3*k)*11,Math.cos(seed+1.7*k)*6];
+        const [ax,ay]=offset(leg),[bx,by]=offset(leg+1);
+        x=anchorX+ax+(bx-ax)*t;y=anchorY+ay+(by-ay)*t;
+        facing=bx>=ax?1:-1;walking=phase<2;
+      }
+      poses.push({x:Math.round(x),y:Math.round(y),facing,stride:walking?Math.floor(age*6)%2:0});
+    }
+  }
+  return poses.sort((a,b)=>a.y-b.y);
+}
+function drawYard(canvas,type,team,house,time,training) {
   const ctx=canvas.getContext('2d');
   const rect=(color,x,y,w,h)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
   const poly=(color,points)=>{
@@ -15,21 +51,29 @@ function drawYard(canvas,type,team,house) {
   poly(stable?'#bc995b':red?'#9c5f48':'#4d7467',[[7,23],[20,10],[47,10],[53,23]]);
   poly(stable?'#8b7146':red?'#744c3d':'#3b5b50',[[47,10],[61,16],[65,23],[53,23]]);
   rect('#554632',26,29,9,15);rect('#887344',17,28,5,6);rect('#65583f',52,27,4,7);
-  rect('#65583f',43,4,2,12);rect(team?'#dd7c6a':'#69bdca',45,4,10,5);
+  rect('#65583f',43,4,2,12);const flag=team?'#dd7c6a':'#69bdca';
+  rect(flag,45,4,5,5);rect(flag,50,4+Math.round(Math.sin(time*3)),5,5);
   for(let i=1;i<house.level;i++)rect('#f4d68b',16+i*6,24,4,3);
   if(stable){
     rect('#544d38',20,28,21,16);rect('#ad9063',19,36,24,3);
     for(const x of [18,29,41])rect('#876f49',x,34,3,11);
   }
   const color=team?'#dd7968':'#5db5c9',shade=team?'#a15548':'#427e92';
-  for(const [batch,n] of house.stock.slice(0,2).entries()) for(let i=0;i<n;i++){
-    const x=71+(i%3)*11+batch*54, y=27+Math.floor(i/3)*13;
+  for(const {x,y,facing,stride} of yardTroops(house,time,training)){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(facing,1);
+    drawTroop(stride);
+    ctx.restore();
+  }
+  function drawTroop(stride){
+    const x=0,y=-stride;
     if(stable){
-      rect(shade,x-3,y+2,2,5);rect(shade,x+5,y+2,2,5);rect(color,x-4,y-2,12,6);
+      rect(shade,x-3-stride,y+2,2,5);rect(shade,x+5+stride,y+2,2,5);rect(color,x-4,y-2,12,6);
       rect(color,x+5,y-6,4,7);rect(color,x+6,y-7,5,3);rect(shade,x-6,y,2,5);
-      rect(shade,x-1,y-6,4,5);rect(color,x-2,y-9,6,4);continue;
+      rect(shade,x-1,y-6,4,5);rect(color,x-2,y-9,6,4);return;
     }
-    rect('#75895a',x-3,y+5,10,2);rect(shade,x-2,y+1,3,5);rect(shade,x+2,y+1,3,5);
+    rect('#75895a',x-3,y+5,10,2);rect(shade,x-2-stride,y+1,3,5);rect(shade,x+2+stride,y+1,3,5);
     rect(color,x-2,y-3,7,7);
     if(red){rect(shade,x-4,y-4,10,2);rect(color,x-2,y-7,6,4);}
     else {poly(color,[[x-4,y-3],[x,y-9],[x+5,y-3]]);rect(shade,x+6,y-2,2,6);}
@@ -65,8 +109,13 @@ export function updateVillage(views,game,team,selected,playing,stats,maxLevel){
   for(const v of views){
     const h=game.villages[team][v.type], n=h.stock[0]??0, cost=h.level*2;
     const key=[h.level,h.stock.length,n,h.stock[1],h.deployed,Math.ceil(stats[v.type].training-h.progress),playing,selected].join('|');
+    const frame=Math.floor(game.time*12);
+    if(frame!==v.frame || key!==v.key){
+      drawYard(v.canvas,v.type,team,h,game.time,stats[v.type].training);
+      v.frame=frame;
+    }
     if(key===v.key)continue;
-    v.key=key;drawYard(v.canvas,v.type,team,h);
+    v.key=key;
     v.level.textContent='LV '+h.level;
     v.yard.disabled=!n;v.yard.setAttribute('aria-pressed',String(selected===v.type&&n>0));
     const unitName=count=>v.type==='cavalry'?(count===1?'rider':'riders'):v.type+(count===1?'':'s');

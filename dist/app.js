@@ -1,6 +1,6 @@
 import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=cavalry1';
 import {battlefield} from './art.js?v=cavalry1';
-import {village, updateVillage} from './village.js?v=cavalry1';
+import {village, updateVillage} from './village.js?v=yard1';
 import {connect, request} from './peer.js';
 import {createOpponent} from './opponent.js?v=cavalry1';
 
