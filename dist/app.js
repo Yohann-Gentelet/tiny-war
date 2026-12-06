@@ -11,7 +11,7 @@ const names = ['Blue', 'Red'];
 let game = create(), send, inviteLink, disconnectReason, ended = false;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
-try {renderer = battlefield(board, el('portrait'));} catch { /* Display a rendering error in the lobby. */ }
+try {renderer = battlefield(board, el('portrait'), team);} catch { /* Display a rendering error in the lobby. */ }
 
 function note(text) {
   el('hint').textContent = text;
@@ -172,4 +172,3 @@ function frame(now) {
 }
 lobby();
 requestAnimationFrame(frame);
-

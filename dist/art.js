@@ -1,14 +1,31 @@
 import * as T from './three.module.min.js';
 import {W,H} from './game.js';
-const box=new T.BoxGeometry(),paint=new T.MeshLambertMaterial(),colors=['#64bdd4','#eb7767'];
-function block(group,x,y,z,w,h,d,color){const m=new T.Mesh(box,new T.MeshLambertMaterial({color}));m.position.set(x,y,z);m.scale.set(w,h,d);group.add(m);return m;}
-function knight(team){const g=new T.Group(),b=(...args)=>block(g,...args);
- for(const x of [-.21,.21]){b(x,.17,0,.28,.34,.4,'#443f39');b(x,.41,0,.24,.22,.29,'#7b8279');}
- b(0,.7,0,.68,.5,.43,colors[team]);b(0,.65,.23,.15,.43,.05,'#e9c990');b(0,.5,0,.7,.1,.46,'#564637');
- b(0,1.12,0,.5,.45,.45,'#c3c7b2');b(0,1.13,.236,.43,.12,.04,'#333c35');b(0,1.09,.27,.08,.22,.04,'#b1b5ad');b(0,1.41,-.04,.16,.18,.37,colors[team]);
- b(-.42,.72,.16,.33,.52,.15,'#554f42');b(-.42,.75,.25,.26,.41,.06,colors[team]);b(.44,.72,0,.2,.25,.22,'#9e9581');b(.48,.96,.12,.09,.62,.1,'#e0dfcb');b(.48,.72,.12,.26,.08,.13,'#c5aa64');return g;}
+const box = new T.BoxGeometry();
+const colors = ['#64bdd4', '#eb7767'];
+const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
+const round = new T.SphereGeometry(1, 12, 8);
+
+// A single curved profile gives the pawn a rounded helmet and a short brim.
+const helmet = new T.LatheGeometry([
+  [0, -.16], [.38, -.16], [.50, -.10], [.51, -.05],
+  [.44, 0], [.38, .17], [.23, .29], [0, .34]
+].map(([radius, height]) => new T.Vector2(radius, height)), 12);
+
+function soldierModel(team) {
+  const figure = new T.Group();
+  function part(geometry, x, y, z, width, height, depth) {
+    const mesh = new T.Mesh(geometry, soldierPaint[team]);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(width, height, depth);
+    figure.add(mesh);
+  }
+  for (const x of [-.23, .23]) part(round, x, .18, .07, .18, .18, .24);
+  part(round, 0, .64, 0, .42, .50, .34);
+  part(helmet, 0, 1.12, .03, 1.1, 1, .94);
+  return figure;
+}
 function light(s){s.add(new T.HemisphereLight(0xfff8db,0x85917b,2.0));const l=new T.DirectionalLight(0xffefd2,2.2);l.position.set(-12,25,12);s.add(l);}
-export function battlefield(canvas,portrait){
+export function battlefield(canvas,portrait,team){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true});renderer.setClearColor(0,0);const scene=new T.Scene();light(scene);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
  const batches=new Map();function tile(x,y,z,w,h,d,col){if(!batches.has(col))batches.set(col,[]);batches.get(col).push([x,y,z,w,h,d]);}
@@ -44,11 +61,11 @@ export function battlefield(canvas,portrait){
  const dummy=new T.Object3D();for(const [col,list] of batches){const m=new T.InstancedMesh(box,new T.MeshLambertMaterial({color:col}),list.length);
  list.forEach(([x,y,z,w,h,d],i)=>{dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);});scene.add(m);}
  const units=new Map(),ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
- const badgeScene=new T.Scene();light(badgeScene);const k=knight(0);badgeScene.add(k);const bc=new T.OrthographicCamera(-.93,.93,.94,-.94,.1,20);bc.position.set(2.4,1.75,4);bc.lookAt(0,.77,0);
+ const badgeScene=new T.Scene();light(badgeScene);const k=soldierModel(team);badgeScene.add(k);const bc=new T.OrthographicCamera(-.93,.93,.94,-.94,.1,20);bc.position.set(2.4,1.75,4);bc.lookAt(0,.77,0);
  const pr=new T.WebGLRenderer({canvas:portrait,alpha:true,antialias:false});pr.setSize(76,76,false);pr.render(badgeScene,bc);
  function resize(side){const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h;const span=Math.max(34,29/ratio);camera.left=-span*ratio/2;camera.right=-camera.left;camera.top=span/2;camera.bottom=-camera.top;camera.position.set(0,53,side===1?-31:31);camera.lookAt(0,.55,0);camera.updateProjectionMatrix();camera.updateMatrixWorld();renderer.setSize(Math.max(1,Math.round(w/1.7)),Math.max(1,Math.round(h/1.7)),false);}
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
- return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);m.traverse(n=>n.material?.dispose());units.delete(id);}
- for(const u of s.units){let m=units.get(u.id);if(!m){m=knight(u.team);scene.add(m);units.set(u.id,m);}m.position.set(u.x,.12+.055*Math.abs(Math.sin(s.time*9+u.id)),u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}renderer.render(scene,camera);},
+ return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
+ for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team);scene.add(m);units.set(u.id,m);}m.position.set(u.x,.12+.055*Math.abs(Math.sin(s.time*9+u.id)),u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}renderer.render(scene,camera);},
  point(e){const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};
 }
