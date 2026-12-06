@@ -1,4 +1,4 @@
-import {MAX_LEVEL, squadCount, troopStats, upgradeCost, upgradesRemaining} from './game.js?v=upgrade-cost1';
+import {MAX_LEVEL, squadCount, troopStats, upgradeCost, upgradesRemaining} from './game.js?v=tactical1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
 // Derive poses from match time so snapshots, pauses and rematches stay in sync.
@@ -83,7 +83,7 @@ function drawYard(canvas,type,team,house,time,training) {
     else {poly(color,[[x-4,y-3],[x,y-9],[x+5,y-3]]);rect(shade,x+6,y-2,2,6);}
   }
 }
-export function village(container,team,onSelect,onDrop,onUpgrade) {
+export function village(container,team,onSelect,onDrop,onUpgrade,onDrag) {
   const views=[];
   for(const [type,title] of [['soldier','Barracks'],['archer','Archery lodge'],['cavalry','Stables']]){
     const house=document.createElement('section');house.className='house';
@@ -103,9 +103,10 @@ export function village(container,team,onSelect,onDrop,onUpgrade) {
       if(!drag||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&!drag.badge)return;
       if(!drag.badge){drag.badge=document.createElement('div');drag.badge.className='drag-squad';drag.badge.textContent=yard.getAttribute('aria-label');document.body.append(drag.badge);}
       drag.badge.style.left=e.clientX+'px';drag.badge.style.top=e.clientY+'px';
+      onDrag(e);
     };
     yard.onpointerup=e=>{if(drag?.badge){drag.badge.remove();onDrop(type,e);}drag=null;};
-    yard.onlostpointercapture=()=>{drag?.badge?.remove();drag=null;};
+    yard.onlostpointercapture=()=>{drag?.badge?.remove();drag=null;onDrag(null);};
     upgrade.onclick=()=>onUpgrade(type);
     house.oncontextmenu=e=>{
       if(e.button!==2||upgrade.disabled)return;

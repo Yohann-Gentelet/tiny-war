@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE} from './game.js?v=upgrade-cost1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,troops} from './game.js?v=tactical1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -88,6 +88,67 @@ export function battlefield(canvas){
  list.forEach(([x,y,z,w,h,d],i)=>{dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);});scene.add(m);}
  const units=new Map(),ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
  const arrowMeshes = new Map();
+ const markers = new T.InstancedMesh(box,new T.MeshBasicMaterial({color:0xe9fcc9}),32);
+ markers.count=0;
+ markers.frustumCulled=false;
+ scene.add(markers);
+ const cross = new T.Group();
+ for (const angle of [-Math.PI/4,Math.PI/4]) {
+   const bar=new T.Mesh(box,new T.MeshBasicMaterial({color:0xff9a81}));
+   bar.scale.set(2,.04,.22);
+   bar.rotation.y=angle;
+   cross.add(bar);
+ }
+ cross.visible=false;
+ scene.add(cross);
+ let lastPreview=null;
+ function drawPreview(preview) {
+   if (preview===lastPreview) return;
+   lastPreview=preview;
+   const positions=preview?.positions??[];
+   markers.count=Math.min(positions.length,markers.instanceMatrix.count);
+   markers.material.color.setHex(preview?.ok ? 0xe9fcc9 : 0xff9a81);
+   for (let i=0;i<markers.count;i++) {
+     const {x,z,type}=positions[i];
+     const width=troops[type].radius*(preview.ok ? 1.65 : 1);
+     dummy.position.set(x,.16,z);
+     dummy.scale.set(width,.04,preview.ok ? width : .18);
+     dummy.updateMatrix();
+     markers.setMatrixAt(i,dummy.matrix);
+   }
+   markers.instanceMatrix.needsUpdate=true;
+   cross.visible=Boolean(preview && !preview.ok);
+   if (cross.visible) cross.position.set(preview.x,.2,preview.z);
+ }
+ const outlinePositions=new Float32Array(4*6*6);
+ const outlineGeometry=new T.BufferGeometry();
+ outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
+ const outline=new T.LineSegments(outlineGeometry,new T.LineBasicMaterial({color:0xffe19b}));
+ outline.frustumCulled=false;
+ scene.add(outline);
+ function drawInspection(squad) {
+   outline.visible=Boolean(squad);
+   if (!squad) return;
+   const models=squad.ids.map(id=>units.get(id)).filter(Boolean);
+   if (!models.length) {outline.visible=false;return;}
+   const xs=models.map(model=>model.position.x), zs=models.map(model=>model.position.z);
+   const margin=troops[squad.type].radius+.25;
+   const left=Math.min(...xs)-margin, right=Math.max(...xs)+margin;
+   const near=Math.min(...zs)-margin, far=Math.max(...zs)+margin;
+   const corners=[[left,near],[right,near],[right,far],[left,far]];
+   const segments=squad.reforming ? 6 : squad.formation!=='free' && !squad.cohesive ? 2 : 1;
+   let offset=0;
+   for (const [i,[x,z]] of corners.entries()) {
+     const [endX,endZ]=corners[(i+1)%4], dx=endX-x, dz=endZ-z;
+     for (let j=0;j<segments;j++) {
+       const start=j/segments, end=(j+(segments===1 ? 1 : .55))/segments;
+       outlinePositions.set([x+dx*start,.24,z+dz*start,x+dx*end,.24,z+dz*end],offset);
+       offset+=6;
+     }
+   }
+   outlineGeometry.setDrawRange(0,offset/3);
+   outlineGeometry.attributes.position.needsUpdate=true;
+ }
  function drawArrows(s) {
    const active = new Set();
    for (const a of s.arrows ?? []) {
@@ -136,8 +197,17 @@ export function battlefield(canvas){
    renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
  }
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
- return {draw(s,side){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
- for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type,u.hold);scene.add(m);units.set(u.id,m);}const bob=u.hold?0:.055*Math.abs(Math.sin(s.time*9+u.id));m.position.set(u.x,.12+bob,u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);renderer.render(scene,camera);},
+ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ return {draw(s,side,preview,squad){if(side!==facing){facing=side;resize(side);}const ids=new Set(s.units.map(u=>u.id));for(const [id,m] of units)if(!ids.has(id)){scene.remove(m);units.delete(id);}
+ for(const u of s.units){let m=units.get(u.id);if(!m){m=soldierModel(u.team,u.type,u.hold);scene.add(m);units.set(u.id,m);}const bob=u.hold||reducedMotion.matches?0:.055*Math.abs(Math.sin(s.time*9+u.id));m.position.set(u.x,.12+bob,u.z);m.rotation.y=u.heading;m.rotation.x=u.hit>.67?.15:0;}drawArrows(s);drawPreview(preview);drawInspection(squad);renderer.render(scene,camera);},
+ reset(){
+   for (const model of units.values()) scene.remove(model);
+   for (const model of arrowMeshes.values()) scene.remove(model);
+   units.clear();
+   arrowMeshes.clear();
+   drawPreview(null);
+   drawInspection(null);
+ },
  zoomTo(level,e){
    if(e){
      const anchor=screenPoint(e);
@@ -161,7 +231,7 @@ export function battlefield(canvas){
    for(const troop of troops){
      const model=units.get(troop.id);
      // Every troop model fits within two tiles of its origin.
-     if(ray.ray.distanceSqToPoint(model.position)>4) continue;
+     if(!model || ray.ray.distanceSqToPoint(model.position)>4) continue;
      hits.length=0;
      ray.intersectObject(model,true,hits);
      if(hits[0] && hits[0].distance<distance){
