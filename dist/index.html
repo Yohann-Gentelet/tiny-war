@@ -1,14 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=cavalry1"></head><body>
 <header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div><i></i><span class="mode">Castle duel</span><button id="options">Match menu <b>☰</b></button></header>
 <main><div class="topline"><div class="arena-label"><span class="dot"></span> BATTLEFIELD</div><span class="clock" id="clock">00:00</span></div>
-<div class="field"><canvas id="board" aria-label="Battlefield. Select a deployment point on your half." tabindex="0"></canvas></div>
+<div class="field"><canvas id="board" aria-label="Battlefield. Select a deployment point in your home third." tabindex="0"></canvas></div>
 <section class="score red"><small><span class="shield"></span> RED CASTLE</small><strong id="red">100 <em>/ 100</em></strong><div class="meter"><i id="redbar"></i></div></section>
 <section class="score blue"><small><span class="shield"></span> BLUE CASTLE</small><strong id="blue">100 <em>/ 100</em></strong><div class="meter"><i id="bluebar"></i></div></section>
 <div id="hint" role="status">Waiting for a peer-to-peer duel.</div></main>
 <aside id="village" aria-label="Your village">
 <div class="village-heading"><h1>Your village</h1><span id="players">Waiting for opponent</span></div>
 <div id="houses"></div>
-<p class="orders">Drag a ready squad onto your half, or select it and tap the field.</p>
+<p class="orders">Drag a ready squad behind your colored line, or select it and tap the field.</p>
 </aside>
-<dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy on your half. Soldiers engage nearby enemies, then advance on the opposing castle.</p><div id="actions"></div></dialog>
-<script type="module" src="app.js?v=castlebow1"></script></body></html>
+<dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third. Soldiers engage nearby enemies, then advance on the opposing castle.</p><div id="actions"></div></dialog>
+<script type="module" src="app.js?v=thirds1"></script></body></html>

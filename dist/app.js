@@ -1,8 +1,8 @@
-import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=castlebow1';
-import {battlefield} from './art.js?v=castlebow1';
+import {create, step, deploy, upgrade, openGround, troops, MAX_LEVEL} from './game.js?v=thirds1';
+import {battlefield} from './art.js?v=thirds1';
 import {village, updateVillage} from './village.js?v=yard1';
 import {connect, request} from './peer.js';
-import {createOpponent} from './opponent.js?v=castlebow1';
+import {createOpponent} from './opponent.js?v=thirds1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board');
@@ -18,7 +18,7 @@ let opponent = null;
 const playing = () => Boolean(opponent || send);
 const houses = village(el('houses'),team,type=>{
   selected=type;
-  note('Place your '+type+' squad on your half.');
+  note('Place your '+type+' squad in your home third.');
 },(type,e)=>{
   if(document.elementFromPoint(e.clientX,e.clientY)===board) place(e,type);
 },type=>{
@@ -165,7 +165,7 @@ function place(e,type=selected) {
   if (!playing() || game.winner!==null) return;
   if (!type) return note('Select a ready squad in your village.');
   const p=renderer.point(e);
-  if (!p || !openGround(team,p.x,p.z)) return note('Choose open ground on your half.');
+  if (!p || !openGround(team,p.x,p.z)) return note('Choose open ground in your home third.');
   if (!game.villages[team][type].stock.length) return note('That house is still training.');
   if (team===0) deploy(game,team,p.x,p.z,type);
   else send({type:'deploy',troop:type,x:p.x,z:p.z});
@@ -196,7 +196,7 @@ function frame(now) {
   updateVillage(houses,game,team,selected,playing() && game.winner===null,troops,MAX_LEVEL);
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
-  if (now > noteUntil) el('hint').textContent = playing() ? 'Drag a squad from your village onto your half.' : 'Open the match menu to play.';
+  if (now > noteUntil) el('hint').textContent = playing() ? 'Drag a squad from your village behind your colored line.' : 'Open the match menu to play.';
   if (playing() && game.winner !== null && !ended) result();
   requestAnimationFrame(frame);
 }

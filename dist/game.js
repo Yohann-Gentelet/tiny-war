@@ -1,4 +1,5 @@
 export const W = 32, H = 50, CASTLE_Z = 21;
+export const DEPLOY_LINE = H/6;
 export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:10, batch:4};
 export const archer = {hp:12, attack:3, speed:1.9, range:5, interval:1.2, training:12, batch:2};
 export const cavalry = {hp:26, attack:4, archerBonus:2, speed:4.2, range:1.35, interval:.9, training:15, batch:1};
@@ -23,7 +24,7 @@ export function upgrade(s,team,type) {
 }
 export function openGround(team,x,z) {
   return Number.isFinite(x) && Number.isFinite(z) && Math.abs(x)<=W/2 && Math.abs(z)<=H/2
-    && (team===0 ? z>0 : z<0) && !(Math.abs(x)<2.5 && Math.abs(Math.abs(z)-CASTLE_Z)<2.1);
+    && (team===0 ? z>=DEPLOY_LINE : z<=-DEPLOY_LINE) && !(Math.abs(x)<2.5 && Math.abs(Math.abs(z)-CASTLE_Z)<2.1);
 }
 export function deploy(s,team,x,z,type='soldier') {
   if (s.winner!==null || ![0,1].includes(team) || !Object.hasOwn(troops,type) || !openGround(team,x,z)) return false;
@@ -31,7 +32,8 @@ export function deploy(s,team,x,z,type='soldier') {
   if (!count) return false;
   const cols=Math.ceil(Math.sqrt(count)), rows=Math.ceil(count/cols);
   const cx=Math.max(-W/2+1,Math.min(W/2-1,x));
-  const depth=Math.max(1.2,Math.min(H/2-1.2,Math.abs(z)));
+  const rowMargin=(rows-1)*.95/2;
+  const depth=Math.max(DEPLOY_LINE+rowMargin,Math.min(H/2-rowMargin,Math.abs(z)));
   const positions=[];
   for (let i=0;i<count;i++) {
     const row=Math.floor(i/cols), rowSize=Math.min(cols,count-row*cols);

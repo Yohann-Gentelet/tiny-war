@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z} from './game.js?v=castlebow1';
+import {W,H,CASTLE_Z,DEPLOY_LINE} from './game.js?v=thirds1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -66,7 +66,10 @@ export function battlefield(canvas){
  function tree(x,z,scale){tile(x,.5*scale,z,.38*scale,scale,.38*scale,'#715136');for(let i=0;i<4;i++){const w=(2.05-i*.46)*scale;tile(x,(1+i*.51)*scale,z,w,.73*scale,w,['#476844','#527b48','#618b4f','#729a56'][i]);}}
  for(const side of [-1,1])for(let z=-ez+2;z<=ez-2;z+=2.1){if(rand()<.2)continue;tree(side*(ex-2+rand()*1.5),z+rand(),.7+rand()*.45);}
  for(let i=0;i<38;i++){const x=(W/4+rand()*W/4)*(rand()<.5?-1:1),z=(rand()-.5)*H,k=.24+rand()*.44;tile(x,.18,z,k,.4,k*.8,'#8a907a');tile(x-.23,.1,z+.18,.26,.2,.3,'#a4a68c');}
- for(let x=-W/2+.5;x<W/2;x+=1.1)tile(x,.1,0,.54,.03,.12,'#f1dd9d');
+ for(const side of [-1,1]){
+   const color=colors[side===1?0:1];
+   for(let x=-W/2+.5;x<W/2;x+=1.1)tile(x,.12,side*DEPLOY_LINE,.72,.04,.22,color);
+ }
  function castle(team){const z=team?-CASTLE_Z:CASTLE_Z,front=team?1:-1,c=colors[team];
  function b(x,y,d,w,h,l,color){tile(x,y,z+d*front,w,h,l,color);}
  b(0,.14,0,5.4,.28,3.7,'#888964');b(0,1.1,0,4.5,2,2.8,'#b9ad8d');b(0,2,0,4.6,.25,2.95,'#ddd2ae');
