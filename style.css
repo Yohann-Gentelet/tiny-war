@@ -89,6 +89,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto}
 #selection-box{position:absolute;z-index:2;pointer-events:none;border:1px solid #ffe19b;background:#ffdc7626}
 #board.is-selecting{cursor:crosshair;touch-action:none}
 #merge-all{margin-top:4px}
+#merge-field{position:absolute;z-index:3;transform:translate(-50%,-100%);white-space:nowrap}
 #archer-stance:not([hidden]){display:flex;gap:5px}
 #squad-actions:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px}
 #squad-actions label{grid-column:1/-1}

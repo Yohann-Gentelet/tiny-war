@@ -1,5 +1,5 @@
 export const formations = {
-  free: {label:'Free', description:'Fits around obstacles. Troops advance independently.', speed:1},
+  free: {label:'Free', description:'Loose spacing. Troops find their own way around obstacles and stay together.', speed:1},
   line: {label:'Line', description:'Covers a wider front. Needs more room to deploy.', speed:1},
   block: {label:'Block', description:'Slower march. Tight ranks resist melee.', speed:.88}
 };
@@ -12,17 +12,23 @@ export function rankStep(radius) {
   return 2*radius+.12;
 }
 
+export function freeSpacing(radius) {
+  return 2*radius+.34;
+}
+
 export function formationSlots(formation, count, radius, team) {
-  const step=rankStep(radius);
+  const free=formation==='free', step=free ? freeSpacing(radius) : rankStep(radius);
   const cols=formation==='line' ? Math.min(count,Math.ceil(2*Math.sqrt(count)))
     : formation==='block' ? Math.ceil(Math.sqrt(count/1.5)) : Math.ceil(Math.sqrt(count));
   const rows=Math.ceil(count/cols);
   return Array.from({length:count}, (_,i)=>{
     const row=Math.floor(i/cols), rowSize=Math.min(cols,count-row*cols);
-    const x=(i%cols-(rowSize-1)/2)*step;
-    const depth=(row-(rows-1)/2)*step;
+    const stagger=free && rows>1 ? (row%2 ? .25 : -.25) : 0;
+    const column=i%cols;
+    const x=(free ? column+Math.floor((cols-rowSize)/2)-(cols-1)/2+stagger : column-(rowSize-1)/2)*step;
+    const depth=(row-(rows-1)/2)*step*(free ? Math.sqrt(3)/2 : 1);
     const z=team ? -depth : depth;
-    return formation==='free' ? [x,z] : [Number(x.toFixed(2)),Number(z.toFixed(2))||0];
+    return free ? [x,z] : [Number(x.toFixed(2)),Number(z.toFixed(2))||0];
   });
 }
 
