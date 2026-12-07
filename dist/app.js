@@ -8,6 +8,7 @@ import {battlefield} from './art.js?v=orders5';
 import {village, updateVillage, squadKeys} from './village.js?v=orders5';
 import {connect, request} from './peer.js?v=rooms1';
 import {createOpponent} from './opponent.js?v=orders5';
+import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
@@ -26,6 +27,8 @@ const team = inviteId ? 1 : 0;
 const names = ['Blue', 'Red'];
 const squadNames = {soldier:'Soldiers',archer:'Archers',cavalry:'Cavalry'};
 let game = create(), send, inviteLink, disconnectReason, ended = false;
+let view = game;
+const guestPlayback = team===1 ? createGuestPlayback() : null;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
 let selected = null;
@@ -298,7 +301,8 @@ function versionMismatch() {
   disconnected('Both players need the same Tiny War version. Refresh and use a new invite.');
 }
 function reset() {
-  game = create();
+  view = game = create();
+  guestPlayback?.reset();
   resetControls();
   noteUntil = 0;
   ended = myVote = theirVote = false;
@@ -354,6 +358,7 @@ function receive(msg) {
   if (team===1 && msg.type==='state' && msg.round===round) {
     if (!Array.isArray(msg.game?.towers) || !Array.isArray(msg.game?.squads)) return versionMismatch();
     game = msg.game;
+    guestPlayback.push(game);
   }
   if (team===1 && msg.type==='order-result' && msg.round===round && pendingOrders.has(msg.id)) {
     const {action,success,selection}=pendingOrders.get(msg.id);
@@ -410,8 +415,12 @@ function deployAt(e,type=selected,tower,hold=type==='archer' && holdArchers) {
     : formations[preview.formation].label+' squad deployed toward '+destinationName(preview.destination)+'.';
   issue('deploy',{...placement,troop:type,hold,formation:preview.formation,engineer:engineers && type==='soldier'},success);
 }
+function pickTroop(e,troops=view.units) {
+  const visible=renderer.troopAt(e,board.getBoundingClientRect(),troops);
+  return visible && (view===game ? visible : game.units.find(unit=>unit.id===visible.id));
+}
 function friendlySquadAt(e) {
-  const unit=renderer.troopAt(e,board.getBoundingClientRect(),game.units);
+  const unit=pickTroop(e);
   return unit?.team===team && unit.hp>0 && !unit.militia && Number.isSafeInteger(unit.squad) ? unit : null;
 }
 function openSquadWheel(unit) {
@@ -424,10 +433,13 @@ function openSquadWheel(unit) {
 }
 function updateSquadWheel(squad,record) {
   if (!squadSelection || squadSelection.action) return;
-  const center=squad.reduce((point,unit)=>({x:point.x+unit.x,z:point.z+unit.z}),{x:0,z:0});
   const anchor=squad.find(unit=>unit.id===squadSelection.unit.id) ?? squad[0];
-  const point=renderer.project(center.x/squad.length,center.z/squad.length,.8)
-    ?? renderer.project(anchor.x,anchor.z,.8);
+  const visible=view===game ? squad : view.units.filter(unit=>unit.team===team && unit.squad===anchor.squad);
+  if (!visible.length) return;
+  const center=visible.reduce((point,unit)=>({x:point.x+unit.x,z:point.z+unit.z}),{x:0,z:0});
+  const visibleAnchor=visible.find(unit=>unit.id===anchor.id) ?? visible[0];
+  const point=renderer.project(center.x/visible.length,center.z/visible.length,.8)
+    ?? renderer.project(visibleAnchor.x,visibleAnchor.z,.8);
   if (!point) return cancelFieldOrder();
   const options=[];
   if (anchor.role==='shieldbearer') options.push('escort');
@@ -513,7 +525,7 @@ function fieldClick(e) {
     return;
   }
   if (inspecting || inspected.length) {
-    const unit=renderer.troopAt(e,board.getBoundingClientRect(),game.units);
+    const unit=pickTroop(e);
     const own=selectedAllies();
     if (unit?.team===team && unit.squad!==undefined) {
       inspected=e.shiftKey
@@ -545,7 +557,7 @@ function fieldPreview() {
   if (gesture?.moved && gesture.box) return {};
   if (gesture?.moved && gesture.unit) {
     const {unit,point,waypoints}=gesture;
-    const living=game.units.find(other=>other.id===unit.id) ?? game.units.find(other=>sameTroopGroup(other,unit));
+    const living=view.units.find(other=>other.id===unit.id) ?? view.units.find(other=>sameTroopGroup(other,unit));
     const highlight=groupHighlight(living??unit);
     const goal=point && rallyGoal(game,team,point.x,point.z);
     const route=living ? [living,...waypoints] : [];
@@ -717,14 +729,14 @@ function trackHover(e) {
   if (e.type==='pointermove' && !e.buttons && !touchAim) aim=null;
 }
 function updateTroopTooltip() {
-  if (!hoverPointer || menu.open || squadSelection || !game.units.length) {
+  if (!hoverPointer || menu.open || squadSelection || !view.units.length) {
     tooltip.hidden=true;
     return;
   }
   const bounds=board.getBoundingClientRect();
   const x=hoverPointer.clientX-bounds.left, y=hoverPointer.clientY-bounds.top;
   const unit=x>=0 && y>=0 && x<bounds.width && y<bounds.height
-    ? renderer.troopAt(hoverPointer,bounds,game.units) : null;
+    ? renderer.troopAt(hoverPointer,bounds,view.units) : null;
   tooltip.hidden=!unit;
   if (!unit) return;
 
@@ -788,7 +800,7 @@ board.onpointerdown=e=>{
     if (squadSelection) return;
     if (canDeploy() && e.shiftKey && !inspecting) setInspection(true);
   }
-  const unit=!middle && canDeploy() && renderer.troopAt(e,board.getBoundingClientRect(),game.units.filter(unit=>unit.team===team));
+  const unit=!middle && canDeploy() && pickTroop(e,view.units.filter(unit=>unit.team===team));
   const box=!middle && canDeploy() && (inspecting || (!unit && e.pointerType==='mouse'));
   if (!unit && !box && zoom===1) return;
   const panning=middle || (!box && !unit && e.pointerType==='touch');
@@ -845,7 +857,7 @@ function showSelection(e) {
 function selectInBox(e) {
   const {left,right,top,bottom}=selectionBounds(e);
   const ids=new Set(e.shiftKey ? selectedAllies() : []);
-  for (const unit of game.units) {
+  for (const unit of view.units) {
     if (unit.team!==team || unit.squad===undefined || ids.has(unit.squad)) continue;
     const point=renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8);
     if (point && point.x>=left && point.x<=right && point.y>=top && point.y<=bottom) ids.add(unit.squad);
@@ -874,7 +886,7 @@ function finishGesture(e) {
     if (moved && box) selectInBox(e);
     else if (moved && unit) {
       const enemy=point && !waypoints.length && unit.squad!==undefined
-        && renderer.troopAt(e,board.getBoundingClientRect(),game.units.filter(other=>other.team!==team));
+        && pickTroop(e,view.units.filter(other=>other.team!==team));
       if (enemy) issue('attack',{squads:[unit.squad],target:enemy.id},'Attack order issued.');
       else moveSquad(unit,point,waypoints);
     }
@@ -919,7 +931,7 @@ board.oncontextmenu=e=>{
   const unit=friendlySquadAt(e);
   if (unit) openSquadWheel(unit);
   else if (squadSelection) cancelFieldOrder();
-  else if (e.button===2 && !inspecting && selected==='archer' && !renderer.troopAt(e,board.getBoundingClientRect(),game.units)) {
+  else if (e.button===2 && !inspecting && selected==='archer' && !renderer.troopAt(e,board.getBoundingClientRect(),view.units)) {
     deployAt(e,selected,undefined,true);
   }
 };
@@ -1017,6 +1029,7 @@ function updateField() {
   }
 }
 function frame(now) {
+  view = guestPlayback?.sample(now) ?? game;
   let squad=[], record;
   if (squadSelection) {
     const id=squadSelection.unit.squad;
@@ -1026,7 +1039,7 @@ function frame(now) {
   }
   const preview=fieldPreview();
   updateDeployment(preview);
-  renderer?.draw(game,team,preview,updateInspection());
+  renderer?.draw(view,team,preview,updateInspection());
   updateSquadWheel(squad,record);
   updateField();
   if (renderer) updateTroopTooltip();
