@@ -1,5 +1,5 @@
 import {assignSlots, formations, formationSlots, freeSpacing, rankStep, supportsFormation} from './formations.js?v=squad-wheel4';
-import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage3';
+import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage4';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -765,7 +765,7 @@ function splitWing(s,squad,members,state,began) {
 function updateSquads(s,groups,dt) {
   const survivors=new Set(s.units.map(unit=>unit.id));
   const active=[];
-  for (const {squad,members,state,fighting,hurt,engagement,pursuit,passageTargets,passageMoving} of groups) {
+  for (const {squad,members,state,fighting,hurt,engagement,pursuit,passageTargets,passageMoving,crossings} of groups) {
     const alive=[];
     squad.ids=squad.ids.filter((id,i)=>{
       if (!survivors.has(id)) return false;
@@ -783,7 +783,7 @@ function updateSquads(s,groups,dt) {
       squad.x=x;
       squad.z=z;
       if (state.manualMove && alive.every(unit=>unit.order==='waiting' || unit.order==='guard')) state.manualMove=false;
-      if (!passageTargets) active.push({squad,members:alive});
+      if (!passageTargets && !crossings) active.push({squad,members:alive});
       continue;
     }
     if (passageMoving) {
@@ -820,8 +820,8 @@ function updateSquads(s,groups,dt) {
       if (state.contacts?.has(unit.id)) contacts.set(unit.id,state.contactSince.get(unit.id)??s.time-dt);
     }
     state.contactSince=contacts;
-    if (!passageTargets && !engagement && !pursuit) splitWing(s,squad,alive,state,contacts);
-    if (!passageTargets && !squad.engaged) active.push({squad,members:alive.filter(unit=>unit.squad===squad.id)});
+    if (!passageTargets && !crossings && !engagement && !pursuit) splitWing(s,squad,alive,state,contacts);
+    if (!passageTargets && !crossings && !squad.engaged) active.push({squad,members:alive.filter(unit=>unit.squad===squad.id)});
   }
   s.squads=s.squads.filter(squad=>squad.ids.some(id=>survivors.has(id)));
   updateRegrouping(s,active);
@@ -1122,7 +1122,7 @@ function separateUnits(units,barricades,membership) {
           const group=allies && membership.get(unit.id)?.group;
           const otherGroup=allies && membership.get(other.id)?.group;
           const rigid=group?.rigid===true, otherRigid=otherGroup?.rigid===true;
-          const weaving=group?.weave && group.weave===otherGroup?.weave
+          const weaving=group?.crossings?.has(other.squad) && otherGroup
             && !rigid && !otherRigid && !group.fighting && !otherGroup.fighting && !group.hurt && !otherGroup.hurt;
           if (weaving) {
             clearance*=WEAVE_CONTACT;
@@ -1142,7 +1142,7 @@ function separateUnits(units,barricades,membership) {
             && sameTroopGroup(unit,other);
           const holding=stationary(unit), otherHolding=stationary(other);
           const share=rigid!==otherRigid ? (rigid ? 0 : 1)
-            : weaving && group.passageMoving!==otherGroup.passageMoving ? (group.passageMoving ? .25 : .75)
+            : weaving && Boolean(group.goal)!==Boolean(otherGroup.goal) ? (group.goal ? .25 : .75)
             : assembling || holding===otherHolding ? .5 : holding ? 0 : 1;
           const correction=clearance-distance;
           const yielding=rigid && otherGroup?.yieldingToRanks || otherRigid && group?.yieldingToRanks;
@@ -1376,11 +1376,12 @@ function blockingWall(u,target,barricades) {
 
 function crowdSteering(unit,group,nearby,waypoint) {
   const spacing=freeSpacing(radiusOf(unit)), comfortable=spacing+.08;
-  const crossing=group.crowdCrossing;
+  const free=!group.squad.slots;
   let x=0, z=0;
   for (const mate of nearby) {
-    if (crossing && mate.squad===crossing.ally) {
-      const {route,direction}=crossing;
+    const crossing=group.localCrossing && group.crossings.get(mate.squad);
+    if (crossing?.local) {
+      const {axis:route,direction}=crossing;
       const dx=unit.x-mate.x, dz=unit.z-mate.z;
       const along=-(dx*route.dx+dz*route.dz)*direction, across=dx*route.dz-dz*route.dx;
       const clearance=radiusOf(unit)+radiusOf(mate)+.16;
@@ -1391,7 +1392,7 @@ function crowdSteering(unit,group,nearby,waypoint) {
       z-=route.dx*pressure;
       continue;
     }
-    if (mate===unit || mate.squad!==unit.squad) continue;
+    if (!free || mate===unit || mate.squad!==unit.squad) continue;
     const dx=unit.x-mate.x, dz=unit.z-mate.z;
     const distanceSq=dx*dx+dz*dz;
     if (distanceSq>=comfortable**2 || distanceSq<timeTolerance) continue;
@@ -1400,7 +1401,7 @@ function crowdSteering(unit,group,nearby,waypoint) {
     x+=dx*push;
     z+=dz*push;
   }
-  if (!waypoint) {
+  if (free && !waypoint) {
     const dx=group.center.x-unit.x, dz=group.center.z-unit.z;
     const limit=spacing*(.65*Math.sqrt(group.members.length)+1.2);
     const distanceSq=dx*dx+dz*dz;
@@ -1520,7 +1521,7 @@ function crowdDetour(s,unit,target,nearby,normal) {
 
 function moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby) {
   const normal=obstacleDetour(u,target.x,target.z,target.castle,target.wall,s.barricades);
-  const waypoint=crowd ? crowdDetour(s,u,target,nearby,normal) : normal;
+  const waypoint=crowd && !crowd.squad.slots ? crowdDetour(s,u,target,nearby,normal) : normal;
   const x=waypoint?.[0]??target.x, z=waypoint?.[1]??target.z;
   const dx=x-u.x, dz=z-u.z, distance=Math.hypot(dx,dz);
   const move=Math.min(distanceLimit,Math.max(0,distance-(waypoint ? 0 : reach)));
@@ -1546,7 +1547,7 @@ function moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby) {
         nextZ*=distanceLimit/length;
       }
       const next={x:u.x+nextX,z:u.z+nextZ};
-      if ((move || crowd.crowdCrossing || withinRadius(next.x,next.z,target,reach)) && passageFits(s,u,next,radiusOf(u))) {
+      if ((move || crowd.localCrossing || withinRadius(next.x,next.z,target,reach)) && passageFits(s,u,next,radiusOf(u))) {
         vx=nextX;
         vz=nextZ;
       }
@@ -1669,7 +1670,7 @@ function fight(s,dt) {
   if (groups.length>1 || groups.some(({state})=>state.passage || state.passageRecovery || state.crowdHome)) {
     const impacts=new Set(s.arrows.filter(arrow=>!arrow.missed && arrow.end<=s.time+timeTolerance).map(arrow=>arrow.target));
     for (const group of groups) passageIntent(s,group,squads,escorts);
-    updateAlliedPassages(s,groups,bySquad,dt,{
+    updateAlliedPassages(s,groups,bySquad,{
       fits:(from,to,radius,fixed)=>passageFits(s,from,to,radius,fixed),
       rankPosition:(squad,i)=>{
         const [x,z]=orderedSlot(squad,i);
@@ -1749,10 +1750,10 @@ function fight(s,dt) {
     }
     const crowd=freeMembers>0 && !foe && !wall && !escort && !join && !group.merging && !group.rigid
       && !group.fighting && !squad.engaged && !(combat && distance<=reach+1e-7) && !roleStops(u) ? group : undefined;
-    if (crowd && (teamsWithRanks.has(u.team) || group.state.crowdHome || group.crowdCrossing)) {
+    if (crowd && (teamsWithRanks.has(u.team) || group.state.crowdHome || group.localCrossing)) {
       const {state}=group;
       if (group.goal) delete state.crowdHome;
-      else if (group.crowdCrossing) state.crowdHome??=group.center;
+      else if (group.localCrossing) state.crowdHome??=group.center;
       const home=!group.goal ? state.crowdHome : undefined;
       const spread=home ? freeSpacing(stats.radius)*Math.sqrt(freeMembers)*.48 : reach;
       nearbyRanks.clear();
@@ -1777,10 +1778,12 @@ function fight(s,dt) {
     if (group?.merging && !waypoint && !foe && !wall) continue;
     if (squad?.slots && !group.converging && !foe && !wall && !(combat && distance<=reach+1e-7) && !escort && !roleStops(u)) {
       if (squad.reforming && group.interrupted && !pursuit) continue;
-      if (squad.reforming || ((!u.hold || pursuit || join) && !group.atCastle)) {
+      if (squad.reforming || group.crossings || ((!u.hold || pursuit || join) && !group.atCastle)) {
         const [x,z]=orderedSlot(squad,member.i);
-        const slot={x:clamp(x,-W/2+stats.radius,W/2-stats.radius),z:clamp(z,-H/2+stats.radius,H/2-stats.radius)};
-        moveTroop(s,u,slot,0,distanceLimit,moves);
+        const offset=group.weaveOffsets?.get(u.id);
+        const slot={x:clamp(x+(offset?.x??0),-W/2+stats.radius,W/2-stats.radius),
+          z:clamp(z+(offset?.z??0),-H/2+stats.radius,H/2-stats.radius)};
+        moveTroop(s,u,slot,0,distanceLimit,moves,group.localCrossing ? group : undefined,nearby);
         continue;
       }
     }

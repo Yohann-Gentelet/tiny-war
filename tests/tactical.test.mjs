@@ -128,6 +128,111 @@ for (const team of [0,1]) {
   });
 }
 
+for (const [team,spacing] of [[0,5],[1,11]]) {
+  test(`one rally carries a Line through two stationary Lines ${spacing} tiles apart (team ${team})`,()=>{
+    const game=create();
+    const side=team ? -1 : 1;
+    const marcher=sendSquad(game,{team,z:51}), first=sendSquad(game,{team,z:37});
+    const second=sendSquad(game,{team,z:37-spacing});
+    station(game,first);
+    station(game,second);
+    assert.ok(rallySquads(game,team,[marcher.id],0,18*side));
+    let slowest=Infinity, prior=marcher.z*side;
+    for (let i=0;i<560;i++) {
+      step(game,.05);
+      if (i%10!==9) continue;
+      const position=marcher.z*side;
+      if (prior<43 && position>37-spacing-5) slowest=Math.min(slowest,prior-position);
+      prior=position;
+    }
+    assert.ok(Math.abs(marcher.z*side-18)<.2,`marcher stopped at ${marcher.z}`);
+    assert.ok(Number.isFinite(slowest) && slowest>.4,`slowest half-second advance: ${slowest}`);
+    for (const squad of [first,second]) {
+      assert.ok(squad.cohesive);
+      assert.ok(squadUnits(game,squad).every((unit,i)=>Math.hypot(unit.x-squad.x-squad.slots[i][0],
+        unit.z-squad.z-squad.slots[i][1])<.07));
+    }
+  });
+}
+
+for (const formation of ['line','free']) {
+  test(`crossing mobile Line and ${formation} squads keep progressing on perpendicular rallies`,()=>{
+    const game=create();
+    const a=sendSquad(game,{z:48}), b=sendSquad(game,{x:-17,z:33,formation});
+    assert.ok(rallySquads(game,0,[a.id],0,19));
+    assert.ok(rallySquads(game,0,[b.id],17,33));
+    let slowest=Infinity, x=b.x, z=a.z, nearest=Infinity;
+    for (let i=0;i<650;i++) {
+      step(game,.05);
+      nearest=Math.min(nearest,Math.hypot(a.x-b.x,a.z-b.z));
+      if (i%10!==9) continue;
+      if (Math.hypot(a.x-b.x,a.z-b.z)<5) slowest=Math.min(slowest,z-a.z,b.x-x);
+      x=b.x;
+      z=a.z;
+    }
+    assert.ok(nearest<5,`squads passed too far apart: ${nearest}`);
+    assert.ok(Number.isFinite(slowest) && slowest>.4,`slowest half-second advance: ${slowest}`);
+    assert.ok(Math.abs(a.z-19)<.2 && Math.abs(b.x-17)<3.6,`final centers: ${a.z}, ${b.x}`);
+    assert.ok(game.units.every(unit=>unit.order==='waiting'));
+    assert.ok(a.cohesive && (!b.slots || b.cohesive));
+  });
+}
+
+test('a faster mobile formation overtakes a slower one without replacing either order',()=>{
+  const game=create();
+  const riders=sendSquad(game,{z:49,type:'cavalry'}), infantry=sendSquad(game,{z:34});
+  assert.ok(rallySquads(game,0,[riders.id],0,9));
+  assert.ok(rallySquads(game,0,[infantry.id],0,17));
+  let slowest=Infinity, passed=false, before=[riders.z,infantry.z];
+  for (let i=0;i<500;i++) {
+    step(game,.05);
+    passed ||= riders.z<infantry.z && infantry.z>20;
+    if (i%10!==9) continue;
+    if (Math.abs(riders.z-infantry.z)<4 && infantry.z>20) {
+      slowest=Math.min(slowest,before[0]-riders.z,before[1]-infantry.z);
+    }
+    before=[riders.z,infantry.z];
+  }
+  assert.ok(passed && slowest>.4,`slowest half-second advance: ${slowest}`);
+  assert.ok(Math.abs(riders.z-9)<.2 && Math.abs(infantry.z-17)<.2);
+  assert.ok(riders.cohesive && infantry.cohesive);
+});
+
+test('a formation change during a crossing lets both groups finish their movement',()=>{
+  const game=create();
+  const a=sendSquad(game,{z:48}), b=sendSquad(game,{z:24});
+  assert.ok(rallySquads(game,0,[a.id],0,19));
+  assert.ok(rallySquads(game,0,[b.id],0,48));
+  tick(game,114);
+  assert.ok(reform(game,0,a.id,'free').ok);
+  tick(game,460);
+  assert.ok(Math.abs(a.z-19)<3.5 && Math.abs(b.z-48)<.2);
+  assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  assert.ok(squadUnits(game,a).length===20 && b.cohesive);
+});
+
+test('one stationary formation yields to two opposing groups at the same time',()=>{
+  const game=create();
+  const first=sendSquad(game,{z:49}), second=sendSquad(game,{z:21}), held=sendSquad(game,{z:35});
+  station(game,held);
+  assert.ok(rallySquads(game,0,[first.id],0,18));
+  assert.ok(rallySquads(game,0,[second.id],0,50));
+  let slowest=Infinity, previousFirst=first.z, previousSecond=second.z;
+  for (let i=0;i<620;i++) {
+    step(game,.05);
+    if (i%10!==9) continue;
+    if (Math.abs(first.z-held.z)<5 && Math.abs(second.z-held.z)<5) {
+      slowest=Math.min(slowest,previousFirst-first.z,second.z-previousSecond);
+    }
+    previousFirst=first.z;
+    previousSecond=second.z;
+  }
+  assert.ok(Number.isFinite(slowest) && slowest>.4,`slowest half-second advance: ${slowest}`);
+  assert.ok(Math.abs(first.z-18)<.2 && Math.abs(second.z-50)<.2);
+  assert.ok(held.cohesive && squadUnits(game,held).every((unit,i)=>Math.hypot(unit.x-held.x-held.slots[i][0],
+    unit.z-held.z-held.slots[i][1])<.07));
+});
+
 test('a Line uses both flanks of a rigid Block and reforms on the far side',()=>{
   const game=create();
   const mover=sendSquad(game,{z:47}), blocker=sendSquad(game,{formation:'block',z:33});
@@ -343,14 +448,20 @@ for (const formation of ['free','line','block']) {
     const a=sendSquad(game,{z:49,formation}), b=sendSquad(game,{z:22,formation});
     assert.ok(rallySquads(game,0,[a.id],0,21));
     assert.ok(rallySquads(game,0,[b.id],0,49));
-    let overlap=0;
+    let overlap=0, slowest=Infinity, previousA=a.z, previousB=b.z;
     for (let i=0;i<850;i++) {
       step(game,.05);
+      if (i%10===9) {
+        if (Math.abs(a.z-b.z)<5) slowest=Math.min(slowest,previousA-a.z,b.z-previousB);
+        previousA=a.z;
+        previousB=b.z;
+      }
       for (const first of squadUnits(game,a)) for (const second of squadUnits(game,b)) {
         overlap=Math.max(overlap,2*troopStats('soldier').radius-Math.hypot(first.x-second.x,first.z-second.z));
       }
     }
     assert.ok(overlap<(formation==='block' ? .002 : .135),`maximum overlap: ${overlap}`);
+    if (formation!=='block') assert.ok(slowest>.4,`slowest half-second advance: ${slowest}`);
     assert.ok(Math.abs(a.z-21)<3.5 && Math.abs(b.z-49)<3.5,`centers: ${a.z}, ${b.z}`);
     assert.ok(game.units.every(unit=>unit.order==='waiting'));
   });

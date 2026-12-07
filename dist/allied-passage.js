@@ -1,6 +1,7 @@
 import {assignSlots, formationSlots} from './formations.js?v=squad-wheel4';
 
 const searchAt=new WeakMap();
+const softPassages=new WeakMap();
 const SEARCH_INTERVAL=.25;
 const LOOK_AHEAD=3;
 const GAP=.35;
@@ -127,8 +128,9 @@ function recoveryPositions(group,rankPosition,fits) {
   return targets;
 }
 
-function weaveRanks(group,route,pitch,phase,direction,origin,fits) {
-  const members=living(group).map(unit=>({...route.local(unit),id:unit.id}));
+function weaveRanks(group,route,pitch,phase,finish,{fits,rankPosition}) {
+  const members=group.members.flatMap((unit,i)=>unit
+    ? [{...route.local(rankPosition(group.squad,i)),id:unit.id}] : []);
   const {left,right,near,far}=bounds(members,identity);
   const columns=Math.min(members.length,Math.max(1,Math.round((right-left)/pitch)+1));
   const rows=Math.ceil(members.length/columns);
@@ -138,63 +140,60 @@ function weaveRanks(group,route,pitch,phase,direction,origin,fits) {
     (i%columns)*pitch,
     (Math.floor(i/columns)-(rows-1)/2)*(2*group.radius+.14)
   ]);
-  if (slots.some(([sx,sz])=>!fits(route.world(first+sx,z+sz),route.world(first+sx,origin+sz),group.radius))) return null;
+  if (slots.some(([sx,sz])=>!fits(route.world(first+sx,z+sz),route.world(first+sx,z+sz+finish),group.radius))) return null;
   const ranked=assignSlots(members,slots,{x:first,z});
   const home=new Map(members.map(unit=>[unit.id,unit]));
   const tracks=new Map(ranked.map((id,i)=>[id,{x:first+slots[i][0],z:z+slots[i][1]}]));
-  const start=route.local(group.center).z;
-  const limit=direction ? (route.local(group.goal).z-start)*direction : 0;
-  return {home,tracks,direction,progress:0,start,limit};
+  return {home,tracks};
 }
 
-function startWeave(mover,blocker,route,body,barrier,fits) {
+function startWeave(mover,blocker,route,body,barrier,options) {
   const pitch=2*((mover.radius+blocker.radius)*WEAVE_CONTACT+.14);
-  const blockerCenter=route.local(blocker.center).z;
-  const direction=blocker.goal ? Math.sign(route.local(blocker.goal).z-blockerCenter) : 0;
-  const blockerRoute=isCrowd(blocker) && blocker.goal ? frame(blocker.center,blocker.goal) : null;
-  if (blocker.goal && !direction && !blockerRoute) return null;
-  for (const phase of [-pitch/4,pitch/4]) {
-    const first=isCrowd(mover) ? null : weaveRanks(mover,route,pitch,phase,1,barrier.far-body.near+GAP,fits);
-    const second=isCrowd(blocker) ? null : weaveRanks(blocker,route,pitch,-phase,direction,direction ? 0 : blockerCenter,fits);
-    if ((first || isCrowd(mover)) && (second || isCrowd(blocker))) return {route,first,second,blockerRoute};
+  const blockerRoute=blocker.goal && frame(originOf(blocker),blocker.goal);
+  let first, second;
+  // Shared gaps work on parallel paths. At an angle, both groups steer on their own headings.
+  if (!blockerRoute || Math.abs(route.dx*blockerRoute.dz-route.dz*blockerRoute.dx)<.18) {
+    const finish=barrier.far-body.near+GAP;
+    const direction=blockerRoute ? Math.sign(route.dx*blockerRoute.dx+route.dz*blockerRoute.dz) : 0;
+    for (const phase of [-pitch/4,pitch/4]) {
+      first=mover.squad.slots ? weaveRanks(mover,route,pitch,phase,finish,options) : undefined;
+      second=blocker.squad.slots ? weaveRanks(blocker,route,pitch,-phase,finish*direction,options) : undefined;
+      if ((!mover.squad.slots || first) && (!blocker.squad.slots || second)) break;
+      first=second=undefined;
+    }
   }
-  return null;
+  return {
+    mover:mover.squad,blocker:blocker.squad,
+    goal:mover.goal,blockerGoal:blocker.goal,
+    moverSlots:mover.squad.slots,blockerSlots:blocker.squad.slots,
+    moverAngle:mover.squad.angle,blockerAngle:blocker.squad.angle,
+    route,blockerRoute,first,second
+  };
 }
 
-function weaveTargets(group,ranks,other,route,dt) {
-  if (ranks.direction) {
-    // Let each unit keep walking. Cap the distance of its moving ranks from the actual group.
-    const traveled=(route.local(group.center).z-ranks.start)*ranks.direction;
-    ranks.progress=Math.min(ranks.limit,ranks.progress+group.speed*dt,Math.max(ranks.progress,traveled+.55));
-  }
-  const targets=new Map();
-  const advance=ranks.progress*ranks.direction;
-  for (const member of group.members) {
+function weaveOffsets(group,ranks,other,route,rankPosition) {
+  const offsets=group.weaveOffsets??=new Map();
+  for (const [i,member] of group.members.entries()) {
     const home=member && ranks.home.get(member.id);
     if (!home) continue;
     const track=ranks.tracks.get(member.id);
     // Each row sidesteps as the opposing ranks approach it, and returns after the ranks pass.
-    const z=home.z+advance;
-    const sideGap=2*Math.max(other.left-home.x,home.x-other.right,0);
-    const gap=Math.max(other.near-z,z-other.far,sideGap)-(ranks.direction ? 0 : .5);
+    const {x,z}=route.local(rankPosition(group.squad,i));
+    const sideGap=2*Math.max(other.left-x,x-other.right,0);
+    const gap=Math.max(other.near-z,z-other.far,sideGap)-(group.goal ? 0 : .5);
     const proximity=Math.min(1,Math.max(0,(WEAVE_RANGE-gap)/(WEAVE_RANGE-WEAVE_CLEARANCE)));
     const blend=proximity*proximity*(3-2*proximity);
-    targets.set(member.id,route.world(home.x+(track.x-home.x)*blend,z+(track.z-home.z)*blend));
+    if (blend<=(offsets.get(member.id)?.blend??0)) continue;
+    const lateral=(track.x-home.x)*blend, depth=(track.z-home.z)*blend;
+    offsets.set(member.id,{x:lateral*route.dz+depth*route.dx,z:depth*route.dz-lateral*route.dx,blend});
   }
-  return targets;
 }
 
-function startPassage(mover,blocker,route,body,barrier,{fits,rankPosition},fixed,mayWait,time) {
+function startDetour(mover,blocker,route,body,barrier,{fits,rankPosition},fixed,mayWait) {
   const to=barrier.far-body.near+GAP;
   // A destination amid occupied ranks is not a through route.
   if (route.length<=to-.5) return null;
-  const stationary=!blocker.goal;
   const fitsLane=(from,to,radius)=>fits(from,to,radius,fixed);
-  if (!mover.rigid && !blocker.rigid && mayWait && (mover.state.weaveRetryAt??0)<=time) {
-    const weave=startWeave(mover,blocker,route,body,barrier,fitsLane);
-    if (weave) return {mover:mover.squad,blocker:blocker.squad,goal:mover.goal,blockerGoal:blocker.goal,weave,
-      recovery:stationary && blocker.squad.slots ? recoveryPositions(blocker,rankPosition,fits) : undefined};
-  }
   if (isCrowd(mover)) return null;
   const slots=originalSlots(mover,route,rankPosition);
   const from=Math.min(0,barrier.near-body.far-GAP);
@@ -213,41 +212,30 @@ function startPassage(mover,blocker,route,body,barrier,{fits,rankPosition},fixed
 
 function clearPassage(plan,mover,blocker) {
   if (mover?.state.passage===plan) delete mover.state.passage;
-  if (blocker?.state.passage!==plan) return;
-  delete blocker.state.passage;
-  if (plan.recovery && !blocker.goal) {
-    blocker.state.passageRecovery=plan.recovery;
-  }
+  if (blocker?.state.passage===plan) delete blocker.state.passage;
 }
 
-function followWeave(plan,mover,blocker,time,dt) {
-  const {route,first,second,blockerRoute}=plan.weave;
+function followWeave(plan,mover,blocker,{rankPosition,fits}) {
+  const {route,first,second,blockerRoute}=plan;
   const forward=bounds(mover.members,route.local,mover.radius);
   const other=bounds(blocker.members,route.local,blocker.radius);
-  const progress=route.local(mover.center).z;
-  if (forward.near>other.far+WEAVE_RANGE || progress>=route.length-.35) {
-    clearPassage(plan,mover,blocker);
-    return;
+  if (forward.near>other.far+WEAVE_RANGE || other.near>forward.far+WEAVE_RANGE
+    || forward.left>other.right+WEAVE_RANGE || other.left>forward.right+WEAVE_RANGE) return false;
+  for (const [group,ally,axis,direction,ranks,area,startedMoving] of [
+    [mover,blocker,route,1,first,other,Boolean(plan.goal)],
+    [blocker,mover,blockerRoute??route,blockerRoute ? 1 : -1,second,forward,Boolean(plan.blockerGoal)]
+  ]) {
+    (group.crossings??=new Map()).set(ally.squad.id,{axis,direction,local:!ranks});
+    if (!ranks) group.localCrossing=true;
+    if (ranks) weaveOffsets(group,ranks,area,route,rankPosition);
+    if (!startedMoving && !group.goal && group.squad.slots && !group.state.passageRecovery) {
+      group.state.passageRecovery=recoveryPositions(group,rankPosition,fits);
+    }
   }
-  if (progress>(plan.lastAdvance??-Infinity)+.10) {
-    plan.lastAdvance=progress;
-    plan.progressAt=time;
-  } else if (time-plan.progressAt>STALL_TIME) {
-    clearPassage(plan,mover,blocker);
-    mover.state.weaveRetryAt=time+STALL_TIME;
-    return;
-  }
-  mover.weave=blocker.weave=plan;
-  mover.passageMoving=true;
-  if (first) mover.passageTargets=weaveTargets(mover,first,other,route,dt);
-  else mover.crowdCrossing={ally:blocker.squad.id,route,direction:1};
-  blocker.passageMoving=Boolean(blocker.goal);
-  if (second) blocker.passageTargets=weaveTargets(blocker,second,forward,route,dt);
-  else blocker.crowdCrossing={ally:mover.squad.id,route:blockerRoute??route,direction:blockerRoute ? 1 : -1};
+  return true;
 }
 
-function followPassage(plan,mover,blocker,time,dt) {
-  if (plan.weave) return followWeave(plan,mover,blocker,time,dt);
+function followDetour(plan,mover,blocker,time) {
   const targets=plan.stages[plan.index];
   const remaining=Math.max(distanceToTargets(mover,targets),distanceToTargets(blocker,plan.waiting));
   if (remaining<plan.best-.04) {
@@ -271,7 +259,7 @@ function followPassage(plan,mover,blocker,time,dt) {
 }
 
 // Plans are transient and authoritative. Only unit positions and ordinary ranks enter snapshots.
-export function updateAlliedPassages(game,groups,bySquad,dt,options) {
+export function updateAlliedPassages(game,groups,bySquad,options) {
   const {mayPass}=options;
   for (const group of groups) {
     const plan=group.state.passage;
@@ -279,28 +267,45 @@ export function updateAlliedPassages(game,groups,bySquad,dt,options) {
       const mover=bySquad.get(plan.mover.id), blocker=bySquad.get(plan.blocker.id);
       if (!mover || !blocker || mover.state.passage!==plan || blocker.state.passage!==plan
         || !mover.goal || Math.hypot(mover.goal.x-plan.goal.x,mover.goal.z-plan.goal.z)>1.5
-        || !mayPass(mover) || ((plan.waiting || plan.weave) && !mayPass(blocker))
-        || (plan.weave && (mover.rigid || blocker.rigid || Boolean(blocker.goal)!==Boolean(plan.blockerGoal)
-          || (blocker.goal && Math.hypot(blocker.goal.x-plan.blockerGoal.x,blocker.goal.z-plan.blockerGoal.z)>1.5)))
-        || (!plan.weave && !plan.waiting && Math.hypot(blocker.center.x-plan.blockerCenter.x,blocker.center.z-plan.blockerCenter.z)>1.25)) {
+        || !mayPass(mover) || (plan.waiting && !mayPass(blocker))
+        || (!plan.waiting && Math.hypot(blocker.center.x-plan.blockerCenter.x,blocker.center.z-plan.blockerCenter.z)>1.25)) {
         clearPassage(plan,mover,blocker);
-      } else if (group===mover) followPassage(plan,mover,blocker,game.time,dt);
+      } else if (group===mover) followDetour(plan,mover,blocker,game.time);
     }
+  }
+  const crossings=softPassages.get(game)??new Map();
+  softPassages.set(game,crossings);
+  for (const [key,plan] of crossings) {
+    const mover=bySquad.get(plan.mover.id), blocker=bySquad.get(plan.blocker.id);
+    if (![mover,blocker].every(group=>group && !group.rigid && !group.state.passage && !group.converging)
+      || (!mover.goal && !blocker.goal)
+      || goalChanged(mover.goal,plan.goal) || goalChanged(blocker.goal,plan.blockerGoal)
+      || mover.squad.slots!==plan.moverSlots || blocker.squad.slots!==plan.blockerSlots
+      || mover.squad.angle!==plan.moverAngle || blocker.squad.angle!==plan.blockerAngle
+      || !mayPass(mover) || !mayPass(blocker) || !followWeave(plan,mover,blocker,options)) crossings.delete(key);
+  }
+  if (game.time+1e-8>=(searchAt.get(game)??0)) {
+    searchAt.set(game,game.time+SEARCH_INTERVAL);
+    findPassages(game,groups,crossings,options);
   }
   for (const group of groups) {
     const recovery=group.state.passageRecovery;
     if (!recovery) continue;
     if (group.goal) delete group.state.passageRecovery;
-    else if (!group.state.passage && !group.passageTargets) {
+    else if (!group.crossings && !group.state.passage && !group.passageTargets) {
       if (distanceToTargets(group,recovery)<=RECOVERED) delete group.state.passageRecovery;
       else if (!group.rigid && mayPass(group)) group.passageTargets=recovery;
     }
   }
-  if (game.time+1e-8<(searchAt.get(game)??0)) return;
-  searchAt.set(game,game.time+SEARCH_INTERVAL);
+}
 
-  const available=groups.filter(group=>!group.state.passage && !group.merging && !group.converging
-    && (!group.passageTargets || group.passageTargets===group.state.passageRecovery));
+function goalChanged(goal,previous) {
+  return goal && (!previous || Math.hypot(goal.x-previous.x,goal.z-previous.z)>1.5);
+}
+
+function findPassages(game,groups,crossings,options) {
+  const {mayPass}=options;
+  const available=groups.filter(group=>!group.state.passage && !group.merging && !group.converging && !group.passageTargets);
   if (available.length<2) return;
   for (const group of available) group.bounds=bounds(group.members,identity,group.radius);
   for (const mover of available) {
@@ -316,7 +321,7 @@ export function updateAlliedPassages(game,groups,bySquad,dt,options) {
         || !overlaps(corridor,blocker.bounds)) continue;
       const barrier=bounds(blocker.members,route.local,blocker.radius);
       const gap=barrier.near-body.far;
-      if (gap>LOOK_AHEAD || barrier.far<=.4 || barrier.left>=body.right || barrier.right<=body.left
+      if (gap>LOOK_AHEAD || barrier.far<=Math.max(.4,body.near) || barrier.left>=body.right || barrier.right<=body.left
         || (blocker.goal && route.local(blocker.goal).z>route.local(blocker.center).z+2 && mover.speed<=blocker.speed+.05)
         || !mayPass(mover)) continue;
       candidates.push({blocker,barrier,gap});
@@ -326,12 +331,19 @@ export function updateAlliedPassages(game,groups,bySquad,dt,options) {
       const mayWait=mayPass(blocker);
       // An unformed crowd can yield to intact ranks through local steering.
       if ((mover.rigid && isCrowd(blocker) && mayWait) || (isCrowd(mover) && blocker.rigid)) continue;
+      if (!mover.rigid && !blocker.rigid && mayWait) {
+        const key=mover.squad.id<blocker.squad.id ? mover.squad.id+':'+blocker.squad.id : blocker.squad.id+':'+mover.squad.id;
+        if (crossings.has(key)) continue;
+        const plan=startWeave(mover,blocker,route,body,barrier,options);
+        if (followWeave(plan,mover,blocker,options)) crossings.set(key,plan);
+        continue;
+      }
       const fixed=available.filter(ally=>ally!==mover && ally!==blocker && ally.squad.team===mover.squad.team
         && !ally.goal && (ally.rigid || ally.squad.engaged)).map(ally=>ally.bounds);
-      const plan=startPassage(mover,blocker,route,body,barrier,options,fixed,mayWait,game.time);
+      const plan=startDetour(mover,blocker,route,body,barrier,options,fixed,mayWait);
       if (!plan) continue;
       mover.state.passage=blocker.state.passage=plan;
-      followPassage(plan,mover,blocker,game.time,dt);
+      followDetour(plan,mover,blocker,game.time);
       break;
     }
   }
