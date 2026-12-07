@@ -236,6 +236,54 @@ test('drag orders rally a friendly squad and snap to a tower or the enemy castle
   assert.ok(riders.every(unit => unit.order === 'rally' && unit.rallyZ === CASTLE_Z));
 });
 
+test('a rally route moves the whole squad through each waypoint before holding at the end', () => {
+  const game = create();
+  game.units = [];
+  game.nextWaveAt = Infinity;
+  reserve(game, 0, 'archer');
+  assert.ok(deploy(game, 0, -12, 30, 'archer', true));
+  const [picked] = game.units;
+  const waypoints = [{x: -12, z: 22}, {x: 12, z: 22}];
+  assert.ok(redirect(game, 0, picked.id, 12, 30, undefined, undefined, waypoints));
+
+  for (const [index, waypoint] of waypoints.entries()) {
+    let ticks = 0;
+    while (picked.rallyX === waypoint.x && picked.rallyZ === waypoint.z && ticks++ < 400) {
+      assert.ok(game.units.every(unit => unit.order === 'rally'));
+      step(game, .05);
+    }
+    assert.ok(game.units.every(unit => Math.hypot(unit.x - waypoint.x, unit.z - waypoint.z) < 2.2));
+    const next = waypoints[index + 1] ?? {x: 12, z: 30};
+    assert.ok(game.units.every(unit => unit.rallyX === next.x && unit.rallyZ === next.z));
+  }
+  advance(game, 8);
+  assert.ok(game.units.every(unit => unit.order === 'waiting'));
+});
+
+test('a formed squad can route to a tower and a new order replaces its pending waypoints', () => {
+  const game = create();
+  game.units = [];
+  game.nextWaveAt = Infinity;
+  reserve(game, 1, 'cavalry');
+  assert.ok(deploy(game, 1, -22, -24, 'cavalry', false, {formation:'line'}));
+  const [picked] = game.units;
+  const [west] = game.towers;
+  const waypoints = [{x: -24, z: -13}];
+  const [squad] = game.squads;
+  assert.ok(redirect(game, 1, picked.id, west.x, west.z, undefined, undefined, waypoints));
+  assert.equal(redirect(game, 1, picked.id, 12, -30, undefined, undefined, [{x: 0, z: -CASTLE_Z}]), false);
+  assert.ok(game.units.every(unit => unit.rallyZ === -13));
+  advance(game, 12);
+  assert.equal(west.owner, 1);
+  assert.equal(squad.formation, 'line');
+  assert.ok(game.units.every(unit => unit.order === 'guard'));
+
+  assert.ok(redirect(game, 1, picked.id, 0, -21, undefined, undefined, waypoints));
+  assert.ok(redirect(game, 1, picked.id, -24, -10));
+  advance(game, 8);
+  assert.ok(game.units.every(unit => unit.order === 'waiting' && unit.rallyZ === -10));
+});
+
 test('redirecting one militia soldier moves its entire friendly wave', () => {
   const game = create();
   const wave = game.units.filter(unit => unit.team === 0);

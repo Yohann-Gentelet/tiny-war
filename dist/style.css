@@ -35,7 +35,6 @@ body{grid-template-columns:minmax(0,1fr) clamp(240px,25vw,350px);grid-template-r
 .map-zoom button:disabled{opacity:.55;cursor:default}
 .map-zoom button:focus-visible{outline:2px solid #ffcf75}
 #board{touch-action:none}
-#board.is-zoomed{cursor:grab}
 #board.is-panning,#board.is-ordering{cursor:grabbing}
 @media(max-width:740px){.map-zoom{top:32px}.map-zoom button{width:40px;height:40px}}
 

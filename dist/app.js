@@ -1,12 +1,13 @@
 import {create, step, snapshot, CASTLE_HP, DEPLOY_LINE, W, H, troopStats, squadCount, deploymentPreview,
-  rallyGoal, sameTroopGroup, movementSquads, TOWER_CAPTURE_TIME, barricadePreview} from './game.js?v=squad-wheel3';
+  rallyGoal, rallyWaypoint, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
+  TOWER_CAPTURE_TIME, barricadePreview} from './game.js?v=rally-route2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
 import {formations, formationSlots, supportsFormation} from './formations.js?v=squad-wheel3';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-wheel3';
-import {battlefield} from './art.js?v=squad-wheel3';
-import {village, updateVillage, squadKeys} from './village.js?v=squad-wheel3';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=rally-route2';
+import {battlefield} from './art.js?v=rally-route2';
+import {village, updateVillage, squadKeys} from './village.js?v=rally-route2';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=squad-wheel3';
+import {createOpponent} from './opponent.js?v=rally-route2';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
@@ -18,6 +19,7 @@ const troopTitle = tooltip.querySelector('strong'), troopTeam = tooltip.querySel
 const statFields = tooltip.querySelectorAll('[data-stat]');
 const maxZoom = 3, zoomStep = 1.25;
 let zoom = 1, gesture = null, suppressClick = false, hoverPointer = null;
+let waypointContextMenu = false;
 const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
@@ -117,6 +119,7 @@ function deploymentHint(preview) {
     if (squadSelection.action==='barricade') return 'Choose a clear spot near your engineers.';
     return 'Choose a squad action.';
   }
+  if (gesture?.moved && gesture.unit && gesture.pointerType==='mouse') return 'Right-click to add a waypoint. Release left click to order the squad.';
   if (preview.goal) return preview.goal.destination==='point' ? 'Release to rally here.' : 'Release to order troops to '+destinationName(preview.goal.destination)+'.';
   if (inspecting) return 'Select a squad on the field or in the village list.';
   if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
@@ -472,11 +475,12 @@ function rotatePlacement() {
 }
 rotateBarricade.onclick=rotatePlacement;
 
-function moveSquad(unit,point) {
+function moveSquad(unit,point,waypoints) {
   const goal=point && rallyGoal(game,team,point.x,point.z);
   if (!goal) return note(commandFailures.redirect);
-  issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z},
-    goal.destination==='point' ? 'Rally point set.' : 'Troops ordered to '+destinationName(goal.destination)+'.');
+  issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z,waypoints},
+    waypoints.length ? 'Rally route set.' : goal.destination==='point' ? 'Rally point set.'
+      : 'Troops ordered to '+destinationName(goal.destination)+'.');
 }
 function fieldClick(e) {
   if (!canDeploy()) return;
@@ -520,12 +524,13 @@ function groupHighlight(unit) {
 function fieldPreview() {
   if (!renderer || !canDeploy()) return {};
   if (gesture?.moved && gesture.unit) {
-    const {unit,point}=gesture;
+    const {unit,point,waypoints}=gesture;
     const living=game.units.find(other=>other.id===unit.id) ?? game.units.find(other=>sameTroopGroup(other,unit));
     const highlight=groupHighlight(living??unit);
-    if (!point) return highlight;
-    const goal=rallyGoal(game,team,point.x,point.z);
-    return goal && living ? {...highlight,goal,route:[living,goal]} : {...highlight,blocked:point};
+    const goal=point && rallyGoal(game,team,point.x,point.z);
+    const route=living ? [living,...waypoints] : [];
+    if (goal) route.push(goal);
+    return {...highlight,positions:waypoints,route,goal,blocked:goal ? null : point};
   }
   const hover=dragPointer??hoverPointer;
   const hoverPoint=hover && pointAt(hover);
@@ -712,7 +717,6 @@ function setZoom(level,e) {
   zoom=nextZoom;
   zoomIn.disabled=zoom===maxZoom;
   zoomOut.disabled=zoomReset.disabled=zoom===1;
-  board.classList.toggle('is-zoomed',zoom>1);
 }
 zoomIn.onclick=()=>setZoom(zoom*zoomStep);
 zoomOut.onclick=()=>setZoom(zoom/zoomStep);
@@ -725,13 +729,19 @@ board.addEventListener('wheel',e=>{
 },{passive:false});
 board.onpointerdown=e=>{
   trackHover(e);
-  if (!e.isPrimary || e.button!==0) return;
-  boardPointerType=e.pointerType;
-  suppressClick=false;
-  if (squadSelection) return;
-  const unit=canDeploy() && renderer?.troopAt(e,board.getBoundingClientRect(),game.units.filter(unit=>unit.team===team));
-  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,unit};
-  if (unit || zoom>1) board.setPointerCapture(e.pointerId);
+  const middle=e.button===1;
+  if (middle) e.preventDefault();
+  if (!e.isPrimary || !renderer || gesture || (!middle && e.button!==0)) return;
+  if (!middle) {
+    boardPointerType=e.pointerType;
+    suppressClick=false;
+    if (squadSelection) return;
+  }
+  const unit=!middle && canDeploy() && renderer.troopAt(e,board.getBoundingClientRect(),game.units.filter(unit=>unit.team===team));
+  if (!unit && zoom===1) return;
+  const panning=middle || (!unit && e.pointerType==='touch');
+  gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit,panning,waypoints:[]};
+  board.setPointerCapture(e.pointerId);
   if (unit && e.pointerType==='touch' && !unit.militia && Number.isSafeInteger(unit.squad)) {
     gesture.holdTimer=setTimeout(()=>{
       suppressClick=true;
@@ -749,13 +759,14 @@ board.onpointermove=e=>{
     if (Math.hypot(dx,dy)<5) return;
     gesture.moved=true;
     clearTimeout(gesture.holdTimer);
-    if (!gesture.unit && zoom===1) return;
     if (gesture.unit) clearAim();
-    board.classList.add(gesture.unit ? 'is-ordering' : 'is-panning');
-    noteUntil=0;
+    if (gesture.unit || gesture.panning) {
+      board.classList.add(gesture.unit ? 'is-ordering' : 'is-panning');
+      noteUntil=0;
+    }
   }
   if (gesture.unit) gesture.point=pointAt(e);
-  else if (zoom>1) {
+  else if (gesture.panning) {
     renderer.panBy(dx,dy);
     gesture.x=e.clientX;
     gesture.y=e.clientY;
@@ -769,19 +780,46 @@ function endGesture(e) {
   if (captured!==undefined && board.hasPointerCapture(captured)) board.releasePointerCapture(captured);
   board.classList.remove('is-panning','is-ordering');
 }
-board.onpointerup=e=>{
-  if (gesture?.id===e.pointerId) {
-    const {moved,unit}=gesture;
-    const point=pointAt(e);
+function finishGesture(e) {
+  if (gesture.button===0 && e.button===0) {
+    const {moved,unit,waypoints}=gesture;
+    const point=unit ? pointAt(e) : null;
     suppressClick=Boolean(moved || (unit && !inspecting && (!point || deploymentAt(point).spawn==='home')));
-    if (moved && unit) moveSquad(unit,point);
-    endGesture(e);
+    if (moved && unit) moveSquad(unit,point,waypoints);
   }
+  endGesture();
+}
+board.onpointerup=e=>{
+  if (gesture?.id===e.pointerId) finishGesture(e);
   trackHover(e);
 };
+board.onauxclick=e=>{if (e.button===1) e.preventDefault();};
 board.onlostpointercapture=endGesture;
 board.onpointercancel=e=>{hoverPointer=null;suppressClick=true;endGesture(e);};
 board.onpointerleave=()=>{hoverPointer=null;};
+// Pointer events report the first mouse-button press and the last release.
+document.addEventListener('mousedown',e=>{
+  if (e.button!==2) return;
+  waypointContextMenu=Boolean((e.buttons&1) && gesture?.moved && gesture.unit);
+  if (!waypointContextMenu) return;
+  e.preventDefault();
+  if (!canDeploy()) return;
+  if (gesture.waypoints.length>=MAX_RALLY_WAYPOINTS) return note('A rally route can have up to '+MAX_RALLY_WAYPOINTS+' waypoints.');
+  const point=pointAt(e);
+  const waypoint=point && rallyWaypoint(game,point.x,point.z);
+  if (!waypoint) return note('Choose clear ground for a waypoint.');
+  gesture.waypoints.push(waypoint);
+  noteUntil=0;
+});
+document.addEventListener('mouseup',e=>{
+  if (e.buttons && gesture?.pointerType==='mouse' && e.button===gesture.button) finishGesture(e);
+});
+document.addEventListener('contextmenu',e=>{
+  if (e.button!==2 || !waypointContextMenu) return;
+  waypointContextMenu=false;
+  e.preventDefault();
+  e.stopPropagation();
+},true);
 board.oncontextmenu=e=>{
   if (!canDeploy()) return;
   e.preventDefault();
