@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,sameTroopGroup,troops} from './game.js?v=upgrade-bank1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=rally-orders1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -86,6 +86,73 @@ function soldierModel(team, type='soldier', hold=false, role, planted=false) {
   return figure;
 }
 function light(s){s.add(new T.HemisphereLight(0xfff8db,0x85917b,2.0));const l=new T.DirectionalLight(0xffefd2,2.2);l.position.set(-12,25,12);s.add(l);}
+function troopOutlines(renderer,enemyColor) {
+ const mask=new T.Scene(), composite=new T.Scene();
+ const makeTarget=()=>new T.WebGLRenderTarget(1,1,{
+   minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthTexture:new T.DepthTexture(1,1)
+ });
+ const field=makeTarget(), marks=makeTarget(), pixel=new T.Vector2();
+ const material=new T.ShaderMaterial({
+   uniforms:{
+     fieldColor:{value:field.texture},fieldDepth:{value:field.depthTexture},
+     markColor:{value:marks.texture},markDepth:{value:marks.depthTexture},
+     pixel:{value:pixel},enemyColor:{value:enemyColor}
+   },
+   vertexShader:`
+     varying vec2 screenUv;
+     void main() {
+       screenUv=uv;
+       gl_Position=vec4(position.xy,0.0,1.0);
+     }
+   `,
+   fragmentShader:`
+     uniform sampler2D fieldColor, fieldDepth, markColor, markDepth;
+     uniform vec2 pixel;
+     uniform vec3 enemyColor;
+     varying vec2 screenUv;
+
+     vec2 visibleMark(vec2 uv, float limit) {
+       float depth=texture2D(markDepth,uv).r;
+       float surface=min(limit,texture2D(fieldDepth,uv).r);
+       return depth<1.0 && depth<=surface+0.00001 ? texture2D(markColor,uv).rg : vec2(0.0);
+     }
+
+     void main() {
+       gl_FragColor=texture2D(fieldColor,screenUv);
+       float depth=texture2D(fieldDepth,screenUv).r;
+       // Only expand the visible silhouette into neighboring pixels.
+       if (dot(visibleMark(screenUv,depth),vec2(1.0))==0.0) {
+         vec2 edge=max(visibleMark(screenUv+vec2(pixel.x,0.0),depth),visibleMark(screenUv-vec2(pixel.x,0.0),depth));
+         edge=max(edge,visibleMark(screenUv+vec2(0.0,pixel.y),depth));
+         edge=max(edge,visibleMark(screenUv-vec2(0.0,pixel.y),depth));
+         if (edge.g>0.0) gl_FragColor=vec4(enemyColor,1.0);
+         else if (edge.r>0.0) gl_FragColor=vec4(1.0);
+       }
+       #include <colorspace_fragment>
+     }
+   `,
+   depthTest:false,depthWrite:false
+ });
+ const screen=new T.Mesh(new T.PlaneGeometry(2,2),material);
+ screen.frustumCulled=false;
+ composite.add(screen);
+ const screenCamera=new T.Camera();
+ return {mask,
+   draw(scene,camera) {
+     const {width,height}=renderer.domElement;
+     field.setSize(width,height);
+     marks.setSize(width,height);
+     pixel.set(1/width,1/height);
+     renderer.setRenderTarget(field);
+     renderer.render(scene,camera);
+     renderer.setRenderTarget(marks);
+     renderer.render(mask,camera);
+     renderer.setRenderTarget(null);
+     renderer.render(composite,screenCamera);
+   }
+ };
+}
+
 export function battlefield(canvas){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true});renderer.setClearColor(0,0);const scene=new T.Scene();light(scene);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
@@ -128,9 +195,13 @@ export function battlefield(canvas){
  const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
  const troopShapes=new Map(), troopBatches=new Map(), worldPart=new T.Matrix4();
  const selectedPaint=new T.MeshBasicMaterial({color:'#fff1ab'});
- function troopPart(geometry,material) {
+ const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
+ const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
+ const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
+ const outlines=troopOutlines(renderer,targetPaint.color);
+ function troopPart(geometry,material,parent=scene) {
    const key=geometry.id+':'+material.id;
-   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,matrices:[],count:0});
+   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,parent,matrices:[],count:0});
    return troopBatches.get(key);
  }
  function addTroopPart(batch,transform) {
@@ -139,8 +210,13 @@ export function battlefield(canvas){
    batch.matrices[index].copy(transform);
  }
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
- function drawTroops(s,preview) {
+ function drawTroops(s,side,preview) {
    for (const batch of troopBatches.values()) batch.count=0;
+   const focus=new Set();
+   if (s.winner===null) for (const unit of s.units) {
+     if (unit.team===side && unit.hp>0 && unit.order==='focus') focus.add(unit.destination);
+   }
+   let outlined=false;
    for (const unit of s.units) {
      const role=unit.militia ? 'militia' : unit.role;
      const key=[unit.team,unit.type,unit.hold,role,unit.planted].join('|');
@@ -151,14 +227,21 @@ export function battlefield(canvas){
          return {matrix:part.matrix,batch:troopPart(part.geometry,part.material)};
        }));
      }
-     const stationary=unit.hold||unit.planting||unit.order==='guard'||unit.order==='waiting';
+     const stationary=(unit.hold && unit.escort===undefined)||unit.planting||unit.order==='guard'||unit.order==='waiting';
      const bob=stationary || reducedMotion.matches ? 0 : .055*Math.abs(Math.sin(s.time*9+unit.id));
      dummy.position.set(unit.x,.12+bob,unit.z);
      dummy.rotation.set(unit.hit>.67?.15:0,unit.heading,0);
      dummy.scale.set(1,1,1);
      dummy.updateMatrix();
+     const enemy=unit.team!==side && (focus.has(rallySquadKey(unit)) || (preview.enemy && sameTroopGroup(unit,preview.enemy)));
+     const mask=enemy ? enemyMask : preview.hoveredSquad && sameTroopGroup(unit,preview.hoveredSquad) ? hoverMask : null;
      for (const {batch,matrix} of troopShapes.get(key)) {
-       addTroopPart(batch,worldPart.multiplyMatrices(dummy.matrix,matrix));
+       worldPart.multiplyMatrices(dummy.matrix,matrix);
+       addTroopPart(batch,worldPart);
+       if (mask && batch.geometry!==holdRing) {
+         addTroopPart(troopPart(batch.geometry,mask,outlines.mask),worldPart);
+         outlined=true;
+       }
      }
      if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
        || preview.movementSquads?.has(unit.squad) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
@@ -172,17 +255,18 @@ export function battlefield(canvas){
        continue;
      }
      if (!batch.mesh || batch.capacity<batch.count) {
-       if (batch.mesh) {scene.remove(batch.mesh);batch.mesh.dispose();}
+       if (batch.mesh) {batch.parent.remove(batch.mesh);batch.mesh.dispose();}
        batch.capacity=Math.max(32,2**Math.ceil(Math.log2(batch.count)));
        batch.mesh=new T.InstancedMesh(batch.geometry,batch.material,batch.capacity);
        batch.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
        batch.mesh.frustumCulled=false;
-       scene.add(batch.mesh);
+       batch.parent.add(batch.mesh);
      }
      batch.mesh.count=batch.count;
      for (let i=0;i<batch.count;i++) batch.mesh.setMatrixAt(i,batch.matrices[i]);
      batch.mesh.instanceMatrix.needsUpdate=true;
    }
+   return outlined;
  }
  function part(parent,geometry,paint,x,y,z,width,height,depth) {
    const mesh=new T.Mesh(geometry,paint);
@@ -314,7 +398,7 @@ export function battlefield(canvas){
    const {positions=[],route:points,barricade,blocked:invalid,goal,lanes}=preview;
    laneGuides.visible=Boolean(lanes);
    laneGuides.rotation.y=side ? Math.PI : 0;
-   orderGoal.visible=Boolean(goal);
+   orderGoal.visible=Boolean(goal && !goal.target);
    if (goal) orderGoal.position.set(goal.x,.17,goal.z);
    route.visible=Boolean(points?.length>1);
    if (route.visible && drawnRoute!==points) {
@@ -329,7 +413,11 @@ export function battlefield(canvas){
    for (let i=ghosts.children.length;i<positions.length;i++) part(ghosts,holdRing,previewPaint,0,.14,0,1.4,1,1.4);
    for (const [i,ghost] of ghosts.children.entries()) {
      ghost.visible=i<positions.length;
-     if (ghost.visible) ghost.position.set(positions[i].x,.14,positions[i].z);
+     if (ghost.visible) {
+       const {x,z,target}=positions[i];
+       ghost.position.set(x,.14,z);
+       ghost.material=target ? targetPaint : previewPaint;
+     }
    }
    blocked.visible=Boolean(invalid);
    if (invalid) blocked.position.set(invalid.x,.15,invalid.z);
@@ -440,10 +528,11 @@ export function battlefield(canvas){
    drawBarricades(s);
    drawPreview(preview,side);
    drawRallies(s,side);
-   drawTroops(s,preview);
+   const outlined=drawTroops(s,side,preview);
    drawArrows(s);
    drawInspection(selection,s.units);
-   renderer.render(scene,camera);
+   if (outlined) outlines.draw(scene,camera);
+   else renderer.render(scene,camera);
  },
  zoomTo(level,e){
    if(e){
@@ -461,14 +550,14 @@ export function battlefield(canvas){
    centerY+=2*dy/(r.height*zoom);
    updateProjection();
  },
- troopAt(e,bounds,troops){
+ troopAt(e,bounds,troops,padding=0){
    ray.setFromCamera(screenPoint(e,bounds),camera);
    let closest, distance=Infinity;
    const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(zoom*bounds.width) : 0;
    for (const troop of troops) {
      troopPoint.set(troop.x,troop.type==='cavalry' ? .95 : .8,troop.z);
      const d=ray.ray.distanceSqToPoint(troopPoint);
-     const radius=Math.max(touchRadius,troop.type==='cavalry' ? .95 : .76);
+     const radius=Math.max(touchRadius,(troop.type==='cavalry' ? .95 : .76)+padding);
      if (d>=distance || d>radius**2) continue;
      closest=troop;
      distance=d;

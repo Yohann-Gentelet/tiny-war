@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=upgrade-bank1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=rally-orders1"></head><body>
 <header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div><i></i><span class="mode">Castle duel</span><button id="options">Match menu <b>☰</b></button></header>
 <main><div class="topline"><div class="arena-label"><span class="dot"></span> BATTLEFIELD</div><div class="battle-time"><span id="wave-clock" aria-label="Next castle wave"></span><span class="clock" id="clock">00:00</span></div></div>
 <div class="field">
@@ -39,8 +39,8 @@
 <div class="upgrade-meter"><output id="upgrade-budget"></output> <span id="damage-label"></span><progress id="damage-meter" aria-label="Charge toward next upgrade" value="0"></progress></div>
 <div class="tactical-controls">
   <div id="archer-stance" role="group" aria-label="Archer stance" hidden>
-    <button class="tactical-button" id="advance-archers" type="button" aria-pressed="true">Advance</button>
-    <button class="tactical-button" id="hold-archers" type="button" aria-pressed="false">Hold</button>
+    <button class="tactical-button" id="advance-archers" type="button" aria-pressed="false">Advance</button>
+    <button class="tactical-button" id="hold-archers" type="button" aria-pressed="true">Hold</button>
   </div>
   <section id="squad-orders" aria-label="Squad orders" hidden>
     <label for="squad-list">Battlefield squad</label>
@@ -55,7 +55,7 @@
   </section>
 </div>
 <div id="houses"></div>
-<p class="orders">Drop reserves on home ground or choose an owned tower. The middle lane leads to the enemy castle and the side lanes lead to the towers. Drag from open ground to select squads. Right-click or touch and hold a squad for its actions. Drag a troop to rally its group, and right-click while dragging to add waypoints. Middle-drag to pan when zoomed in. On the focused battlefield, use arrows to aim and Enter to deploy.</p>
+<p class="orders">Drop reserves on home ground or choose an owned tower. Squads hold where they deploy. Drag a troop to order its squad, and right-click while dragging to add waypoints or target enemies. Drag from open ground to select squads. Right-click or touch and hold a squad for its actions. Middle-drag to pan when zoomed in. On the focused battlefield, use arrows to aim and Enter to deploy.</p>
 </aside>
-<dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third. Soldiers engage nearby enemies, then advance on the opposing castle.</p><div id="actions"></div></dialog>
-<script type="module" src="app.js?v=upgrade-bank1"></script></body></html>
+<dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third and set rally points to move your squads.</p><div id="actions"></div></dialog>
+<script type="module" src="app.js?v=rally-orders1"></script></body></html>

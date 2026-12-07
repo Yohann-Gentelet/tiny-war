@@ -1,4 +1,4 @@
-import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeProgress, upgradesRemaining} from './game.js?v=upgrade-bank1';
+import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeProgress, upgradesRemaining} from './game.js?v=rally-orders1';
 import {SPECIALIZATIONS, specializedTraining} from './specializations.js?v=strategy1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
