@@ -64,8 +64,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto}
 #rotate-barricade{position:absolute;bottom:9px;right:4vw;z-index:2;min-height:36px;padding:4px 10px;border:1px solid #a9ddd0;border-radius:4px;background:#264c43;font:600 12px system-ui}
 .house-action button{font:600 12px system-ui;color:#eee8d5;background:#344538;border:1px solid #83916f;border-radius:4px;min-height:30px;padding:3px 7px}
 .house-action button:disabled{opacity:.55;cursor:default}
-.engineers{margin-bottom:5px}
-.engineers[aria-pressed=true],.house-action button[aria-pressed=true]{background:#dec78d;color:#232920;border-color:#ffe19b}
+.house-action button[aria-pressed=true]{background:#dec78d;color:#232920;border-color:#ffe19b}
 #hint{position:static;transform:none;width:auto;max-width:none;min-height:17px;padding:0;background:transparent;color:#d1d8c1}
 .house-action{margin-top:7px;border-top:1px solid #53604f;padding-top:5px;color:#e5d6a5;font:600 12px/1.35 system-ui}
 .house-action summary{cursor:pointer;padding:4px 0}
@@ -87,18 +86,14 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto}
 .tactical-controls select{width:100%;margin:2px 0}
 .tactical-controls label,.tactical-controls p{font:12px/1.3 system-ui;color:#d9dec7}
 .tactical-controls p{margin:4px 0}
-#inspect-mode{justify-self:start}
 #selection-box{position:absolute;z-index:2;pointer-events:none;border:1px solid #ffe19b;background:#ffdc7626}
 #board.is-selecting{cursor:crosshair;touch-action:none}
 #merge-all{margin-top:4px}
-#formations,#archer-stance:not([hidden]){display:flex;gap:5px}
-#formations button{flex:1}
-#formations canvas{display:block;width:40px;height:20px;margin:0 auto}
+#archer-stance:not([hidden]){display:flex;gap:5px}
 #squad-actions:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px}
 #squad-actions label{grid-column:1/-1}
 #confirm-deploy{position:absolute;right:4vw;bottom:34px;background:#233128;border-color:#ffe19b;min-height:44px}
 @media(max-width:740px){
   #village{max-height:48dvh}
   .tactical-button,.tactical-controls select{min-height:42px}
-  #formations button{display:flex;align-items:center;justify-content:center;gap:3px}
 }

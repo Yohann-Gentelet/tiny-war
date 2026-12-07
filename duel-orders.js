@@ -2,14 +2,14 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
   setPikes, ungroupSquad, upgrade
-} from './game.js?v=orders5';
+} from './game.js?v=rally-orders1';
 
-export const RULES_VERSION = 7;
+export const RULES_VERSION = 8;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
-  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints),
+  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target),
   rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),
   attack:(game,team,m)=>attackSquads(game,team,m.squads,m.target),
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),

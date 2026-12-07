@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, DEPLOY_LINE, LANE_EDGE, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, rushTraining, setPikes, upgrade
-} from './game.js?v=orders5';
+} from './game.js?v=rally-orders1';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
