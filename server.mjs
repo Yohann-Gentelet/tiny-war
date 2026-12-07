@@ -2,6 +2,7 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {networkInterfaces} from 'node:os';
+import {pathToFileURL} from 'node:url';
 
 const rooms = new Map();
 const key = () => randomBytes(16).toString('hex');
@@ -11,7 +12,7 @@ setInterval(() => {
   for (const [id, room] of rooms) if (Date.now() - room.last > expiry) rooms.delete(id);
 }, 60000).unref();
 
-const server = http.createServer(async (req, res) => {
+export async function serveGame(req, res, {roomAddress=addresses[0]?.address}={}) {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
   const json = (status, data) => {
@@ -22,8 +23,7 @@ const server = http.createServer(async (req, res) => {
     if (path === '/api/create' && req.method === 'POST') {
       const id = key(), secret = key();
       rooms.set(id, {keys:[secret], messages:[[], []], last:Date.now()});
-      const address = addresses[0]?.address;
-      return json(201, {id, key:secret, team:0, address});
+      return json(201, {id, key:secret, team:0, address:roomAddress});
     }
     if (path.startsWith('/api/')) {
       const room = rooms.get(url.searchParams.get('room'));
@@ -57,11 +57,21 @@ const server = http.createServer(async (req, res) => {
       }
       return json(405, {});
     }
-    const name = path === '/' ? 'index.html' : path.slice(1);
-    if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) return json(404, {});
-    const data = await readFile(new URL('./dist/' + name, import.meta.url));
-    res.writeHead(200, {'Cache-Control':'no-cache','Content-Type':({html:'text/html',js:'text/javascript',css:'text/css'})[name.split('.').pop()] || 'text/plain'});
-    res.end(data);
+    await serveAsset(path === '/' ? 'index.html' : path.slice(1), res);
   } catch { return json(400, {error:'Request could not be completed.'}); }
-});
-server.listen(Number(process.env.PORT || 4173), '0.0.0.0', () => console.log('Tiny War signaling ready on port',server.address().port));
+}
+
+export async function serveAsset(name,res) {
+  if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) {
+    res.writeHead(404, {'Content-Type':'application/json','Cache-Control':'no-store'});
+    return res.end('{}');
+  }
+  const data = await readFile(new URL('./dist/' + name, import.meta.url));
+  res.writeHead(200, {'Cache-Control':'no-cache','Content-Type':({html:'text/html',js:'text/javascript',css:'text/css'})[name.split('.').pop()] || 'text/plain'});
+  res.end(data);
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  const server=http.createServer(serveGame);
+  server.listen(Number(process.env.PORT || 4173), '0.0.0.0', () => console.log('Tiny War signaling ready on port',server.address().port));
+}

@@ -4,6 +4,8 @@ Le [plan de développement intégral](10-plan-de-developpement.md) réunit les r
 
 Les [décisions prises depuis cette proposition](09-risques-et-decisions.md) précisent l’engagement local d’une ligne de soldats, la scission d’une aile durablement engagée et la fusion de groupes compatibles.
 
+Le [guidage de foule et la traversée Bloc–Libre](06-architecture-technique.md#guidage-de-foule-et-traversée-bloclibre) décrivent le choix technique, le code en service et les vérifications de cette interaction sur `jib`.
+
 L’existant et les mesures de référence correspondent à la branche `jib`, commit `e55c94ba870a51463147ab777b2d08a3fe316179`. Bryan a retenu le choix au déploiement, la reformation hors combat en V1, les rangs souples et la carte actuelle jusqu’en V1. Le catalogue et les valeurs d’équilibrage restent au stade de la proposition.
 
 | Document | Question traitée |
