@@ -1,0 +1,33 @@
+# Formations historiques et portée des sources
+
+Une prescription décrit ce qu’un auteur souhaite obtenir. Une image représente une scène depuis un point de vue particulier. Une étude de champ de bataille confronte textes, topographie et vestiges. Ces différences importent dès que l’on cherche à traduire un mot comme « ligne » ou « bloc » en quelques figurines sur un écran.
+
+## Front et profondeur dans l’Antiquité
+
+La phalange hoplitique grecque fournit un exemple ancien de combattants organisés en rangs. Son origine et l’interprétation du contact entre formations font l’objet de débats. Pour la phalange macédonienne, Polybe insiste sur la difficulté de conserver l’ordre sur un sol irrégulier. Son argument compare des systèmes militaires et cherche à expliquer les succès romains. Il permet de distinguer la forme souhaitée et la difficulté de la maintenir. Une similitude de silhouette avec un groupe médiéval laisse ouverte la question d’une filiation. [Metropolitan Museum of Art](https://www.metmuseum.org/essays/warfare-in-ancient-greece) · [*Men of Bronze*, Princeton University Press](https://academic.oup.com/princeton-scholarship-online/book/23988) · [Polybe, *Histoires*, XVIII, 29–32](https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Polybius/18%2A.html#29)
+
+## Fantassins rapprochés à Hastings et à Bannockburn
+
+À Hastings, en 1066, Guillaume de Poitiers décrit des fantassins anglais en ordre serré. La broderie de Bayeux montre des groupes aux boucliers rapprochés. Historic England souligne qu’une scène couvrant quelques figures laisse ouverte la continuité d’un mur sur toute la largeur du front. La position sur la hauteur est mieux étayée. Pour Tiny War, un front large de soldats constitue une inspiration défendable. Le nombre de rangs et le caractère continu du dessin sont des choix de conception. [Musée de Bayeux](https://www.bayeuxmuseum.com/la-tapisserie-de-bayeux/decouvrir-la-tapisserie-de-bayeux/la-bataille-hastings/) · [Historic England, rapport sur Hastings, p. 9](https://historicengland.org.uk/content/docs/listing/battlefields/hastings/)
+
+À Bannockburn, en 1314, l’inventaire écossais rapporte le mouvement de *schiltrons* de lanciers. Le rapprochement des rangs pouvait donc se concilier avec une progression collective. L’espace disponible et les cours d’eau comptent dans les reconstitutions. Plusieurs sites restent proposés pour la seconde journée. Le jeu peut retenir le bloc mobile tout en laissant sa vitesse et sa protection à l’équilibrage. [Historic Environment Scotland, inventaire BTL4](https://portal.historicenvironment.scot/apex/f?p=1505:300:::::VIEWTYPE,VIEWREF:designation,BTL4)
+
+## Archers et ordre espacé
+
+Les troupes légères grecques donnent un exemple d’ordre lâche. Pour Crécy en 1346, Ayton et Preston soulignent les divergences des sources narratives sur le placement des archers anglais et leur relation avec les hommes d’armes. La présence de contingents d’archers est bien établie. Leur attribuer un quinconce médiéval standard irait au-delà du témoignage. Dans le jeu, l’espacement explique une différence de couverture à portée individuelle égale. [Society for Classical Studies, travaux sur les troupes légères grecques](https://classicalstudies.org/unfulfilled-potential-skirmisher-greek-warfare-ca-431-362-bc) · [Ayton et Preston, *Topography and Archery*](https://www.cambridge.org/core/books/abs/battle-of-crecy-1346/topography-and-archery-further-reflections-on-the-battle-of-crecy/C07B45DBED42D32D662EB52644F8F9DF)
+
+## Cavaliers en pointe et colonne de marche
+
+Le *cuneo* figure dans les *Siete Partidas* castillanes du XIIIᵉ siècle. Gassmann distingue cette prescription de la description d’une pointe de cavalerie à Pillenreuth en 1450, dont la structure diffère. Ailleurs, le latin *cuneus* peut désigner un groupe dense. Cette diversité justifie un chevron expérimental avec un dessin conventionnel. Son éventuel effet de jeu demande une validation propre. [Jürg Gassmann, *Acta Periodica Duellatorum*, pp. 10–11](https://bop.unibe.ch/apd/article/download/7464/10811/#page=11)
+
+Claude Gaier étudie séparément l’organisation de la marche des armées du pays de Liège et celle du combat. La composition et l’ordre de marche varient avec les circonstances. Une colonne de cinq à vingt-neuf figurines transposerait cette idée à une autre échelle. Sur la carte actuelle, son intérêt distinct reste à établir. Elle figure parmi les familles étudiées, hors du catalogue MVP. [Claude Gaier, *Art et organisation militaires dans la principauté de Liège et dans le comté de Looz au Moyen Age*, chapitre sur la marche, p. 113](https://www.academieroyale.be/academie/documents/LIX_3_GaierClaude_ArtetorganisationmilitairesauMoyenAge_196819663.pdf#page=115)
+
+## Carré suisse et spécialisation des troupes
+
+Du XIVᵉ au XVIᵉ siècle, le carré suisse associait des catégories de combattants et des équipements distincts, en particulier les longues piques et les hallebardes. À Marignan en 1515, le commandement, l’artillerie et les renforts comptent aussi dans l’issue du combat. Dans Tiny War, le soldat générique dispose de caractéristiques individuelles de mêlée. Le terme « bloc » décrit ce que montre et simule le jeu. [Dictionnaire historique de la Suisse, *Carré suisse*](https://hls-dhs-dss.ch/fr/articles/008622/2011-08-09/) · [*Bataille de Marignan*](https://hls-dhs-dss.ch/fr/articles/008896/2015-08-17/)
+
+## Discipline, moral, fatigue et terrain
+
+La discipline peut contribuer à conserver des rangs en mouvement. Le moral touche à la volonté de poursuivre l’effort. Bachrach rapporte la peur éprouvée avant un combat et l’épuisement après de longues campagnes. À l’échelle du duel, les positions donnent une mesure directement observable de la cohésion. Une jauge de moral ou de fatigue demanderait une décision que le joueur puisse prendre pour agir sur elle. [David S. Bachrach, *Morale*, dans *Warfare in Tenth-Century Germany*](https://www.cambridge.org/core/books/abs/warfare-in-tenthcentury-germany/morale/B320F842CD7B5B9DD42C03086F4FB92B)
+
+Les terrains de Hastings et de Bannockburn montrent l’importance de la place disponible. À Courtrai, Verbruggen examine quatre reconstitutions différentes du terrain. Le degré de précision varie donc même pour une bataille documentée. Dans le MVP, les dimensions d’une formation, le château et les autres figurines donnent déjà au terrain un rôle compréhensible. Les seuils de cohésion, coefficients et dimensions exactes du [catalogue](04-catalogue-formations.md) sont des hypothèses de jeu. [J. F. Verbruggen, *The Terrain at Courtrai*](https://www.cambridge.org/core/books/abs/battle-of-the-golden-spurs-courtrai-11-july-1302/terrain-at-courtrai/B6DDA72C284E650A25CAA91D9C73D6AF)

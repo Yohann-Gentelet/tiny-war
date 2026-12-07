@@ -77,3 +77,24 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto}
   .score.blue,.red-player .score.red{bottom:8px}
   .score.red,.red-player .score.blue{top:29px}
 }
+
+.tactical-controls{display:grid;gap:7px}
+.tactical-controls [hidden]{display:none}
+.tactical-button,.tactical-controls select{min-height:32px;padding:4px 8px;color:#f2eee0;background:#303e33;border:1px solid #718069;border-radius:4px;font:600 12px/1.2 system-ui}
+.tactical-button[aria-pressed=true]{color:#ffe19b;border-color:#ffe19b;background:#434b31}
+.tactical-button:disabled{opacity:.55;cursor:default}
+.tactical-controls select{width:100%;margin:2px 0}
+.tactical-controls label,.tactical-controls p{font:12px/1.3 system-ui;color:#d9dec7}
+.tactical-controls p{margin:4px 0}
+#inspect-mode{justify-self:start}
+#formations,#archer-stance:not([hidden]){display:flex;gap:5px}
+#formations button{flex:1}
+#formations canvas{display:block;width:40px;height:20px;margin:0 auto}
+#squad-actions:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px}
+#squad-actions label{grid-column:1/-1}
+#confirm-deploy{position:absolute;right:4vw;bottom:34px;background:#233128;border-color:#ffe19b;min-height:44px}
+@media(max-width:740px){
+  #village{max-height:48dvh}
+  .tactical-button,.tactical-controls select{min-height:42px}
+  #formations button{display:flex;align-items:center;justify-content:center;gap:3px}
+}

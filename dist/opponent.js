@@ -1,11 +1,32 @@
 import {
   CASTLE_Z, DEPLOY_LINE, LANE_EDGE, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
-  rushTraining, setPikes, upgrade
-} from './game.js?v=direct1';
+  reform, rushTraining, setPikes, upgrade
+} from './game.js?v=combined1';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];
+
+function formationFor(game,type) {
+  const fronts=new Map();
+  for (const unit of game.units) {
+    if (unit.team===TEAM || unit.militia || unit.z>=12) continue;
+    const front=fronts.get(unit.squad)??{x:0,count:0,melee:unit.type!=='archer'};
+    front.x+=unit.x;
+    front.count++;
+    fronts.set(unit.squad,front);
+  }
+  const visible=[...fronts.values()], centers=visible.map(front=>front.x/front.count);
+  if (centers.length>1 && Math.max(...centers)-Math.min(...centers)>=6) return 'line';
+  if (type==='soldier' && visible.some(front=>front.melee && front.count>=5)) return 'block';
+  return 'free';
+}
+
+function deployWithFormation(game,type,x,z,options) {
+  const formation=formationFor(game,type);
+  return (formation!=='free' && deploy(game,TEAM,x,z,type,false,{...options,formation}))
+    || deploy(game,TEAM,x,z,type,false,options);
+}
 
 function towerSituation(game, tower) {
   const nearby = [0, 0];
@@ -28,8 +49,8 @@ function deployAtHome(game, type, destination, threat, rally = false) {
   const front = threat?.z ?? -DEPLOY_LINE;
   const z = Math.max(-CASTLE_Z + 3, Math.min(-DEPLOY_LINE, front - (type === 'archer' ? 4 : 1)));
   const order = {rally};
-  return deploy(game, TEAM, x, z, type, false, order)
-    || deploy(game, TEAM, x, -DEPLOY_LINE - 6, type, false, order);
+  return deployWithFormation(game,type,x,z,order)
+    || deployWithFormation(game,type,x,-DEPLOY_LINE-6,order);
 }
 
 function commandSpecialists(game) {
@@ -74,6 +95,11 @@ export function createOpponent() {
     }
     if (game.time < nextOrder) return;
     nextOrder = game.time + 3;
+    for (const squad of game.squads) {
+      if (squad.team!==TEAM || squad.engaged || squad.reforming || squad.z>-DEPLOY_LINE) continue;
+      const formation=formationFor(game,squad.type);
+      if (formation!=='free' && formation!==squad.formation && reform(game,TEAM,squad.id,formation).ok) break;
+    }
     const village = game.villages[TEAM];
     let threat;
     let exposedArcher;
@@ -134,7 +160,7 @@ export function createOpponent() {
     if (!castleUnderPressure) {
       for (const {tower} of situations) {
         if (tower.owner !== TEAM || tower.contested || tower.readyAt > game.time) continue;
-        if (deploy(game, TEAM, tower.x, tower.z, type, false, {spawn: tower.id, destination: 'castle'})) {
+        if (deployWithFormation(game,type,tower.x,tower.z,{spawn:tower.id,destination:'castle'})) {
           lastStation = tower.id;
           return;
         }

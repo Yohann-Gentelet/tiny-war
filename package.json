@@ -1,1 +1,1 @@
-{"name":"tiny-war","private":true,"type":"module","scripts":{"start":"node server.mjs"}}
+{"name":"tiny-war","private":true,"type":"module","scripts":{"start":"node server.mjs","test":"node --test"}}
