@@ -1,20 +1,23 @@
-import {create, step, snapshot, previewDeploy, CASTLE_HP, DEPLOY_LINE, W, H, troopStats, squadCount} from './game.js?v=tactical1';
+import {create, step, snapshot, CASTLE_HP, DEPLOY_LINE, W, H, troopStats, squadCount, deploymentPreview,
+  rallyGoal, sameTroopGroup, TOWER_CAPTURE_TIME, barricadePreview} from './game.js?v=combined1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
 import {formations, formationSlots, supportsFormation} from './formations.js?v=tactical1';
-import {battlefield} from './art.js?v=tactical1';
-import {village, updateVillage, squadKeys} from './village.js?v=tactical1';
-import {connect, request} from './peer.js';
-import {createOpponent} from './opponent.js?v=tactical1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=tactical1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=combined1';
+import {battlefield} from './art.js?v=combined1';
+import {village, updateVillage, squadKeys} from './village.js?v=combined1';
+import {connect, request} from './peer.js?v=rooms1';
+import {createOpponent} from './opponent.js?v=combined1';
 
 const el = id => document.getElementById(id);
-const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint');
+const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
 const zoomIn = el('zoom-in'), zoomOut = el('zoom-out'), zoomReset = el('zoom-reset');
 const tooltip = el('troop-stats');
+const fieldOrder = el('field-order'), orientation = el('orientation'), buildButton = el('build');
+const towerButtons = Object.fromEntries(['west','east'].map(id=>[id,el(id+'-tower')]));
 const troopTitle = tooltip.querySelector('strong'), troopTeam = tooltip.querySelector('.troop-team');
 const statFields = tooltip.querySelectorAll('[data-stat]');
 const maxZoom = 3, zoomStep = 1.25;
-let zoom = 1, pan = null, panned = false, hoverPointer = null;
-let boardPointerType = '';
+let zoom = 1, gesture = null, suppressClick = false, hoverPointer = null;
 const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
@@ -24,52 +27,129 @@ let game = create(), send, inviteLink, disconnectReason, ended = false;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
 let selected = null;
-let aim = null, dragPointer = null, aimCache = null, touchAim = false;
-let inspecting = false, inspected = null, inspectionKey = '';
-const chosenFormation = {soldier:'free',archer:'free',cavalry:'free'};
-let holdArchers = false;
-let ready = false, handshake, round = 0, orderSerial = 0, processGuestOrder = hostOrders(1,round);
-const pendingOrders = new Map();
-let opponent = null;
-const playing = () => Boolean(opponent || ready);
-const canDeploy = () => playing() && !menu.open && game.winner===null;
+let staged = null, fieldSquad = null, dragPointer = null, engineers = false;
+let aim=null, touchAim=false, boardPointerType='', holdArchers=false;
+let inspecting=false, inspected=null, inspectionKey='';
+const chosenFormation={soldier:'free',archer:'free',cavalry:'free'};
 const deploymentPanel=el('deployment-options'), confirmDeploy=el('confirm-deploy');
 const inspectButton=el('inspect-mode'), squadList=el('squad-list');
 const reformChoice=el('reform-choice'), mergeChoice=el('merge-choice');
-const houses = village(el('houses'),team,selectSquad,(type,e)=>{
-  if(document.elementFromPoint(e.clientX,e.clientY)===board) place(e,type);
-},type=>{
-  if (canDeploy()) order({action:'upgrade',troop:type});
-},pointer=>{
-  dragPointer=pointer && document.elementFromPoint(pointer.clientX,pointer.clientY)===board ? pointer : null;
+let ready=false, handshake, round=0, orderSerial=0, processGuestOrder=hostOrders(1,round);
+const pendingOrders=new Map();
+let previewKey, previewValue;
+let opponent = null;
+const playing = () => Boolean(opponent || ready);
+const canDeploy = () => playing() && !menu.open && game.winner===null;
+const commandFailures = {
+  deploy:'The formation is blocked or the squad is unavailable.',
+  upgrade:'That upgrade is unavailable.',
+  rush:'A full charge and training squad are required.',
+  specialize:'That specialization is unavailable.',
+  redirect:'Choose a rally point on clear ground, a tower, or a castle.',
+  escort:'Choose a different friendly squad to escort.',
+  pikes:'Choose one of your pikeman squads.',
+  barricade:'Choose a clear footprint near your engineers.'
+};
+const houses = village(el('houses'),team,{
+  onSelect:selectSquad,
+  onDrop:(type,e)=>{dragPointer=null; deployAt(e,type);},
+  onDrag:e=>{dragPointer=e;},
+  onEngineers:()=>{
+    const active=selected==='soldier' && engineers;
+    selectSquad('soldier');
+    engineers=!active;
+  },
+  onUpgrade:type=>issue('upgrade',{troop:type}),
+  onRush:type=>issue('rush',{troop:type}),
+  onSpecialize:(type,role)=>issue('specialize',{troop:type,role})
 });
 try {renderer = battlefield(board);} catch { /* Display a rendering error in the lobby. */ }
 el('map-zoom').hidden = !renderer;
 
 function selectSquad(type) {
   if (game.villages[team][type].level===0) return note('Unlock '+squadNames[type].toLowerCase()+' in your village.');
+  if (selected!==type) {engineers=false;clearAim();}
   inspecting=false;
-  if (selected!==type) clearAim();
   selected=type;
+  cancelFieldOrder();
   noteUntil=0;
 }
-function deploymentHint() {
+function deploymentHint(preview) {
   if (!playing()) return 'Open the match menu to play.';
-  if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
+  if (preview.goal) return preview.goal.destination==='point' ? 'Release to rally here.' : 'Release to order troops to '+destinationName(preview.goal.destination)+'.';
+  if (fieldOrder.value==='escort') return fieldSquad===null ? 'Select your shieldbearers.' : 'Select the friendly squad to escort.';
+  if (fieldOrder.value==='plant' || fieldOrder.value==='unplant') return 'Select your pikemen.';
+  if (fieldOrder.value==='barricade') return fieldSquad===null ? 'Select your engineers.' : 'Tap a footprint near your engineers, then press Build.';
   if (inspecting) return 'Select a squad on the field or in the village list.';
-  if (!selected) return 'Select or drag a squad from your village.';
-  if (aimCache && !aimCache.preview.ok) return aimCache.preview.reason;
-  if (touchAim) return 'Tap Deploy squad to confirm the marked positions.';
-  if (selected==='archer') return 'Choose a position · Right-click to deploy holding.';
-  return 'Choose a position behind your colored line.';
+  if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
+  if (!selected) return 'Select a reserve to deploy, or drag a troop to rally.';
+  if (!game.villages[team][selected].stock.length) return squadNames[selected]+' selected · Training';
+  if (touchAim) return preview.reason ?? 'Tap Deploy squad to confirm the marked positions.';
+  if (preview.destination && !preview.hold) return 'Deploy toward '+destinationName(preview.destination)+'.';
+  return (engineers ? 'Engineers' : squadNames[selected])+' selected · Choose a home lane or an owned tower.';
+}
+function destinationName(destination) {
+  return destination==='castle' ? 'the enemy castle' : 'the '+destination+' tower';
 }
 function note(text) {
   hint.textContent = text;
   noteUntil = performance.now() + 2200;
 }
+function issue(action,args={},success) {
+  if (!canDeploy()) return false;
+  const command={action,...args};
+  if (team===1) {
+    const id=++orderSerial;
+    pendingOrders.set(id,{action,success});
+    send({type:'order',id,round,...command});
+    note('Waiting for the host…');
+    return false;
+  }
+  return applyOrderResult(action,executeOrder(game,team,command),success);
+}
+function applyOrderResult(action,{ok,reason,squadId},success) {
+  if (!ok) {
+    note(reason??commandFailures[action]);
+    return false;
+  }
+  if (action==='deploy') clearAim();
+  if (['escort','pikes','barricade'].includes(action)) cancelFieldOrder();
+  if (action==='reform' || action==='merge') inspected=squadId;
+  if (success) note(success);
+  return true;
+}
+function clearAim() {
+  aim=dragPointer=null;
+  touchAim=false;
+}
+function defaultAim() {
+  return {x:0,z:(DEPLOY_LINE+5)*(team ? -1 : 1)};
+}
+function cancelFieldOrder() {
+  fieldOrder.value='';
+  fieldSquad=null;
+  staged=null;
+}
+function resetControls() {
+  selected=staged=dragPointer=null;
+  engineers=false;
+  clearAim();
+  inspecting=false;
+  inspected=null;
+  holdArchers=false;
+  for (const type of Object.keys(chosenFormation)) chosenFormation[type]='free';
+  pendingOrders.clear();
+  orderSerial=0;
+  processGuestOrder=hostOrders(1,round);
+  endGesture();
+  previewKey=previewValue=undefined;
+  orientation.value='x';
+  cancelFieldOrder();
+}
 function dialog(title, description) {
   hoverPointer = null;
   clearAim();
+  endGesture();
   tooltip.hidden = true;
   el('mtitle').textContent = title;
   el('mdesc').textContent = description;
@@ -138,7 +218,7 @@ async function start() {
     send({type:'hello',version:RULES_VERSION});
   }
   if (publicHosting) {
-    const {publicRoom} = await import('./public-room.js');
+    const {publicRoom} = await import('./public-room.js?v=rooms1');
     publicRoom(inviteId, showInvite, connected, receive, disconnected);
     return;
   }
@@ -148,7 +228,7 @@ async function start() {
 }
 function disconnected(reason) {
   send = null;
-  ready = false;
+  ready=false;
   clearTimeout(handshake);
   inviteLink = null;
   disconnectReason = reason;
@@ -161,16 +241,7 @@ function versionMismatch() {
 }
 function reset() {
   game = create();
-  selected = null;
-  for (const type of Object.keys(chosenFormation)) chosenFormation[type]='free';
-  holdArchers=false;
-  inspecting=false;
-  inspected=null;
-  clearAim();
-  pendingOrders.clear();
-  orderSerial=0;
-  processGuestOrder=hostOrders(1,round);
-  renderer?.reset();
+  resetControls();
   noteUntil = 0;
   ended = myVote = theirVote = false;
   menu.close();
@@ -200,7 +271,7 @@ function result() {
   });
 }
 function receive(msg) {
-  if (!send || !msg) return;
+  if (!send || !msg || typeof msg!=='object') return;
   if (msg.type==='hello') {
     if (msg.version!==RULES_VERSION) return versionMismatch();
     if (!ready) {
@@ -218,25 +289,24 @@ function receive(msg) {
   if (team===0 && msg.type==='order') {
     const reply=processGuestOrder(game,msg);
     if (reply) {
-      // Apply the resulting state before the guest announces success.
       if (reply.ok) sendState();
       send(reply);
     }
   }
   if (team===1 && msg.type==='state' && msg.round===round) {
-    if (!Array.isArray(msg.game?.squads)) return versionMismatch();
+    if (!Array.isArray(msg.game?.towers) || !Array.isArray(msg.game?.squads)) return versionMismatch();
     game = msg.game;
   }
   if (team===1 && msg.type==='order-result' && msg.round===round && pendingOrders.has(msg.id)) {
-    const request=pendingOrders.get(msg.id);
+    const {action,success}=pendingOrders.get(msg.id);
     pendingOrders.delete(msg.id);
-    orderResult(request,msg);
+    applyOrderResult(action,msg,success);
   }
   if (team===1 && msg.type==='restart' && msg.round===round+1) {
     round=msg.round;
     reset();
   }
-  if (msg.type === 'rematch' && msg.round===round && game.winner !== null) {
+  if (msg.type==='rematch' && msg.round===round && game.winner!==null) {
     theirVote = true;
     result();
     rematch();
@@ -245,44 +315,125 @@ function receive(msg) {
 function sendState() {
   send({type:'state',round,game:snapshot(game)});
 }
-function order(request) {
-  if (team===0) return orderResult(request,executeOrder(game,team,request));
-  const id=++orderSerial;
-  pendingOrders.set(id,request);
-  send({type:'order',id,round,...request});
-  note('Waiting for the host…');
+function pointAt(e) {
+  return document.elementFromPoint(e.clientX,e.clientY)===board ? renderer.point(e) : null;
 }
-function orderResult(request,{ok,reason,squadId}) {
-  if (!ok) return note(reason);
-  if (request.action==='deploy') {
-    clearAim();
-    note(request.hold ? 'Archers holding position · Extended range.' : formations[request.formation].label+' squad deployed.');
+function deploymentAt(point) {
+  const tower=game.towers.find(tower=>Math.hypot(point.x-tower.x,point.z-tower.z)<=tower.spawnRadius);
+  return tower ? {x:tower.x,z:tower.z,spawn:tower.id} : {x:point.x,z:point.z,spawn:'home'};
+}
+function previewAt(point,type,hold=type==='archer' && holdArchers) {
+  const {x,z,spawn}=point;
+  const engineer=engineers && type==='soldier';
+  const formation=chosenFormation[type];
+  const key=[game.time,game.serial,game.units.length,x,z,type,spawn,engineer,formation,hold].join('|');
+  if (key!==previewKey) {
+    previewKey=key;
+    previewValue=deploymentPreview(game,team,x,z,type,hold,{spawn,engineer,formation});
   }
-  if (request.action==='merge' || request.action==='reform') {
-    inspected=squadId;
-    note(request.action==='merge' ? 'Squads merged.' : 'Formation order accepted.');
+  return previewValue;
+}
+function deployAt(e,type=selected,tower,hold=type==='archer' && holdArchers) {
+  if (!canDeploy() || inspecting) return;
+  if (!type) return note('Select a ready squad to deploy.');
+  const point=tower ?? pointAt(e);
+  if (!point) return;
+  if (!game.villages[team][type].stock.length) return note('That house is still training.');
+  const placement=deploymentAt(point);
+  if (placement.spawn!=='home') {
+    const station=game.towers.find(tower=>tower.id===placement.spawn);
+    if (station.owner!==team) return note('Capture this tower before deploying here.');
+    if (station.contested) return note('Clear the contested tower to deploy here.');
+    if (station.readyAt>game.time+1e-8) return note('This tower is on cooldown.');
   }
+  const preview=previewAt(placement,type,hold);
+  if (!preview) return note(commandFailures.deploy);
+  const success=hold ? 'Archers holding position · Extended range.'
+    : formations[preview.formation].label+' squad deployed toward '+destinationName(preview.destination)+'.';
+  issue('deploy',{...placement,troop:type,hold,formation:preview.formation,engineer:engineers && type==='soldier'},success);
 }
-function clearAim() {
-  aim=aimCache=dragPointer=null;
-  touchAim=false;
-}
-function defaultAim() {
-  return {x:0,z:(DEPLOY_LINE+5)*(team ? -1 : 1)};
-}
-function place(e,type=selected,hold=type==='archer' && holdArchers) {
-  placeAt(renderer?.point(e),type,hold);
-}
-function placeAt(point,type=selected,hold=type==='archer' && holdArchers) {
+function fieldClick(e) {
   if (!canDeploy()) return;
-  if (!type) return note(deploymentHint());
-  if (!point) return note('Choose open ground in your home third.');
-  const {x,z}=point, formation=chosenFormation[type];
-  if (team===1) {
-    const preview=previewDeploy(game,team,x,z,type,formation);
-    if (!preview.ok) return note(preview.reason);
+  if (inspecting) {
+    const unit=renderer.troopAt(e,board.getBoundingClientRect(),game.units);
+    inspected=unit?.squad??null;
+    return;
   }
-  order({action:'deploy',troop:type,x,z,hold,formation});
+  if (!fieldOrder.value) {
+    if ((e.pointerType || boardPointerType)==='touch' && selected) {
+      aim=pointAt(e);
+      touchAim=Boolean(aim);
+      noteUntil=0;
+      return;
+    }
+    return deployAt(e);
+  }
+  const point=pointAt(e);
+  if (!point) return;
+  if (fieldOrder.value==='barricade' && fieldSquad!==null) {
+    staged={x:point.x,z:point.z};
+    noteUntil=0;
+    return;
+  }
+  const unit=renderer.troopAt(e,board.getBoundingClientRect(),game.units);
+  if (!unit || unit.team!==team || unit.militia) return note('Choose a friendly trained squad.');
+  if (fieldOrder.value==='plant' || fieldOrder.value==='unplant') {
+    if (issue('pikes',{squad:unit.squad,planted:fieldOrder.value==='plant'})) cancelFieldOrder();
+    return;
+  }
+  if (fieldOrder.value==='barricade') {
+    if (!unit.engineerReady) return note('Choose engineers with a barricade available.');
+    fieldSquad=unit.squad;
+  } else if (fieldSquad===null) {
+    if (unit.role!=='shieldbearer') return note('Choose one of your shieldbearer squads.');
+    fieldSquad=unit.squad;
+  } else if (issue('escort',{squad:fieldSquad,target:unit.squad})) cancelFieldOrder();
+  noteUntil=0;
+}
+function fieldPreview() {
+  if (!renderer || !canDeploy()) return {};
+  if (gesture?.moved && gesture.unit) {
+    const {unit,point}=gesture;
+    const highlight={troopGroup:unit};
+    if (!point) return highlight;
+    const goal=rallyGoal(game,team,point.x,point.z);
+    const living=game.units.find(other=>other.id===unit.id) ?? game.units.find(other=>sameTroopGroup(other,unit));
+    return goal && living ? {...highlight,goal,route:[living,goal]} : {...highlight,blocked:point};
+  }
+  const hover=dragPointer??hoverPointer;
+  const hasReserve=selected && game.villages[team][selected].stock.length;
+  const point=staged??aim??(hover && pointAt(hover))??(document.activeElement===board && selected ? defaultAim() : null);
+  if (fieldOrder.value==='barricade' && fieldSquad!==null) {
+    return point ? {fieldSquad,barricade:barricadePreview(game,team,fieldSquad,point.x,point.z,orientation.value)} : {fieldSquad};
+  }
+  if (inspecting || fieldOrder.value || !hasReserve) return {fieldSquad};
+  if (!point) return {lanes:true};
+  const formation=previewAt(deploymentAt(point),selected);
+  return formation ? {...formation,lanes:true,hold:selected==='archer' && holdArchers}
+    : {blocked:point,lanes:true,reason:commandFailures.deploy};
+}
+fieldOrder.onchange=()=>{
+  inspecting=false;
+  clearAim();
+  fieldSquad=null;
+  staged=null;
+  noteUntil=0;
+};
+buildButton.onclick=()=>{
+  if (!staged) return;
+  if (issue('barricade',{...staged,squad:fieldSquad,orientation:orientation.value})) {
+    staged=null;
+    cancelFieldOrder();
+  }
+};
+for (const [id,button] of Object.entries(towerButtons)) {
+  button.onclick=e=>{
+    const tower=game.towers.find(tower=>tower.id===id);
+    if (e.pointerType==='touch' && selected && !inspecting) {
+      aim=tower;
+      touchAim=true;
+    } else deployAt(e,selected,tower);
+  };
 }
 const formationButtons=Object.entries(formations).map(([id,formation])=>{
   const button=document.createElement('button'), icon=document.createElement('canvas');
@@ -300,13 +451,13 @@ const formationButtons=Object.entries(formations).map(([id,formation])=>{
   return {id,button,icon};
 });
 let formationPanelKey='';
-function updateDeployment() {
+function updateDeployment(preview) {
   const visible=Boolean(selected && canDeploy() && !inspecting);
   deploymentPanel.hidden=!visible;
   confirmDeploy.hidden=!(visible && touchAim);
-  if (!visible) return null;
+  if (!visible) return;
   const type=selected, formation=chosenFormation[type];
-  const count=squadCount(game.villages[team][type].stock[0]) || troopStats(type).size;
+  const count=engineers && type==='soldier' ? 3 : squadCount(game.villages[team][type].stock[0]) || troopStats(type).size;
   const key=[type,count,formation,holdArchers].join('|');
   if (key!==formationPanelKey) {
     formationPanelKey=key;
@@ -327,23 +478,11 @@ function updateDeployment() {
     el('advance-archers').setAttribute('aria-pressed',String(!holdArchers));
     el('hold-archers').setAttribute('aria-pressed',String(holdArchers));
   }
-  const pointer=dragPointer ?? (!aim && hoverPointer);
-  const point=pointer ? renderer?.point(pointer) : aim??(document.activeElement===board ? defaultAim() : null);
-  if (!point) {
-    aimCache=null;
-    return null;
-  }
-  const {x,z}=point;
-  if (aimCache?.game!==game || aimCache.time!==game.time || aimCache.x!==x || aimCache.z!==z
-    || aimCache.type!==type || aimCache.formation!==formation || aimCache.count!==count) {
-    aimCache={game,time:game.time,x,z,type,formation,count,preview:{...previewDeploy(game,team,x,z,type,formation),x,z}};
-  }
-  confirmDeploy.disabled=!aimCache.preview.ok;
-  return aimCache.preview;
+  confirmDeploy.disabled=!preview.positions;
 }
 el('advance-archers').onclick=()=>{holdArchers=false;};
 el('hold-archers').onclick=()=>{holdArchers=true;};
-confirmDeploy.onclick=()=>placeAt(aim);
+confirmDeploy.onclick=()=>deployAt(null,selected,aim);
 
 function squadLabel(squad) {
   return `${names[squad.team]} · ${squadNames[squad.type]} #${squad.id} · ${formations[squad.formation].label} · ${squad.ids.length}`;
@@ -391,11 +530,12 @@ inspectButton.onclick=()=>{
   inspecting=!inspecting;
   selected=null;
   clearAim();
+  cancelFieldOrder();
   noteUntil=0;
 };
 squadList.onchange=()=>{inspected=Number(squadList.value);};
-el('reform').onclick=()=>order({action:'reform',squad:inspected,formation:reformChoice.value});
-el('merge').onclick=()=>order({action:'merge',first:inspected,second:Number(mergeChoice.value)});
+el('reform').onclick=()=>issue('reform',{squad:inspected,formation:reformChoice.value},'Formation order accepted.');
+el('merge').onclick=()=>issue('merge',{first:inspected,second:Number(mergeChoice.value)},'Squads merged.');
 
 function trackHover(e) {
   if (!e.isPrimary || e.pointerType==='touch') return;
@@ -415,20 +555,24 @@ function updateTroopTooltip() {
   if (!unit) return;
 
   const type=unit.type??'soldier', level=unit.level??1;
-  const stats=troopStats(type,level);
-  const holding=type==='archer' && unit.hold===true;
-  const squad=game.squads.find(group=>group.ids.includes(unit.id));
+  const stats=specializedTroopStats(unit,troopStats(type,level));
+  const holding=type==='archer' && (unit.hold===true || ['waiting','guard'].includes(unit.order));
+  const group=game.squads.find(squad=>squad.id===unit.squad);
   const value=n=>Number(n.toFixed(2));
   const values={
     health:`${value(unit.hp)} / ${stats.hp}`,
     damage:`${value(stats.attack)}${stats.archerBonus ? ` (+${stats.archerBonus} vs archers)` : ''}`,
     resistance:`${value(stats.resistance*100)}%`,
     range:`${value(holding ? stats.holdRange : stats.range)} tiles`,
-    speed:`${value(stats.speed*(squad ? formations[squad.formation].speed : 1))} tiles/s`,
+    speed:`${value(stats.speed*(group ? formations[group.formation].speed : 1))} tiles/s`,
     interval:`${value(stats.interval)} s`
   };
-  const title=`${type[0].toUpperCase()+type.slice(1)} · Lv ${level}`;
-  const side=names[unit.team]+(holding ? ' · Holding' : '')+(squad ? ' · '+formations[squad.formation].label : '');
+  const role=unit.militia ? 'Militia' : unit.role==='engineer' ? 'Engineer'
+    : SPECIALIZATIONS[type]?.[unit.role]?.name ?? type[0].toUpperCase()+type.slice(1);
+  const title=`${role} · Lv ${level}`;
+  const posture=unit.planted ? 'Pikes planted' : unit.planting ? 'Planting pikes' : unit.order==='waiting' ? 'At rally'
+    : unit.order==='guard' ? 'Guarding' : holding ? 'Holding' : '';
+  const side=names[unit.team]+(posture ? ' · '+posture : '')+(group ? ' · '+formations[group.formation].label : '');
   if (troopTitle.textContent!==title) troopTitle.textContent=title;
   if (troopTeam.textContent!==side) troopTeam.textContent=side;
   if (tooltip.dataset.team!==String(unit.team)) tooltip.dataset.team=unit.team;
@@ -464,82 +608,96 @@ board.onpointerdown=e=>{
   trackHover(e);
   if (!e.isPrimary || e.button!==0) return;
   boardPointerType=e.pointerType;
-  panned=false;
-  pan={id:e.pointerId,x:e.clientX,y:e.clientY};
+  suppressClick=false;
+  const unit=canDeploy() && renderer?.troopAt(e,board.getBoundingClientRect(),game.units.filter(unit=>unit.team===team));
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,unit};
+  if (unit || zoom>1) board.setPointerCapture(e.pointerId);
 };
 board.onpointerenter=trackHover;
 board.onpointermove=e=>{
   trackHover(e);
-  if (pan?.id!==e.pointerId) return;
-  const dx=e.clientX-pan.x, dy=e.clientY-pan.y;
-  if (!panned) {
+  if (gesture?.id!==e.pointerId) return;
+  const dx=e.clientX-gesture.x, dy=e.clientY-gesture.y;
+  if (!gesture.moved) {
     if (Math.hypot(dx,dy)<5) return;
-    panned=true;
-    if (zoom===1) return;
-    board.setPointerCapture(e.pointerId);
-    board.classList.add('is-panning');
-  }
-  if (zoom===1) return;
-  renderer.panBy(dx,dy);
-  pan.x=e.clientX;
-  pan.y=e.clientY;
-};
-function endPan(e) {
-  if (pan?.id!==e.pointerId) return;
-  pan=null;
-  board.classList.remove('is-panning');
-}
-board.onpointerup=e=>{endPan(e);trackHover(e);};
-board.onlostpointercapture=endPan;
-board.onpointercancel=e=>{hoverPointer=null;panned=true;endPan(e);};
-board.onpointerleave=e=>{hoverPointer=null;if (!panned) endPan(e);};
-window.addEventListener('blur',()=>{hoverPointer=null;});
-board.onclick=e=>{
-  if (panned || !canDeploy() || !renderer) return;
-  if (inspecting) {
-    const unit=renderer.troopAt(e,board.getBoundingClientRect(),game.units);
-    inspected=unit ? game.squads.find(group=>group.ids.includes(unit.id))?.id : null;
-    return;
-  }
-  if ((e.pointerType || boardPointerType)==='touch' && selected) {
-    aim=renderer.point(e);
-    touchAim=Boolean(aim);
+    gesture.moved=true;
+    if (!gesture.unit && zoom===1) return;
+    board.classList.add(gesture.unit ? 'is-ordering' : 'is-panning');
+    if (gesture.unit) {
+      cancelFieldOrder();
+      clearAim();
+    }
     noteUntil=0;
-    return;
   }
-  place(e);
+  if (gesture.unit) gesture.point=pointAt(e);
+  else if (zoom>1) {
+    renderer.panBy(dx,dy);
+    gesture.x=e.clientX;
+    gesture.y=e.clientY;
+  }
 };
+function endGesture(e) {
+  if (e && gesture?.id!==e.pointerId) return;
+  const captured=gesture?.id;
+  gesture=null;
+  if (captured!==undefined && board.hasPointerCapture(captured)) board.releasePointerCapture(captured);
+  board.classList.remove('is-panning','is-ordering');
+}
+board.onpointerup=e=>{
+  if (gesture?.id===e.pointerId) {
+    const {moved,unit}=gesture;
+    const point=pointAt(e);
+    suppressClick=Boolean(moved || (unit && !inspecting && !fieldOrder.value && (!point || deploymentAt(point).spawn==='home')));
+    if (moved && unit) {
+      const goal=point && rallyGoal(game,team,point.x,point.z);
+      if (!goal) note(commandFailures.redirect);
+      else issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z},
+        goal.destination==='point' ? 'Rally point set.' : 'Troops ordered to '+destinationName(goal.destination)+'.');
+    }
+    endGesture(e);
+  }
+  trackHover(e);
+};
+board.onlostpointercapture=endGesture;
+board.onpointercancel=e=>{hoverPointer=null;suppressClick=true;endGesture(e);};
+board.onpointerleave=()=>{hoverPointer=null;};
 board.oncontextmenu=e=>{
-  if (e.button!==2 || e.pointerType==='touch' || boardPointerType==='touch' || !canDeploy()) return;
+  if (!canDeploy()) return;
   e.preventDefault();
-  if (selected!=='archer') return note(game.villages[team].archer.level===0?'Unlock archers in your village.':'Select archers with 2 to hold a position.');
-  place(e,selected,true);
+  if (e.button===2 && e.pointerType!=='touch' && boardPointerType!=='touch' && selected==='archer' && !fieldOrder.value) {
+    deployAt(e,selected,undefined,true);
+  }
+};
+window.addEventListener('blur',()=>{hoverPointer=null;endGesture();});
+board.onclick=e=>{
+  if (!suppressClick) fieldClick(e);
+  suppressClick=false;
 };
 window.addEventListener('keydown',e=>{
-  if (e.key==='Escape') hoverPointer=null;
+  if (e.key==='Escape') {
+    hoverPointer=null;
+    suppressClick=Boolean(gesture);
+    endGesture();
+    cancelFieldOrder();
+    clearAim();
+    inspecting=false;
+    selected=null;
+    engineers=false;
+  }
   if (!canDeploy() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
     || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (e.key==='Escape') {
-    clearAim();
-    selected=null;
-    inspecting=false;
-    noteUntil=0;
-    return;
-  }
-  if (e.target===board && selected && !inspecting) {
+  if (e.target===board && selected && !inspecting && !fieldOrder.value) {
     const keys={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
     if (e.key==='Enter') {
       e.preventDefault();
-      if (!e.repeat) placeAt(aim??defaultAim());
+      if (!e.repeat) deployAt(null,selected,aim??defaultAim());
       return;
     }
     if (Object.hasOwn(keys,e.key)) {
       e.preventDefault();
-      const [x,z]=keys[e.key], side=team ? -1 : 1;
-      const from=aim??defaultAim();
+      const [x,z]=keys[e.key], side=team ? -1 : 1, from=aim??defaultAim();
       aim={x:Math.max(-W/2,Math.min(W/2,from.x+x*side)),z:Math.max(-H/2,Math.min(H/2,from.z+z*side))};
       touchAim=false;
-      noteUntil=0;
       return;
     }
   }
@@ -566,19 +724,63 @@ setInterval(() => {
   step(game, .05);
   if (ready && ++ticks % 2 === 0) sendState();
 }, 50);
+function positionTowerControl(marker,x,z,y) {
+  const point=renderer.project(x,z,y);
+  marker.hidden=!point;
+  if (!point) return;
+  marker.style.left=point.x+'px';
+  marker.style.top=point.y+'px';
+}
+function setLabel(node,text) {
+  if (node.textContent!==text) node.textContent=text;
+}
+function updateField(preview) {
+  const enabled=canDeploy() && Boolean(renderer);
+  const onField=game.units.filter(unit=>unit.team===team && !unit.militia);
+  const hasEngineers=onField.some(unit=>unit.engineerReady);
+  const hasPikes=onField.some(unit=>unit.role==='pikeman');
+  const hasShields=onField.some(unit=>unit.role==='shieldbearer');
+  if (fieldSquad!==null && !onField.some(unit=>unit.squad===fieldSquad)) {
+    cancelFieldOrder();
+    staged=null;
+  }
+  fieldOrder.disabled=!enabled;
+  el('specialist-controls').hidden=!(hasEngineers || hasPikes || hasShields) && !fieldOrder.value;
+  el('orientation-label').hidden=buildButton.hidden=fieldOrder.value!=='barricade' || fieldSquad===null;
+  buildButton.disabled=!enabled || !staged || !preview.barricade?.legal;
+  const unavailable={escort:!hasShields,plant:!hasPikes,unplant:!hasPikes,barricade:!hasEngineers};
+  for (const option of fieldOrder.options) option.disabled=Boolean(unavailable[option.value]);
+  if (!renderer) return;
+  const wave=Math.max(0,Math.ceil(game.nextWaveAt-game.time-1e-8));
+  setLabel(waveClock,`Wave ${wave}s`);
+  for (const tower of game.towers) {
+    const button=towerButtons[tower.id];
+    const cooldown=Math.max(0,Math.ceil(tower.readyAt-game.time-1e-8));
+    const owner=names[tower.owner]??'Neutral';
+    const capture=tower.capturing!==null ? `${names[tower.capturing]} ${Math.floor(tower.progress*100/TOWER_CAPTURE_TIME)}%` : '';
+    const readiness=cooldown ? `${cooldown}s` : tower.owner!==null && !tower.contested ? 'Ready' : '';
+    const name=tower.id==='west' ? 'West tower' : 'East tower';
+    const detail=[name,owner,tower.contested ? 'Contested' : '',capture,readiness].filter(Boolean).join(' · ');
+    button.disabled=!enabled;
+    if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
+    positionTowerControl(button,tower.x+Math.sign(tower.x)*2.8,tower.z,1.8);
+  }
+}
 function frame(now) {
-  const preview=updateDeployment(), squad=updateInspection();
-  renderer?.draw(game, team, preview, squad);
+  const preview=fieldPreview();
+  updateDeployment(preview);
+  renderer?.draw(game,team,preview,updateInspection());
+  updateField(preview);
   if (renderer) updateTroopTooltip();
   for (const [i,id] of ['blue','red'].entries()) {
     el(id).firstChild.nodeValue = Math.ceil(game.hp[i]) + ' ';
     el(id+'bar').style.width = (100*game.hp[i]/CASTLE_HP) + '%';
   }
-  updateVillage(houses,game,team,selected,playing() && game.winner===null);
+  updateVillage(houses,game,team,selected,playing() && game.winner===null,engineers);
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
   if (now > noteUntil) {
-    const text=deploymentHint();
+    const text=deploymentHint(preview);
     if (hint.textContent!==text) hint.textContent=text;
   }
   if (playing() && game.winner !== null && !ended) result();

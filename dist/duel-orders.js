@@ -1,13 +1,26 @@
-import {deploy, mergeSquads, previewDeploy, reform, upgrade} from './game.js?v=tactical1';
+import {
+  chooseSpecialization, deploy, mergeSquads, orderEscort, placeBarricade, previewDeploy,
+  redirect, reform, rushTraining, setPikes, upgrade
+} from './game.js?v=combined1';
 
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
+
+const fieldCommands={
+  rush:(game,team,m)=>rushTraining(game,team,m.troop),
+  specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
+  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave),
+  escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
+  pikes:(game,team,m)=>setPikes(game,team,m.squad,m.planted),
+  barricade:(game,team,m)=>placeBarricade(game,team,m.squad,m.x,m.z,m.orientation)
+};
 
 export function executeOrder(game,team,order) {
   switch (order.action) {
     case 'deploy': {
-      const {x,z,troop,hold,formation}=order;
-      if (deploy(game,team,x,z,troop,hold,formation)) return {ok:true};
-      return previewDeploy(game,team,x,z,troop,formation);
+      const {x,z,troop,hold,formation,spawn,engineer}=order;
+      const options={spawn,engineer};
+      if (deploy(game,team,x,z,troop,hold,{...options,formation})) return {ok:true};
+      return previewDeploy(game,team,x,z,troop,formation,hold,options);
     }
     case 'upgrade': {
       const ok=upgrade(game,team,order.troop);
@@ -17,8 +30,10 @@ export function executeOrder(game,team,order) {
       return mergeSquads(game,team,order.first,order.second);
     case 'reform':
       return reform(game,team,order.squad,order.formation);
-    default:
-      return {ok:false,reason:'Unknown order.'};
+    default: {
+      if (typeof order.action!=='string' || !Object.hasOwn(fieldCommands,order.action)) return {ok:false,reason:'Unknown order.'};
+      return {ok:fieldCommands[order.action](game,team,order)};
+    }
   }
 }
 

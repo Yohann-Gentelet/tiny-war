@@ -1,5 +1,12 @@
 import {create, deploy, step, troopStats} from '../dist/game.js';
 
+function trialGame() {
+  const game=create();
+  game.units=[];
+  game.nextWaveAt=Infinity;
+  return game;
+}
+
 function deployLot(game,team,type,level,formation,z,hold=false,count=troopStats(type,level).size) {
   const house=game.villages[team][type];
   house.level=level;
@@ -9,7 +16,7 @@ function deployLot(game,team,type,level,formation,z,hold=false,count=troopStats(
 }
 
 function archerTrial({team,level,hold,split,formation,enemyFirst,seed}) {
-  const game=create(), side=team ? -1 : 1;
+  const game=trialGame(), side=team ? -1 : 1;
   const stats=troopStats('archer',level), range=hold ? stats.holdRange : stats.range;
   const targets=split ? [range+2.5,-range-2.5] : [range-2.5];
   const deployTargets=()=>targets.map((x,i)=>{
@@ -33,7 +40,7 @@ function archerTrial({team,level,hold,split,formation,enemyFirst,seed}) {
 }
 
 function infantryTrial({team,level,formation,enemyFirst,duel}) {
-  const game=create();
+  const game=trialGame();
   const deployEnemy=()=>deployLot(game,1-team,'soldier',level,'free',20);
   if (duel && enemyFirst) deployEnemy();
   deployLot(game,team,'soldier',level,formation,20);

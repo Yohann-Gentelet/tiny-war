@@ -3,7 +3,7 @@
 Depuis la racine du dépôt, avec Node 24.
 
 ```powershell
-node --test tests/tactical.test.mjs
+node --test
 node tests/tactical-benchmark.mjs baseline free 11 --extended
 node tests/tactical-benchmark.mjs ../dist/game.js free 11 --extended
 node tests/tactical-benchmark.mjs ../dist/game.js line 11 --extended
@@ -11,6 +11,8 @@ node tests/tactical-balance.mjs
 ```
 
 Le serveur local se lance avec `node server.mjs`, puis le jeu s’ouvre sur [localhost:4173](http://localhost:4173/).
+
+La recette de fusion ajoute deux scénarios qui font capturer une tour par une Ligne de cavaliers, redirigent la Ligne, puis déploient un renfort en Ligne depuis la tour capturée. Chaque scénario vérifie aussi le délai de recharge et la réponse à un ordre répété. Les mesures chiffrées ci-dessous datent de la version tactique avant cette fusion.
 
 ## Vérifications réalisées
 

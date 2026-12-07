@@ -17,6 +17,10 @@ Math.random = () => {
 
 function battle(count, mode) {
   const game = create();
+  if (game.towers) {
+    game.units=[];
+    game.nextWaveAt=Infinity;
+  }
   for (const team of [0, 1]) {
     const side = team ? -1 : 1;
     let types;
@@ -33,7 +37,8 @@ function battle(count, mode) {
       house.stock.push(troopStats(type).size);
       const x = (i % 5 - 2) * laneWidth;
       const z = side * (24 + Math.floor(i / 5) * 5);
-      if (!deploy(game,team,x,z,type,mode==='holding',formation)) throw Error('Benchmark deployment failed');
+      const options=game.towers ? {formation,destination:'castle'} : formation;
+      if (!deploy(game,team,x,z,type,mode==='holding',options)) throw Error('Benchmark deployment failed');
     }
   }
   return game;

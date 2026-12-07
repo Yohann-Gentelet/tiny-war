@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {create, deploy, mergeSquads, previewDeploy, reform, snapshot, step, troopStats, upgrade} from '../dist/game.js';
+import {create as createMatch, deploy, mergeSquads, previewDeploy, redirect, reform, snapshot, step, troopStats, upgrade} from '../dist/game.js';
 import {hostOrders} from '../dist/duel-orders.js';
 import {rankStep} from '../dist/formations.js';
+
+function create() {
+  const game=createMatch();
+  // Isolate the formation fixtures from automatically spawned militia and their damage.
+  game.units=[];
+  game.nextWaveAt=Infinity;
+  return game;
+}
 
 function stock(game, team, type, count, level=1) {
   const house=game.villages[team][type];
@@ -158,7 +166,7 @@ test('merge needs a continuous 2 s at the border, explicit order, and preserves 
   assert.ok(order().ok);
   assert.equal(game.squads.length,1);
   assert.equal(game.squads[0].hold,true);
-  assert.deepEqual(game.units,before);
+  assert.deepEqual(game.units,before.map(unit=>({...unit,squad:game.squads[0].id})));
 });
 
 test('merge accepts the exact higher-level cap and rejects one extra, posture and changed combat',()=>{
@@ -367,3 +375,27 @@ test('host revalidates stale placement, deduplicates orders and rejects previous
   assert.equal(received.squads[0].formation,'line');
   assert.equal(received.squads[0].slots,undefined);
 });
+
+for (const team of [0,1]) {
+  test(`a Line claims a tower and the host deploys a formed reserve from it (team ${team})`,()=>{
+    const game=create(), tower=game.towers[team], host=hostOrders(team,0);
+    const squad=sendSquad(game,{team,type:'cavalry',x:tower.x});
+    assert.ok(game.units.every(unit=>unit.destination===tower.id && unit.squad===squad.id));
+    tick(game,300);
+    assert.equal(tower.owner,team);
+    const rider=game.units.find(unit=>unit.squad===squad.id);
+    assert.ok(redirect(game,team,rider.id,0,team ? 56 : -56,squad.id));
+    assert.ok(game.units.every(unit=>unit.destination==='castle'));
+    tick(game,70);
+    stock(game,team,'cavalry',5);
+    const order={id:1,round:0,action:'deploy',troop:'cavalry',formation:'line',spawn:tower.id,x:tower.x,z:tower.z};
+    const reply=host(game,order);
+    assert.ok(reply.ok,JSON.stringify(reply));
+    assert.deepEqual(host(game,order),reply);
+    assert.equal(tower.readyAt,game.time+20);
+    const shared=snapshot(game);
+    assert.equal(shared.towers[team].owner,team);
+    assert.equal(shared.squads.at(-1).formation,'line');
+    assert.equal(shared.squads.at(-1).ids.length,5);
+  });
+}
