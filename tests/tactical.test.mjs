@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads, create as createMatch, deploy, mergeSelectedSquads, mergeSquads, previewDeploy,
-  rallySquads, redirect, reform, snapshot, step, troopStats, upgrade} from '../dist/game.js';
+import {attackSquads, chooseSpecialization, create as createMatch, deploy, mergeSelectedSquads, mergeSquads, previewDeploy,
+  rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, upgrade} from '../dist/game.js';
 import {hostOrders} from '../dist/duel-orders.js';
-import {rankStep} from '../dist/formations.js';
+import {freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
   const game=createMatch();
@@ -54,6 +54,470 @@ function station(game,squad) {
     Object.assign(unit,{order:'waiting',destination:'point',rallyX:squad.x,rallyZ:squad.z});
   }
 }
+
+function alliedPassage(game,mover,blocker,goal,ticks=800,toleratesContact=false) {
+  const movers=squadUnits(game,mover), blockers=squadUnits(game,blocker);
+  const blockerCenter={x:blocker.x,z:blocker.z};
+  const initial=new Map(blockers.map(unit=>[unit.id,{x:unit.x,z:unit.z}]));
+  const all=[...movers,...blockers];
+  const previous=all.map(({x,z})=>({x,z}));
+  const flank=new Set(), threaded=new Set();
+  let displaced=0, overlap=0, deformation=0, largestStep=0, slowestAdvance=Infinity;
+  let previousCenter=mover.z;
+  const direction=Math.sign(goal.z-mover.z);
+  assert.ok(rallySquads(game,mover.team,[mover.id],goal.x,goal.z));
+  for (let i=0;i<ticks;i++) {
+    step(game,.05);
+    if (i%10===9) {
+      if (Math.abs(mover.z-blocker.z)<4) slowestAdvance=Math.min(slowestAdvance,(mover.z-previousCenter)*direction);
+      previousCenter=mover.z;
+    }
+    for (const [j,{x,z}] of all.entries()) {
+      largestStep=Math.max(largestStep,Math.hypot(x-previous[j].x,z-previous[j].z));
+      previous[j]={x,z};
+    }
+    for (const unit of movers) {
+      if (Math.abs(unit.z-blocker.z)<1 && Math.abs(unit.x-blocker.x)>2.5) flank.add(Math.sign(unit.x-blocker.x));
+      let left=false, right=false;
+      for (const ally of blockers) {
+        const dx=ally.x-unit.x;
+        if (Math.abs(ally.z-unit.z)<.7 && Math.abs(dx)<2.7) {
+          left ||= dx<0;
+          right ||= dx>0;
+        }
+        overlap=Math.max(overlap,troopStats(unit.type).radius+troopStats(ally.type).radius
+          -Math.hypot(unit.x-ally.x,unit.z-ally.z));
+      }
+      if (left && right) threaded.add(unit.id);
+    }
+    for (const unit of blockers) {
+      const start=initial.get(unit.id);
+      displaced=Math.max(displaced,Math.hypot(unit.x-start.x,unit.z-start.z));
+    }
+    if (mover.slots) for (const [j,unit] of movers.entries()) {
+      const [x,z]=mover.slots[j];
+      deformation=Math.max(deformation,Math.hypot(unit.x-mover.x-x,unit.z-mover.z-z));
+    }
+  }
+  assert.ok(movers.every(unit=>unit.squad===mover.id && unit.order==='waiting'));
+  assert.ok(blockers.every(unit=>unit.squad===blocker.id));
+  assert.ok(Math.hypot(mover.x-goal.x,mover.z-goal.z)<3.5, 'the mover reached its rally');
+  assert.ok(overlap<(toleratesContact ? .135 : .002),`maximum overlap: ${overlap}`);
+  assert.ok(largestStep<.16,`largest move in one tick: ${largestStep}`);
+  if (blocker.formation==='free' && toleratesContact) {
+    assert.ok(Math.hypot(blocker.x-blockerCenter.x,blocker.z-blockerCenter.z)<.65);
+    assert.ok(blockers.every(unit=>Math.hypot(unit.x-blocker.x,unit.z-blocker.z)<3.5));
+  } else assert.ok(blockers.every(unit=>{
+    const start=initial.get(unit.id);
+    return Math.hypot(unit.x-start.x,unit.z-start.z)<.06;
+  }), 'the blocker returned to its ranks');
+  return {flank,displaced,deformation,threaded,slowestAdvance,overlap};
+}
+
+for (const team of [0,1]) {
+  test(`a stationary Line yields to a marching Line and then closes ranks (team ${team})`,()=>{
+    const game=create(), side=team ? -1 : 1;
+    const mover=sendSquad(game,{team,z:46}), blocker=sendSquad(game,{team,z:32});
+    station(game,blocker);
+    const result=alliedPassage(game,mover,blocker,{x:0,z:22*side},800,true);
+    assert.ok(result.displaced<3, 'the stationary ranks open gaps without clearing the whole lane');
+    assert.ok(result.threaded.size>=10, 'most soldiers pass between stationary allies');
+    assert.ok(result.slowestAdvance>.45, `the Line keeps walking (minimum .5 s advance: ${result.slowestAdvance})`);
+    assert.ok(result.overlap>.03,'crossing briefly permits contact inside the nominal radii');
+    assert.ok(mover.cohesive && blocker.cohesive);
+  });
+}
+
+for (const [team,spacing] of [[0,5],[1,11]]) {
+  test(`one rally carries a Line through two stationary Lines ${spacing} tiles apart (team ${team})`,()=>{
+    const game=create();
+    const side=team ? -1 : 1;
+    const marcher=sendSquad(game,{team,z:51}), first=sendSquad(game,{team,z:37});
+    const second=sendSquad(game,{team,z:37-spacing});
+    station(game,first);
+    station(game,second);
+    assert.ok(rallySquads(game,team,[marcher.id],0,18*side));
+    let slowest=Infinity, prior=marcher.z*side;
+    for (let i=0;i<560;i++) {
+      step(game,.05);
+      if (i%10!==9) continue;
+      const position=marcher.z*side;
+      if (prior<43 && position>37-spacing-5) slowest=Math.min(slowest,prior-position);
+      prior=position;
+    }
+    assert.ok(Math.abs(marcher.z*side-18)<.2,`marcher stopped at ${marcher.z}`);
+    assert.ok(Number.isFinite(slowest) && slowest>.4,`slowest half-second advance: ${slowest}`);
+    for (const squad of [first,second]) {
+      assert.ok(squad.cohesive);
+      assert.ok(squadUnits(game,squad).every((unit,i)=>Math.hypot(unit.x-squad.x-squad.slots[i][0],
+        unit.z-squad.z-squad.slots[i][1])<.07));
+    }
+  });
+}
+
+for (const formation of ['line','free']) {
+  test(`crossing mobile Line and ${formation} squads keep progressing on perpendicular rallies`,()=>{
+    const game=create();
+    const a=sendSquad(game,{z:48}), b=sendSquad(game,{x:-17,z:33,formation});
+    assert.ok(rallySquads(game,0,[a.id],0,19));
+    assert.ok(rallySquads(game,0,[b.id],17,33));
+    let slowest=Infinity, x=b.x, z=a.z, nearest=Infinity;
+    for (let i=0;i<650;i++) {
+      step(game,.05);
+      nearest=Math.min(nearest,Math.hypot(a.x-b.x,a.z-b.z));
+      if (i%10!==9) continue;
+      if (Math.hypot(a.x-b.x,a.z-b.z)<5) slowest=Math.min(slowest,z-a.z,b.x-x);
+      x=b.x;
+      z=a.z;
+    }
+    assert.ok(nearest<5,`squads passed too far apart: ${nearest}`);
+    assert.ok(Number.isFinite(slowest) && slowest>.4,`slowest half-second advance: ${slowest}`);
+    assert.ok(Math.abs(a.z-19)<.2 && Math.abs(b.x-17)<3.6,`final centers: ${a.z}, ${b.x}`);
+    assert.ok(game.units.every(unit=>unit.order==='waiting'));
+    assert.ok(a.cohesive && (!b.slots || b.cohesive));
+  });
+}
+
+test('a faster mobile formation overtakes a slower one without replacing either order',()=>{
+  const game=create();
+  const riders=sendSquad(game,{z:49,type:'cavalry'}), infantry=sendSquad(game,{z:34});
+  assert.ok(rallySquads(game,0,[riders.id],0,9));
+  assert.ok(rallySquads(game,0,[infantry.id],0,17));
+  let slowest=Infinity, passed=false, before=[riders.z,infantry.z];
+  for (let i=0;i<500;i++) {
+    step(game,.05);
+    passed ||= riders.z<infantry.z && infantry.z>20;
+    if (i%10!==9) continue;
+    if (Math.abs(riders.z-infantry.z)<4 && infantry.z>20) {
+      slowest=Math.min(slowest,before[0]-riders.z,before[1]-infantry.z);
+    }
+    before=[riders.z,infantry.z];
+  }
+  assert.ok(passed && slowest>.4,`slowest half-second advance: ${slowest}`);
+  assert.ok(Math.abs(riders.z-9)<.2 && Math.abs(infantry.z-17)<.2);
+  assert.ok(riders.cohesive && infantry.cohesive);
+});
+
+test('a formation change during a crossing lets both groups finish their movement',()=>{
+  const game=create();
+  const a=sendSquad(game,{z:48}), b=sendSquad(game,{z:24});
+  assert.ok(rallySquads(game,0,[a.id],0,19));
+  assert.ok(rallySquads(game,0,[b.id],0,48));
+  tick(game,114);
+  assert.ok(reform(game,0,a.id,'free').ok);
+  tick(game,460);
+  assert.ok(Math.abs(a.z-19)<3.5 && Math.abs(b.z-48)<.2);
+  assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  assert.ok(squadUnits(game,a).length===20 && b.cohesive);
+});
+
+test('one stationary formation yields to two opposing groups at the same time',()=>{
+  const game=create();
+  const first=sendSquad(game,{z:49}), second=sendSquad(game,{z:21}), held=sendSquad(game,{z:35});
+  station(game,held);
+  assert.ok(rallySquads(game,0,[first.id],0,18));
+  assert.ok(rallySquads(game,0,[second.id],0,50));
+  let slowest=Infinity, previousFirst=first.z, previousSecond=second.z;
+  for (let i=0;i<620;i++) {
+    step(game,.05);
+    if (i%10!==9) continue;
+    if (Math.abs(first.z-held.z)<5 && Math.abs(second.z-held.z)<5) {
+      slowest=Math.min(slowest,previousFirst-first.z,second.z-previousSecond);
+    }
+    previousFirst=first.z;
+    previousSecond=second.z;
+  }
+  assert.ok(Number.isFinite(slowest) && slowest>.4,`slowest half-second advance: ${slowest}`);
+  assert.ok(Math.abs(first.z-18)<.2 && Math.abs(second.z-50)<.2);
+  assert.ok(held.cohesive && squadUnits(game,held).every((unit,i)=>Math.hypot(unit.x-held.x-held.slots[i][0],
+    unit.z-held.z-held.slots[i][1])<.07));
+});
+
+test('a Line uses both flanks of a rigid Block and reforms on the far side',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:47}), blocker=sendSquad(game,{formation:'block',z:33});
+  station(game,blocker);
+  const result=alliedPassage(game,mover,blocker,{x:0,z:21});
+  assert.deepEqual([...result.flank].sort(),[-1,1]);
+  assert.ok(result.deformation>2);
+  assert.ok(result.displaced<.001);
+  assert.ok(mover.cohesive && blocker.cohesive);
+});
+
+for (const team of [0,1]) {
+  test(`a marching Block keeps its ranks and heading as a Free crowd yields (team ${team})`,()=>{
+    const game=create(), side=team ? -1 : 1;
+    const block=sendSquad(game,{team,formation:'block',z:48});
+    const crowd=sendSquad(game,{team,formation:'free',z:33});
+    const troops=squadUnits(game,block), walkers=squadUnits(game,crowd);
+    const home={x:crowd.x,z:crowd.z};
+    station(game,crowd);
+    assert.ok(rallySquads(game,team,[block.id],0,21*side));
+    const flanks=new Set();
+    let deformation=0, overlap=0, advance=Infinity, previous=block.z;
+    for (let i=0;i<500;i++) {
+      step(game,.05);
+      assert.equal(block.x,0,'the Block follows its original route');
+      if (i%10===9) {
+        if (Math.abs(block.z-home.z)<4) advance=Math.min(advance,(previous-block.z)*side);
+        previous=block.z;
+      }
+      for (const [j,unit] of troops.entries()) {
+        const [x,z]=block.slots[j];
+        deformation=Math.max(deformation,Math.hypot(unit.x-block.x-x,unit.z-block.z-z));
+        for (const walker of walkers) overlap=Math.max(overlap,1.04-Math.hypot(unit.x-walker.x,unit.z-walker.z));
+      }
+      if (Math.abs(block.z-home.z)<1.5) for (const walker of walkers) {
+        if (Math.abs(walker.x)>2.7) flanks.add(Math.sign(walker.x));
+      }
+    }
+    assert.ok(Math.abs(block.z-21*side)<.2 && block.cohesive);
+    assert.ok(advance>.75 && deformation<.12,`advance ${advance}, deformation ${deformation}`);
+    assert.ok(overlap<.002,`maximum overlap: ${overlap}`);
+    assert.deepEqual([...flanks].sort(),[-1,1]);
+    assert.ok(walkers.every(unit=>unit.squad===crowd.id && Math.hypot(unit.x-home.x,unit.z-home.z)<4.2));
+    assert.ok(Math.hypot(crowd.x-home.x,crowd.z-home.z)<.65);
+  });
+}
+
+test('a moving Free crowd flows around a stationary Block and rejoins past it',()=>{
+  const game=create();
+  const block=sendSquad(game,{formation:'block',z:33});
+  const crowd=sendSquad(game,{formation:'free',z:47});
+  station(game,block);
+  const result=alliedPassage(game,crowd,block,{x:0,z:21});
+  assert.deepEqual([...result.flank].sort(),[-1,1]);
+  assert.ok(result.displaced<.001);
+});
+
+test('a Block and a Free crowd continue their own rallies when meeting head-on',()=>{
+  const game=create();
+  const block=sendSquad(game,{formation:'block',z:48});
+  const crowd=sendSquad(game,{formation:'free',z:23});
+  assert.ok(rallySquads(game,0,[block.id],0,21));
+  assert.ok(rallySquads(game,0,[crowd.id],0,48));
+  const troops=squadUnits(game,block), walkers=squadUnits(game,crowd);
+  for (let i=0;i<580;i++) {
+    step(game,.05);
+    assert.equal(block.x,0);
+    assert.ok(troops.every((unit,j)=>Math.hypot(unit.x-block.x-block.slots[j][0],
+      unit.z-block.z-block.slots[j][1])<.12));
+  }
+  assert.ok(Math.abs(block.z-21)<.2 && walkers.every(unit=>unit.order==='waiting'));
+  assert.ok(Math.abs(crowd.z-48)<4 && walkers.every(unit=>unit.squad===crowd.id));
+});
+
+test('a dense crowd near the field edge yields along the open flank',()=>{
+  const game=create();
+  const block=sendSquad(game,{x:29,formation:'block',z:48});
+  const crowd=sendSquad(game,{x:29,formation:'free',z:33,count:60});
+  const home={x:crowd.x,z:crowd.z}, walkers=squadUnits(game,crowd), ranks=squadUnits(game,block);
+  station(game,crowd);
+  assert.ok(rallySquads(game,0,[block.id],29,21));
+  let overlap=0;
+  for (let i=0;i<500;i++) {
+    step(game,.05);
+    for (const unit of walkers) {
+      assert.ok(Math.abs(unit.x)<=32-troopStats(unit.type).radius+1e-8);
+      for (const rank of ranks) overlap=Math.max(overlap,1.04-Math.hypot(unit.x-rank.x,unit.z-rank.z));
+    }
+  }
+  assert.ok(overlap<.018,`maximum contact error at the edge: ${overlap}`);
+  assert.ok(block.cohesive && Math.hypot(block.x-29,block.z-21)<.2);
+  assert.ok(Math.hypot(crowd.x-home.x,crowd.z-home.z)<1);
+  assert.ok(walkers.every(unit=>unit.squad===crowd.id && Math.hypot(unit.x-crowd.x,unit.z-crowd.z)<6));
+});
+
+test('a Block detours around another Block as a whole, including near the field edge',()=>{
+  const game=create();
+  const mover=sendSquad(game,{x:29,z:48,formation:'block'}), blocker=sendSquad(game,{x:29,z:33,formation:'block'});
+  station(game,blocker);
+  const result=alliedPassage(game,mover,blocker,{x:29,z:20},1000);
+  assert.deepEqual([...result.flank],[-1]);
+  assert.ok(result.deformation<.2,`maximum deformation: ${result.deformation}`);
+  assert.ok(result.displaced<.001);
+});
+
+test('an archer group on Hold clears a passage without losing its ground or posture',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:47}), blocker=sendSquad(game,{z:33,formation:'free',type:'archer',hold:true});
+  const result=alliedPassage(game,mover,blocker,{x:0,z:20},800,true);
+  assert.ok(result.displaced<3 && result.threaded.size>=3);
+  assert.ok(result.slowestAdvance>.45);
+  assert.ok(squadUnits(game,blocker).every(unit=>unit.hold && unit.order===undefined));
+});
+
+test('allied units at rest retain their full collision radii outside a passage',()=>{
+  const game=create();
+  sendSquad(game,{z:32,x:0,count:1,formation:'free',type:'archer',hold:true});
+  sendSquad(game,{z:32,x:4,count:1,formation:'free',type:'archer',hold:true});
+  const [a,b]=game.units;
+  b.x=a.x+.85;
+  step(game,.05);
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=2*troopStats('archer').radius-1e-6);
+});
+
+test('a Line passes holding archers without restarting when castle militia enter its ranks',()=>{
+  const game=createMatch();
+  tick(game,220);
+  const archers=sendSquad(game,{z:34,formation:'free',type:'archer',hold:true});
+  const line=sendSquad(game,{z:44});
+  let deepest=line.z, largestReversal=0;
+  for (let i=0;i<260;i++) {
+    step(game,.05);
+    deepest=Math.min(deepest,line.z);
+    largestReversal=Math.max(largestReversal,line.z-deepest);
+  }
+  assert.ok(largestReversal<.4);
+  assert.ok(line.z<25 && line.cohesive);
+  assert.ok(squadUnits(game,archers).every(unit=>unit.hold && Math.abs(unit.x)<2.5));
+});
+
+test('holding archers recover their nominal Line after repeated passages',()=>{
+  const game=create();
+  const held=sendSquad(game,{z:33,type:'archer',hold:true});
+  const expected=squadUnits(game,held).map(({x,z})=>({x,z}));
+  // The held formation was shoved off its nominal slots before anyone crossed it.
+  for (const unit of squadUnits(game,held)) unit.x+=.6;
+  const first=sendSquad(game,{z:45}), second=sendSquad(game,{z:51});
+  station(game,second);
+  assert.ok(rallySquads(game,0,[first.id],0,22));
+  tick(game,170);
+  assert.ok(rallySquads(game,0,[second.id],0,25));
+  tick(game,440);
+  assert.ok(Math.abs(first.z-22)<.2 && Math.abs(second.z-25)<.2);
+  assert.ok(held.cohesive);
+  assert.ok(squadUnits(game,held).every((unit,i)=>unit.hold
+    && Math.hypot(unit.x-expected[i].x,unit.z-expected[i].z)<.05));
+});
+
+test('Free soldiers use a narrow opening or go around its walls and regroup with room',()=>{
+  const game=create();
+  const crowd=sendSquad(game,{formation:'free',z:46}), units=squadUnits(game,crowd);
+  function averageNearestDistance() {
+    return units.reduce((sum,unit)=>sum+Math.min(...units.filter(mate=>mate!==unit)
+      .map(mate=>Math.hypot(unit.x-mate.x,unit.z-mate.z))),0)/units.length;
+  }
+  assert.ok(averageNearestDistance()>rankStep(.52)+.12,'Free deployment has a looser footprint');
+  for (const x of [-4,4]) {
+    game.barricades.push({id:++game.serial,team:0,x,z:34,halfWidth:3,halfDepth:.6,hp:100});
+  }
+  assert.ok(rallySquads(game,0,[crowd.id],0,22));
+  const paths=new Set(), radius=troopStats('soldier').radius;
+  for (let i=0;i<560;i++) {
+    step(game,.05);
+    for (const unit of units) {
+      if (Math.abs(unit.z-34)>.55) continue;
+      assert.ok(game.barricades.every(wall=>Math.abs(unit.x-wall.x)>=wall.halfWidth+radius-1e-6));
+      paths.add(Math.abs(unit.x)<1 ? 'gap' : Math.sign(unit.x));
+    }
+  }
+  assert.ok(paths.has('gap') && paths.size>1,'the group uses the gap and at least one exterior route');
+  assert.ok(units.every(unit=>unit.squad===crowd.id && unit.order==='waiting'));
+  assert.ok(units.every(unit=>Math.hypot(unit.x-crowd.x,unit.z-crowd.z)<5));
+  assert.ok(averageNearestDistance()>freeSpacing(radius)-.12);
+});
+
+test('a friendly squad in combat stays in place while the moving Line takes both flanks',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:47}), blocker=sendSquad(game,{z:33,formation:'free',type:'archer',hold:true});
+  enemyArcher(game,1,13,33);
+  for (const unit of squadUnits(game,blocker)) unit.hit=100;
+  const result=alliedPassage(game,mover,blocker,{x:0,z:20});
+  assert.ok(blocker.engaged);
+  assert.ok(result.displaced<.001);
+  assert.deepEqual([...result.flank].sort(),[-1,1]);
+});
+
+test('a Line of planted pikes stays rigid as allies go around it',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:47});
+  game.villages[0].soldier.level=3;
+  assert.ok(chooseSpecialization(game,0,'soldier','pikeman'));
+  const blocker=sendSquad(game,{z:33,level:3});
+  assert.ok(setPikes(game,0,blocker.id,true));
+  const result=alliedPassage(game,mover,blocker,{x:0,z:20});
+  assert.ok(result.displaced<.001);
+  assert.deepEqual([...result.flank].sort(),[-1,1]);
+  assert.ok(squadUnits(game,blocker).every(unit=>unit.planted));
+});
+
+for (const formation of ['free','line','block']) {
+  test(`two opposing allied ${formation} squads resume their own orders after meeting`,()=>{
+    const game=create();
+    const a=sendSquad(game,{z:49,formation}), b=sendSquad(game,{z:22,formation});
+    assert.ok(rallySquads(game,0,[a.id],0,21));
+    assert.ok(rallySquads(game,0,[b.id],0,49));
+    let overlap=0, slowest=Infinity, previousA=a.z, previousB=b.z;
+    for (let i=0;i<850;i++) {
+      step(game,.05);
+      if (i%10===9) {
+        if (Math.abs(a.z-b.z)<5) slowest=Math.min(slowest,previousA-a.z,b.z-previousB);
+        previousA=a.z;
+        previousB=b.z;
+      }
+      for (const first of squadUnits(game,a)) for (const second of squadUnits(game,b)) {
+        overlap=Math.max(overlap,2*troopStats('soldier').radius-Math.hypot(first.x-second.x,first.z-second.z));
+      }
+    }
+    assert.ok(overlap<(formation==='block' ? .002 : .135),`maximum overlap: ${overlap}`);
+    if (formation!=='block') assert.ok(slowest>.4,`slowest half-second advance: ${slowest}`);
+    assert.ok(Math.abs(a.z-21)<3.5 && Math.abs(b.z-49)<3.5,`centers: ${a.z}, ${b.z}`);
+    assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  });
+}
+
+test('a Block clears two closely spaced Blocks while retaining its ranks',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:49,formation:'block'});
+  const rear=sendSquad(game,{z:37,formation:'block'}), front=sendSquad(game,{z:30,formation:'block'});
+  station(game,rear);
+  station(game,front);
+  const result=alliedPassage(game,mover,rear,{x:0,z:20},1000);
+  assert.ok(result.deformation<.2);
+  assert.equal(result.flank.size,1);
+});
+
+test('a Block chooses the open flank when a second ally occupies the other',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:49,formation:'block'});
+  const blocker=sendSquad(game,{z:34,formation:'block'}), flank=sendSquad(game,{x:6.5,z:34,formation:'block'});
+  station(game,blocker);
+  station(game,flank);
+  const result=alliedPassage(game,mover,blocker,{x:0,z:20},850);
+  assert.deepEqual([...result.flank],[-1]);
+  assert.ok(result.deformation<.2);
+});
+
+test('a blocked detour holds a rigid formation until a path opens',()=>{
+  const game=create();
+  const mover=sendSquad(game,{x:29,z:48,formation:'block'}), blocker=sendSquad(game,{x:29,z:33,formation:'block'});
+  station(game,blocker);
+  game.barricades.push({id:++game.serial,team:0,x:0,z:33,halfWidth:25,halfDepth:2,hp:100});
+  assert.ok(rallySquads(game,0,[mover.id],29,21));
+  tick(game,360);
+  assert.ok(squadUnits(game,mover).every(unit=>unit.z>36.2));
+  assert.ok(mover.cohesive && blocker.cohesive);
+  game.barricades=[];
+  tick(game,500);
+  assert.ok(Math.abs(mover.z-21)<.2);
+  assert.ok(mover.cohesive && blocker.cohesive);
+});
+
+test('a new order releases the stationary squad before the passage finishes',()=>{
+  const game=create();
+  const mover=sendSquad(game,{z:46}), blocker=sendSquad(game,{z:32});
+  station(game,blocker);
+  assert.ok(rallySquads(game,0,[mover.id],0,21));
+  const initial=squadUnits(game,blocker).map(({x,z})=>({x,z}));
+  tick(game,120);
+  assert.ok(squadUnits(game,blocker).some((unit,i)=>Math.abs(unit.x-initial[i].x)>.5));
+  assert.ok(rallySquads(game,0,[mover.id],0,50));
+  tick(game,300);
+  assert.ok(Math.abs(mover.z-50)<.2);
+  assert.ok(blocker.cohesive);
+  assert.ok(squadUnits(game,blocker).every(unit=>Math.abs(unit.x)<4.7));
+});
 test('economy preserves old and trained stock, placement, house level and upgrade progress',()=>{
   const game=create();
   step(game,23);
@@ -157,27 +621,52 @@ for (const gapAtThreshold of [2.99,3]) {
   });
 }
 
-test('merge needs a continuous 2 s at the border, explicit order, and preserves every unit',()=>{
+test('adjacent archers merge on an explicit order and preserve every unit',()=>{
   const game=create();
   const a=sendSquad(game,{type:'archer',count:10,hold:true});
   const b=sendSquad(game,{type:'archer',count:12,x:8.84,hold:true,level:3});
   const order=()=>mergeSquads(game,0,a.id,b.id);
-  tick(game,39);
-  assert.equal(order().ok,false);
   tick(game,1);
   assert.equal(game.squads.length,2);
-  assert.deepEqual(game.mergeable,[[a.id,b.id]]);
-  b.ids.forEach(id=>{game.units.find(unit=>unit.id===id).x+=.01;});
-  assert.equal(order().ok,false);
-  tick(game,1);
-  align(game,b);
-  tick(game,40);
   Object.assign(game.units[0],{hp:8,hit:.37});
   const before=game.units.map(unit=>({...unit}));
   assert.ok(order().ok);
   assert.equal(game.squads.length,1);
   assert.equal(game.squads[0].hold,true);
   assert.deepEqual(game.units,before.map(unit=>({...unit,squad:game.squads[0].id})));
+});
+
+for (const formation of ['free','line']) {
+  test(`distant holding archers regroup in ${formation} without moving the receiving squad`,()=>{
+    const game=create(), host=hostOrders(0,0);
+    const a=sendSquad(game,{type:'archer',x:-14,hold:true,formation});
+    const b=sendSquad(game,{type:'archer',x:14,hold:true,formation});
+    const aUnits=squadUnits(game,a), positions=aUnits.map(({x,z})=>({x,z}));
+    const bUnits=squadUnits(game,b);
+    const order={id:1,round:0,action:'merge',squads:[a.id,b.id]};
+    const result=host(game,order);
+    assert.ok(result.ok);
+    assert.equal(result.squadId,undefined);
+    assert.equal(game.squads.length,2);
+    for (let i=0;i<420 && game.squads.length===2;i++) {
+      assert.deepEqual(aUnits.map(({x,z})=>({x,z})),positions);
+      tick(game,1);
+    }
+    assert.equal(game.squads.length,1);
+    assert.equal(game.squads[0].ids.length,20);
+    assert.ok(bUnits.every(unit=>unit.hold));
+    assert.deepEqual(game.pendingMerges,[]);
+  });
+}
+
+test('a rally replaces a pending merge for the whole selection',()=>{
+  const game=create();
+  const a=sendSquad(game,{x:-14}), b=sendSquad(game,{x:14});
+  assert.ok(mergeSquads(game,0,a.id,b.id).ok);
+  assert.ok(rallySquads(game,0,[b.id],12,33));
+  tick(game,100);
+  assert.equal(game.squads.length,2);
+  assert.deepEqual(game.pendingMerges,[]);
 });
 
 test('merge allows mixed levels and rejects incompatible posture or newly acquired targets',()=>{
@@ -202,9 +691,6 @@ test('manual fusion joins a neighboring chain of three infantry formations over 
   const free=sendSquad(game,{formation:'free',x:6});
   for (const group of [line,block,free]) station(game,group);
   const ids=[line.id,block.id,free.id];
-  tick(game,39);
-  assert.equal(mergeSelectedSquads(game,0,ids).ok,false);
-  tick(game,2);
   assert.equal(game.squads.length,3);
   const result=mergeSelectedSquads(game,0,ids);
   assert.ok(result.ok,JSON.stringify(result));
@@ -354,13 +840,14 @@ test('a manual rally overrides a remnant on its way to reinforce an ally',()=>{
 });
 
 for (const team of [0,1]) {
-  test(`a Line turns gradually toward a lateral rally and keeps its final heading (team ${team})`,()=>{
+  test(`a Line reassigns ranks on a long lateral rally and keeps its final axis (team ${team})`,()=>{
     const game=create(), line=sendSquad(game,{team});
     const goal={x:14,z:line.z};
     assert.ok(rallySquads(game,team,[line.id],goal.x,goal.z));
     const members=squadUnits(game,line), previous=members.map(unit=>({x:unit.x,z:unit.z}));
+    const previousRanks=[...line.ids];
     tick(game,1);
-    assert.ok(Math.abs(line.angle)>0 && Math.abs(line.angle)<.09);
+    assert.notDeepEqual(line.ids,previousRanks);
     assert.ok(members.every((unit,i)=>Math.hypot(unit.x-previous[i].x,unit.z-previous[i].z)<=.106));
     tick(game,260);
     assert.ok(Math.abs(line.angle-(team ? Math.PI/2 : -Math.PI/2))<.03);
@@ -386,11 +873,30 @@ test('a formed squad stops short of an edge with room for its rotated ranks',()=
   assert.equal(line.angle,rotation);
 });
 
+for (const [formation,x,z] of [['line',4,25],['line',0,29],['line',0,44],['block',16,25]]) {
+  test(`${formation} keeps its ranks moving toward ${x}, ${z}`,()=>{
+    const game=create(), squad=sendSquad(game,{formation});
+    const ranks=[...squad.ids], angle=squad.angle??0;
+    assert.ok(rallySquads(game,0,[squad.id],x,z));
+    tick(game,240);
+    assert.deepEqual(squad.ids,ranks);
+    assert.equal(squad.angle??0,angle);
+    assert.ok(Math.hypot(squad.x-x,squad.z-z)<.15);
+    assert.ok(squad.cohesive);
+    if (formation==='block') assert.ok(squadUnits(game,squad).every(unit=>Math.sin(unit.heading)>.9));
+  });
+}
+
 test('advancing archer squads can merge and continue moving',()=>{
   const game=create();
   const a=sendSquad(game,{type:'archer',count:2,x:-1.5});
   const b=sendSquad(game,{type:'archer',count:2,x:1.5});
   tick(game,40);
+  for (const unit of squadUnits(game,b)) {
+    unit.order='waiting';
+    unit.rallyX=unit.x;
+    unit.rallyZ=unit.z;
+  }
   const merge=mergeSquads(game,0,a.id,b.id);
   assert.ok(merge.ok);
   const merged=game.squads.find(group=>group.id===merge.squadId);

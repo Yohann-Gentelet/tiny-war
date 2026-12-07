@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=rally-orders1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=allied-crossings1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -564,9 +564,9 @@ export function battlefield(canvas){
    }
    return closest;
  },
- project(x,z,y=0){
+ project(x,z,y=0,clip=true){
    screenVector.set(x,y,z).project(camera);
-   if (Math.abs(screenVector.x)>.995 || Math.abs(screenVector.y)>.995) return null;
+   if (clip && (Math.abs(screenVector.x)>.995 || Math.abs(screenVector.y)>.995)) return null;
    return {x:(screenVector.x+1)*canvas.clientWidth/2,y:(1-screenVector.y)*canvas.clientHeight/2};
  },
  point(e){ray.setFromCamera(screenPoint(e),camera);return ray.ray.intersectPlane(plane,new T.Vector3());}};

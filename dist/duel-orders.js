@@ -2,16 +2,15 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
   setPikes, ungroupSquad, upgrade
-} from './game.js?v=rally-orders1';
+} from './game.js?v=allied-crossings1';
 
-export const RULES_VERSION = 8;
+export const RULES_VERSION = 9;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
   redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target),
   rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),
-  attack:(game,team,m)=>attackSquads(game,team,m.squads,m.target),
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
   group:(game,team,m)=>groupSquads(game,team,m.squad,m.target),
   ungroup:(game,team,m)=>ungroupSquad(game,team,m.squad),
@@ -36,6 +35,9 @@ export function executeOrder(game,team,order) {
         ? mergeSquads(game,team,order.first,order.second) : mergeSelectedSquads(game,team,order.squads);
     case 'reform':
       return reform(game,team,order.squad,order.formation);
+    case 'attack':
+      return game.passiveCombat ? {ok:false,reason:'Combat is disabled in passive mode.'}
+        : {ok:attackSquads(game,team,order.squads,order.target)};
     default: {
       if (typeof order.action!=='string' || !Object.hasOwn(fieldCommands,order.action)) return {ok:false,reason:'Unknown order.'};
       return {ok:fieldCommands[order.action](game,team,order)};
