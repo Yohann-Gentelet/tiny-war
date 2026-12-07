@@ -19,13 +19,14 @@ function reserve(game, team, type, count = troopStats(type).size) {
   return house;
 }
 
-test('a squad can reform into Square, Line and Free', () => {
+test('a squad reforms into existing formations and rejects an unknown formation', () => {
   const game = create();
   reserve(game, 1, 'soldier', 9);
   assert.ok(deploy(game, 1, 0, -26));
   const [squad] = game.squads;
   advance(game, 2);
-  for (const formation of ['square','line','free']) {
+  assert.equal(reform(game,1,squad.id,'square').ok,false);
+  for (const formation of ['block','line','free']) {
     const result=reform(game,1,squad.id,formation);
     assert.ok(result.ok,result.reason);
     assert.equal(squad.formation,formation);

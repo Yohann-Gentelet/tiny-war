@@ -1,6 +1,5 @@
 export const formations = {
   free: {label:'Free', description:'Fits around obstacles. Troops advance independently.', speed:1},
-  square: {label:'Square', description:'Moves in a compact square of ranks.', speed:1},
   line: {label:'Line', description:'Covers a wider front. Needs more room to deploy.', speed:1},
   block: {label:'Block', description:'Slower march. Tight ranks resist melee.', speed:.88}
 };
