@@ -1,14 +1,16 @@
 import {
-  chooseSpecialization, deploy, mergeSquads, orderEscort, placeBarricade, previewDeploy,
-  redirect, reform, rushTraining, setPikes, upgrade
-} from './game.js?v=combined1';
+  attackSquads, chooseSpecialization, deploy, mergeSelectedSquads, mergeSquads, orderEscort, placeBarricade, previewDeploy,
+  rallySquads, redirect, reform, rushTraining, setPikes, upgrade
+} from './game.js?v=orders4';
 
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
   redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave),
+  rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),
+  attack:(game,team,m)=>attackSquads(game,team,m.squads,m.target),
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
   pikes:(game,team,m)=>setPikes(game,team,m.squad,m.planted),
   barricade:(game,team,m)=>placeBarricade(game,team,m.squad,m.x,m.z,m.orientation)
@@ -27,7 +29,8 @@ export function executeOrder(game,team,order) {
       return {ok,reason:ok ? '' : 'That upgrade is unavailable.'};
     }
     case 'merge':
-      return mergeSquads(game,team,order.first,order.second);
+      return order.squads===undefined
+        ? mergeSquads(game,team,order.first,order.second) : mergeSelectedSquads(game,team,order.squads);
     case 'reform':
       return reform(game,team,order.squad,order.formation);
     default: {

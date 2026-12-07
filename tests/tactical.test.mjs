@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {create as createMatch, deploy, mergeSquads, previewDeploy, redirect, reform, snapshot, step, troopStats, upgrade} from '../dist/game.js';
+import {attackSquads, create as createMatch, deploy, mergeSelectedSquads, mergeSquads, previewDeploy,
+  rallySquads, redirect, reform, snapshot, step, troopStats, upgrade} from '../dist/game.js';
 import {hostOrders} from '../dist/duel-orders.js';
 import {rankStep} from '../dist/formations.js';
 
@@ -44,6 +45,15 @@ function align(game,squad) {
   }
 }
 
+function squadUnits(game,squad) {
+  return game.units.filter(unit=>unit.squad===squad.id);
+}
+
+function station(game,squad) {
+  for (const unit of squadUnits(game,squad)) {
+    Object.assign(unit,{order:'waiting',destination:'point',rallyX:squad.x,rallyZ:squad.z});
+  }
+}
 test('economy preserves old and trained stock, placement, house level and upgrade progress',()=>{
   const game=create();
   step(game,23);
@@ -169,8 +179,8 @@ test('merge needs a continuous 2 s at the border, explicit order, and preserves 
   assert.deepEqual(game.units,before.map(unit=>({...unit,squad:game.squads[0].id})));
 });
 
-test('merge accepts the exact higher-level cap and rejects one extra, posture and changed combat',()=>{
-  for (const [extra,hold,combat,expected] of [[0,true,false,true],[1,true,false,false],[0,false,false,false],[0,true,true,false]]) {
+test('merge allows mixed levels and rejects incompatible posture or newly acquired targets',()=>{
+  for (const [extra,hold,combat,expected] of [[0,true,false,true],[1,true,false,true],[0,false,false,false],[0,true,true,false]]) {
     const game=create();
     const a=sendSquad(game,{type:'archer',count:14,hold:true});
     const b=sendSquad(game,{type:'archer',count:12+extra,x:9,hold,level:4});
@@ -182,6 +192,197 @@ test('merge accepts the exact higher-level cap and rejects one extra, posture an
     const result=mergeSquads(game,0,a.id,b.id);
     assert.equal(result.ok,expected,JSON.stringify(result));
   }
+});
+
+test('manual fusion joins a neighboring chain of three infantry formations over 40 soldiers',()=>{
+  const game=create();
+  const line=sendSquad(game,{x:-8});
+  const block=sendSquad(game,{formation:'block'});
+  const free=sendSquad(game,{formation:'free',x:6});
+  for (const group of [line,block,free]) station(game,group);
+  const ids=[line.id,block.id,free.id];
+  tick(game,39);
+  assert.equal(mergeSelectedSquads(game,0,ids).ok,false);
+  tick(game,2);
+  assert.equal(game.squads.length,3);
+  const result=mergeSelectedSquads(game,0,ids);
+  assert.ok(result.ok,JSON.stringify(result));
+  assert.equal(game.squads[0].formation,'line');
+  assert.equal(game.squads[0].ids.length,60);
+  assert.ok(game.units.every(unit=>unit.squad===result.squadId));
+});
+
+test('the 100-troop limit applies to the whole merge order',()=>{
+  const game=create();
+  const first=sendSquad(game,{count:51,x:-11}), second=sendSquad(game,{count:50,x:11});
+  const result=mergeSelectedSquads(game,0,[first.id,second.id]);
+  assert.match(result.reason,/100/);
+  assert.equal(game.squads.length,2);
+});
+
+test('mixed troop types receive one validated rally order and remain separate',()=>{
+  const game=create(), host=hostOrders(0,0);
+  const line=sendSquad(game,{x:-5}), cavalry=sendSquad(game,{type:'cavalry',x:5});
+  const enemy=sendSquad(game,{team:1,x:5});
+  const squads=[line.id,cavalry.id], before=game.units.map(unit=>unit.order);
+  const order={id:1,round:0,action:'rally',squads:[...squads,enemy.id],x:0,z:30};
+  assert.equal(host(game,order).ok,false);
+  assert.deepEqual(game.units.map(unit=>unit.order),before);
+  assert.equal(mergeSelectedSquads(game,0,squads).ok,false);
+  assert.ok(host(game,{...order,id:2,squads}).ok);
+  assert.equal(game.squads.length,3);
+  assert.ok(game.units.filter(unit=>unit.team===0).every(unit=>Math.abs(unit.rallyX)<10 && unit.rallyZ===30));
+  assert.notEqual(squadUnits(game,line)[0].rallyX,squadUnits(game,cavalry)[0].rallyX);
+  assert.ok(squadUnits(game,enemy).every(unit=>unit.rallyX===undefined));
+});
+
+for (const team of [0,1]) {
+  test(`both wings engage a Block and remain in their Line (team ${team})`,()=>{
+    const game=create(), line=sendSquad(game,{team}), block=sendSquad(game,{team:1-team,formation:'block'});
+    const direction=team ? -1 : 1;
+    line.z=4*direction;
+    block.z=-1*direction;
+    align(game,line);
+    align(game,block);
+    for (const unit of squadUnits(game,block)) unit.hp=100;
+    const [left,right]=[squadUnits(game,line).find(unit=>unit.x<-4.6),squadUnits(game,line).find(unit=>unit.x>4.6)];
+    let leftFought=false, rightFought=false;
+    for (let i=0;i<70;i++) {
+      tick(game,1);
+      leftFought ||= left.hit>0;
+      rightFought ||= right.hit>0;
+    }
+    assert.ok(leftFought && rightFought);
+    assert.ok(Math.abs(left.x+4.64)>.2 && Math.abs(right.x-4.64)>.2);
+    assert.equal(game.squads.filter(squad=>squad.team===team).length,1);
+    assert.equal(left.squad,line.id);
+    assert.equal(right.squad,line.id);
+    assert.ok(line.cohesive);
+  });
+}
+
+test('a soldier prioritizes the engaged Block over a nearer independent enemy',()=>{
+  const game=create(), line=sendSquad(game), block=sendSquad(game,{team:1,formation:'block'});
+  Object.assign(line,{x:0,z:3.5});
+  Object.assign(block,{x:0,z:-1});
+  align(game,line);
+  align(game,block);
+  tick(game,7);
+  const opponents=squadUnits(game,block);
+  const attacker=squadUnits(game,line).find(unit=>opponents.some(foe=>Math.hypot(unit.x-foe.x,unit.z-foe.z)<=1.12+1e-8));
+  assert.ok(attacker);
+  for (const unit of squadUnits(game,line)) unit.hit=100;
+  attacker.hit=0;
+  const nearest=enemyArcher(game,1,attacker.x+.5,attacker.z+.5);
+  const before=opponents.reduce((total,foe)=>total+foe.hp,0);
+  tick(game,1);
+  assert.equal(nearest.hp,100);
+  assert.ok(opponents.reduce((total,foe)=>total+foe.hp,0)<before);
+});
+
+test('an infantry squad leaves its station together to retaliate against ranged damage',t=>{
+  t.mock.method(Math,'random',()=>.99);
+  const game=create(), line=sendSquad(game,{count:9});
+  line.z=20;
+  align(game,line);
+  station(game,line);
+  const shooter=enemyArcher(game,1,0,7);
+  shooter.hit=0;
+  tick(game,25);
+  assert.ok(squadUnits(game,line).some(unit=>unit.hp<20));
+  assert.ok(squadUnits(game,line).every(unit=>unit.z<21));
+  tick(game,150);
+  assert.ok(shooter.hp<100);
+  assert.equal(game.squads.filter(squad=>squad.team===0).length,1);
+  assert.ok(squadUnits(game,line).every(unit=>unit.z<11));
+});
+
+test('a later projectile cannot divert an explicit group attack',()=>{
+  const game=create(), line=sendSquad(game,{count:9});
+  const chosen=enemyArcher(game,1,-9,21), shooter=enemyArcher(game,1,0,12);
+  const victim=squadUnits(game,line)[0];
+  assert.ok(attackSquads(game,0,[line.id],chosen.id));
+  game.arrows.push({target:victim.id,team:1,damage:2,end:.05,source:shooter.id,sourceSquad:shooter.squad});
+  tick(game,140);
+  assert.ok(chosen.hp<100);
+  assert.equal(shooter.hp,100);
+});
+
+test('a residual squad rejoins the closest compatible ally and leaves an intact cavalry lot alone',()=>{
+  const game=create();
+  const source=sendSquad(game,{formation:'free',x:0});
+  const near=sendSquad(game,{formation:'free',x:8,z:26});
+  const far=sendSquad(game,{formation:'free',x:-18});
+  const cavalry=sendSquad(game,{type:'cavalry',formation:'free',x:17,z:22});
+  const otherCavalry=sendSquad(game,{type:'cavalry',formation:'free',x:23,z:22});
+  for (const group of [source,near,far,cavalry,otherCavalry]) station(game,group);
+  const members=squadUnits(game,source), survivors=members.slice(0,3);
+  for (const unit of members.slice(3)) unit.hp=0;
+  tick(game,35);
+  assert.ok(survivors.every(unit=>unit.squad===source.id));
+  tick(game,130);
+  assert.ok(survivors.every(unit=>unit.squad===near.id));
+  assert.equal(far.ids.length,20);
+  assert.ok(game.squads.includes(cavalry) && game.squads.includes(otherCavalry));
+});
+
+test('a remnant holds its order when no compatible reinforcement exists',()=>{
+  const game=create(), source=sendSquad(game,{formation:'free'});
+  const archers=sendSquad(game,{type:'archer',x:8,hold:true});
+  station(game,source);
+  for (const unit of squadUnits(game,source).slice(2)) unit.hp=0;
+  tick(game,120);
+  assert.equal(source.ids.length,2);
+  assert.equal(archers.ids.length,10);
+  assert.ok(squadUnits(game,source).every(unit=>unit.order==='waiting'));
+});
+
+test('a manual rally overrides a remnant on its way to reinforce an ally',()=>{
+  const game=create(), source=sendSquad(game,{formation:'free'});
+  const ally=sendSquad(game,{formation:'free',x:10,z:30});
+  station(game,source);
+  station(game,ally);
+  for (const unit of squadUnits(game,source).slice(3)) unit.hp=0;
+  tick(game,53);
+  const before=source.x;
+  assert.ok(rallySquads(game,0,[source.id],-12,30));
+  tick(game,65);
+  assert.ok(source.x<before-3);
+  assert.equal(source.ids.length,3);
+  assert.equal(ally.ids.length,20);
+});
+
+for (const team of [0,1]) {
+  test(`a Line turns gradually toward a lateral rally and keeps its final heading (team ${team})`,()=>{
+    const game=create(), line=sendSquad(game,{team});
+    const goal={x:14,z:line.z};
+    assert.ok(rallySquads(game,team,[line.id],goal.x,goal.z));
+    const members=squadUnits(game,line), previous=members.map(unit=>({x:unit.x,z:unit.z}));
+    tick(game,1);
+    assert.ok(Math.abs(line.angle)>0 && Math.abs(line.angle)<.09);
+    assert.ok(members.every((unit,i)=>Math.hypot(unit.x-previous[i].x,unit.z-previous[i].z)<=.106));
+    tick(game,260);
+    assert.ok(Math.abs(line.angle-(team ? Math.PI/2 : -Math.PI/2))<.03);
+    assert.ok(Math.hypot(line.x-goal.x,line.z-goal.z)<.15);
+    const facing=line.angle;
+    tick(game,40);
+    assert.equal(line.angle,facing);
+    assert.ok(line.cohesive);
+    assert.ok(Math.max(...members.map(unit=>unit.z))-Math.min(...members.map(unit=>unit.z))>9);
+  });
+}
+
+test('a formed squad stops short of an edge with room for its rotated ranks',()=>{
+  const game=create(), line=sendSquad(game,{x:19});
+  assert.ok(rallySquads(game,0,[line.id],31.8,45));
+  tick(game,420);
+  assert.ok(line.cohesive);
+  assert.ok(line.x<31.4 && line.z>42);
+  const members=squadUnits(game,line);
+  assert.ok(members.every(unit=>unit.x<=31.48+1e-8 && unit.order==='waiting'));
+  const rotation=line.angle;
+  tick(game,30);
+  assert.equal(line.angle,rotation);
 });
 
 test('advancing archer squads can merge and continue moving',()=>{
