@@ -1,4 +1,4 @@
-import {assignSlots, formations, formationSlots, rankStep, supportsFormation} from './formations.js?v=squad-wheel2';
+import {assignSlots, formations, formationSlots, rankStep, supportsFormation} from './formations.js?v=squad-wheel3';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,

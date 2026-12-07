@@ -1,12 +1,12 @@
 import {create, step, snapshot, CASTLE_HP, DEPLOY_LINE, W, H, troopStats, squadCount, deploymentPreview,
-  rallyGoal, sameTroopGroup, movementSquads, TOWER_CAPTURE_TIME, barricadePreview} from './game.js?v=squad-wheel2';
+  rallyGoal, sameTroopGroup, movementSquads, TOWER_CAPTURE_TIME, barricadePreview} from './game.js?v=squad-wheel3';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
-import {formations, formationSlots, supportsFormation} from './formations.js?v=squad-wheel2';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-wheel2';
-import {battlefield} from './art.js?v=squad-wheel2';
-import {village, updateVillage, squadKeys} from './village.js?v=squad-wheel2';
+import {formations, formationSlots, supportsFormation} from './formations.js?v=squad-wheel3';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-wheel3';
+import {battlefield} from './art.js?v=squad-wheel3';
+import {village, updateVillage, squadKeys} from './village.js?v=squad-wheel3';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=squad-wheel2';
+import {createOpponent} from './opponent.js?v=squad-wheel3';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
@@ -53,13 +53,11 @@ const commandFailures = {
   barricade:'Choose a clear footprint near your engineers.'
 };
 const squadActions = {
-  move: {label:'Move squad', icon:'M12 3v18M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3'},
   escort: {label:'Escort', icon:'M12 3l7 3v5c0 4-2 7-7 10-5-3-7-6-7-10V6z M9 12l2 2 4-4'},
   plant: {label:'Plant pikes', icon:'M3 20h18 M5 17l6-10 m-4 1 4-1 1 4 M12 17l6-10 m-4 1 4-1 1 4'},
   unplant: {label:'Raise pikes', icon:'M8 20V4 M5 7l3-3 3 3 M16 20V4 M13 7l3-3 3 3'},
   barricade: {label:'Build barricade', icon:'M5 20V6l2-3 2 3v14z M15 20V6l2-3 2 3v14z M3 9h2m4 0h6m4 0h2 M3 15h2m4 0h6m4 0h2'},
   free: {label:'Free formation', shape:true, icon:'M5 5h1 M12 9h1 M19 5h1 M4 15h1 M10 19h1 M18 15h1'},
-  square: {label:'Square formation', shape:true, icon:'M6 6h1 M12 6h1 M18 6h1 M6 12h1 M12 12h1 M18 12h1 M6 18h1 M12 18h1 M18 18h1'},
   block: {label:'Block formation', shape:true, icon:'M8 4h1 M15 4h1 M8 9h1 M15 9h1 M8 14h1 M15 14h1 M8 19h1 M15 19h1'},
   line: {label:'Line formation', shape:true, icon:'M4 12h1 M9 12h1 M14 12h1 M19 12h1'},
   group: {label:'Group with another squad', icon:'M10 7H4v10h6 M14 7h6v10h-6 M8 12h8'},
@@ -117,7 +115,6 @@ function deploymentHint(preview) {
     if (squadSelection.action==='escort') return 'Choose the friendly squad to escort.';
     if (squadSelection.action==='group') return 'Choose a friendly squad to group with.';
     if (squadSelection.action==='barricade') return 'Choose a clear spot near your engineers.';
-    if (squadSelection.action==='move') return 'Choose a rally point, tower, or castle.';
     return 'Choose a squad action.';
   }
   if (preview.goal) return preview.goal.destination==='point' ? 'Release to rally here.' : 'Release to order troops to '+destinationName(preview.goal.destination)+'.';
@@ -422,7 +419,7 @@ function updateSquadWheel(squad,record) {
   const point=renderer.project(center.x/squad.length,center.z/squad.length,.8)
     ?? renderer.project(anchor.x,anchor.z,.8);
   if (!point) return cancelFieldOrder();
-  const options=['move'];
+  const options=[];
   if (anchor.role==='shieldbearer') options.push('escort');
   if (anchor.role==='pikeman') options.push(anchor.planting ? 'unplant' : 'plant');
   if (squad.some(unit=>unit.role==='engineer' && unit.engineerReady)) options.push('barricade');
@@ -475,11 +472,11 @@ function rotatePlacement() {
 }
 rotateBarricade.onclick=rotatePlacement;
 
-function moveSquad(unit,point,selection) {
+function moveSquad(unit,point) {
   const goal=point && rallyGoal(game,team,point.x,point.z);
   if (!goal) return note(commandFailures.redirect);
   issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z},
-    goal.destination==='point' ? 'Rally point set.' : 'Troops ordered to '+destinationName(goal.destination)+'.',selection);
+    goal.destination==='point' ? 'Rally point set.' : 'Troops ordered to '+destinationName(goal.destination)+'.');
 }
 function fieldClick(e) {
   if (!canDeploy()) return;
@@ -490,13 +487,12 @@ function fieldClick(e) {
     const point=pointAt(e);
     if (!point) return;
     const squad=unit.squad;
-    if (action==='move') moveSquad(unit,point,squadSelection);
-    else if (action==='escort' || action==='group') {
+    if (action==='escort' || action==='group') {
       const target=friendlySquadAt(e);
       if (!target || target.squad===squad || (action==='group' && movementSquads(game,team,squad).includes(target.squad))) {
         return note(commandFailures[action]);
       }
-      const success=action==='group' ? 'Move any squad in the group to order them together.' : undefined;
+      const success=action==='group' ? 'Drag any squad in the group to rally them together.' : undefined;
       issue(action,{squad,target:target.squad},success,squadSelection);
     } else if (action==='barricade') {
       const {x,z}=point;
@@ -521,7 +517,7 @@ function fieldClick(e) {
 function groupHighlight(unit) {
   return {troopGroup:unit,movementSquads:new Set(movementSquads(game,team,unit.squad))};
 }
-function fieldPreview(squad) {
+function fieldPreview() {
   if (!renderer || !canDeploy()) return {};
   if (gesture?.moved && gesture.unit) {
     const {unit,point}=gesture;
@@ -535,14 +531,9 @@ function fieldPreview(squad) {
   const hoverPoint=hover && pointAt(hover);
   if (squadSelection) {
     const {unit,action,orientation}=squadSelection;
-    const origin=squad.find(other=>other.id===unit.id) ?? squad[0];
-    const highlight=action==='move' ? groupHighlight(origin) : {fieldSquad:unit.squad};
+    const highlight={fieldSquad:unit.squad};
     if (action==='barricade' && hoverPoint) {
       return {...highlight,barricade:barricadePreview(game,team,unit.squad,hoverPoint.x,hoverPoint.z,orientation)};
-    }
-    if (action==='move' && hoverPoint) {
-      const goal=rallyGoal(game,team,hoverPoint.x,hoverPoint.z);
-      return goal ? {...highlight,goal,route:[origin,goal]} : {...highlight,blocked:hoverPoint};
     }
     return highlight;
   }
@@ -902,7 +893,7 @@ function frame(now) {
     squad=game.units.filter(unit=>unit.squad===id && unit.team===team && unit.hp>0);
     if (!canDeploy() || !record || !squad.length || (squadSelection.action==='barricade' && !squad.some(unit=>unit.engineerReady))) cancelFieldOrder();
   }
-  const preview=fieldPreview(squad);
+  const preview=fieldPreview();
   updateDeployment(preview);
   renderer?.draw(game,team,preview,updateInspection());
   updateSquadWheel(squad,record);

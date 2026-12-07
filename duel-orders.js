@@ -1,9 +1,9 @@
 import {
   chooseSpecialization, deploy, groupSquads, mergeSquads, orderEscort, placeBarricade, previewDeploy,
   redirect, reform, rushTraining, setPikes, ungroupSquad, upgrade
-} from './game.js?v=squad-wheel2';
+} from './game.js?v=squad-wheel3';
 
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),
