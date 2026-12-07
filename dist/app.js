@@ -125,11 +125,11 @@ function deploymentHint(preview) {
   }
   if (gesture?.moved && gesture.unit && gesture.pointerType==='mouse') return 'Right-click to add a waypoint. Release left click to order the squad.';
   if (preview.goal) return preview.goal.destination==='point' ? 'Release to rally here.' : 'Release to order troops to '+destinationName(preview.goal.destination)+'.';
-  if (inspecting) return inspected.some(id=>game.squads.some(squad=>squad.id===id && squad.team===team))
+  if (inspecting || inspected.length) return selectedAllies().length
     ? 'Click ground to rally, or click an enemy to attack.'
     : 'Click a squad or drag a box around your squads.';
   if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
-  if (!selected) return 'Select a reserve to deploy, or drag a troop to rally.';
+  if (!selected) return 'Drag from open ground to select squads, or select a reserve to deploy.';
   if (!game.villages[team][selected].stock.length) return squadNames[selected]+' selected · Training';
   if (touchAim) return preview.reason ?? 'Tap Deploy squad to confirm the marked positions.';
   if (preview.destination && !preview.hold) return 'Deploy toward '+destinationName(preview.destination)+'.';
@@ -163,7 +163,7 @@ function applyOrderResult(action,{ok,reason,squadId},success,selection) {
   }
   if (action==='deploy') clearAim();
   if (selection && selection===squadSelection) cancelFieldOrder();
-  if (action==='reform' || action==='merge') inspected=[squadId];
+  if (!selection && (inspecting || inspected.length) && (action==='reform' || action==='merge')) inspected=[squadId];
   if (success) note(success);
   return true;
 }
@@ -512,7 +512,7 @@ function fieldClick(e) {
     }
     return;
   }
-  if (inspecting) {
+  if (inspecting || inspected.length) {
     const unit=renderer.troopAt(e,board.getBoundingClientRect(),game.units);
     const own=selectedAllies();
     if (unit?.team===team && unit.squad!==undefined) {
@@ -542,6 +542,7 @@ function groupHighlight(unit) {
 }
 function fieldPreview() {
   if (!renderer || !canDeploy()) return {};
+  if (gesture?.moved && gesture.box) return {};
   if (gesture?.moved && gesture.unit) {
     const {unit,point,waypoints}=gesture;
     const living=game.units.find(other=>other.id===unit.id) ?? game.units.find(other=>sameTroopGroup(other,unit));
@@ -654,10 +655,15 @@ function connectedSelection(squads,pairs) {
 function updateInspection() {
   inspectButton.disabled=!canDeploy();
   inspectButton.setAttribute('aria-pressed',String(inspecting));
-  el('squad-orders').hidden=!inspecting;
-  if (!inspecting) return [];
+  const panel=el('squad-orders');
+  if (!inspecting && !inspected.length) {
+    panel.hidden=true;
+    return [];
+  }
   const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
   inspected=inspected.filter(id=>byId.has(id));
+  panel.hidden=!inspecting && !inspected.length;
+  if (panel.hidden) return [];
   const selection=inspected.map(id=>byId.get(id));
   const squad=selection.length===1 ? selection[0] : null;
   const own=squad?.team===team;
@@ -783,7 +789,7 @@ board.onpointerdown=e=>{
     if (canDeploy() && e.shiftKey && !inspecting) setInspection(true);
   }
   const unit=!middle && canDeploy() && renderer.troopAt(e,board.getBoundingClientRect(),game.units.filter(unit=>unit.team===team));
-  const box=!middle && canDeploy() && inspecting;
+  const box=!middle && canDeploy() && (inspecting || (!unit && e.pointerType==='mouse'));
   if (!unit && !box && zoom===1) return;
   const panning=middle || (!box && !unit && e.pointerType==='touch');
   gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit:box ? null : unit,box,panning,waypoints:[]};
@@ -843,6 +849,11 @@ function selectInBox(e) {
     if (unit.team!==team || unit.squad===undefined || ids.has(unit.squad)) continue;
     const point=renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8);
     if (point && point.x>=left && point.x<=right && point.y>=top && point.y<=bottom) ids.add(unit.squad);
+  }
+  if (ids.size) {
+    selected=null;
+    clearAim();
+    noteUntil=0;
   }
   inspected=[...ids];
 }
