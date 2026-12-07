@@ -1,15 +1,17 @@
 import {
-  chooseSpecialization, deploy, mergeSquads, orderEscort, placeBarricade, previewDeploy,
-  redirect, reform, rushTraining, setPikes, upgrade
-} from './game.js?v=combined1';
+  chooseSpecialization, deploy, groupSquads, mergeSquads, orderEscort, placeBarricade, previewDeploy,
+  redirect, reform, rushTraining, setPikes, ungroupSquad, upgrade
+} from './game.js?v=squad-wheel2';
 
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
   redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave),
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
+  group:(game,team,m)=>groupSquads(game,team,m.squad,m.target),
+  ungroup:(game,team,m)=>ungroupSquad(game,team,m.squad),
   pikes:(game,team,m)=>setPikes(game,team,m.squad,m.planted),
   barricade:(game,team,m)=>placeBarricade(game,team,m.squad,m.x,m.z,m.orientation)
 };

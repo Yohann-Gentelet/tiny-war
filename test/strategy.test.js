@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
-  orderEscort, placeBarricade, redirect, rushTraining, setPikes, setRally, step, troopStats,
+  orderEscort, placeBarricade, redirect, reform, rushTraining, setPikes, setRally, step, troopStats,
   upgrade, upgradeCost, upgradesRemaining
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
+import {executeOrder} from '../dist/duel-orders.js';
 
 function advance(game, seconds) {
   for (let tick = 0; tick < Math.round(seconds / .05); tick++) step(game, .05);
@@ -17,6 +18,38 @@ function reserve(game, team, type, count = troopStats(type).size) {
   house.stock.push({count, trainedAt: game.time});
   return house;
 }
+
+test('a squad can reform into Square, Line and Free', () => {
+  const game = create();
+  reserve(game, 1, 'soldier', 9);
+  assert.ok(deploy(game, 1, 0, -26));
+  const [squad] = game.squads;
+  advance(game, 2);
+  for (const formation of ['square','line','free']) {
+    const result=reform(game,1,squad.id,formation);
+    assert.ok(result.ok,result.reason);
+    assert.equal(squad.formation,formation);
+    advance(game, 4);
+  }
+});
+
+test('group orders link squad moves while keeping each squad and formation', () => {
+  const game = create();
+  for (const [team,x,type] of [[0,-14,'soldier'],[0,14,'archer'],[1,14,'archer']]) {
+    reserve(game,team,type,4);
+    assert.ok(deploy(game,team,x,team ? -27 : 27,type));
+  }
+  const [soldiers,archers,enemy] = game.squads;
+  const move = (squad,z) => executeOrder(game,0,{action:'redirect',unit:squad.ids[0],x:0,z});
+  assert.equal(executeOrder(game,0,{action:'group',squad:soldiers.id,target:enemy.id}).ok,false);
+  assert.ok(executeOrder(game,0,{action:'group',squad:soldiers.id,target:archers.id}).ok);
+  assert.ok(move(archers,21).ok);
+  assert.ok(game.units.filter(unit=>unit.team===0 && !unit.militia).every(unit=>unit.rallyZ===21));
+  assert.equal(game.squads.length,3);
+  assert.ok(executeOrder(game,0,{action:'ungroup',squad:archers.id}).ok);
+  assert.ok(move(soldiers,18).ok);
+  assert.ok(game.units.filter(unit=>unit.squad===archers.id).every(unit=>unit.rallyZ===21));
+});
 
 test('castle militia follow both match clocks with every house locked', () => {
   const game = create();

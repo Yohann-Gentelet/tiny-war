@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,sameTroopGroup,troops} from './game.js?v=combined1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,sameTroopGroup,troops} from './game.js?v=squad-wheel2';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -160,7 +160,8 @@ export function battlefield(canvas){
      for (const {batch,matrix} of troopShapes.get(key)) {
        addTroopPart(batch,worldPart.multiplyMatrices(dummy.matrix,matrix));
      }
-     if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup)) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
+     if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
+       || preview.movementSquads?.has(unit.squad) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
        worldPart.makeTranslation(unit.x,.125,unit.z);
        addTroopPart(troopPart(holdRing,selectedPaint),worldPart);
      }

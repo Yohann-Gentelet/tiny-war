@@ -1,4 +1,4 @@
-import {assignSlots, formations, formationSlots, rankStep, supportsFormation} from './formations.js?v=tactical1';
+import {assignSlots, formations, formationSlots, rankStep, supportsFormation} from './formations.js?v=squad-wheel2';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -324,13 +324,37 @@ export function sameTroopGroup(unit,other) {
     || (unit.squad!==undefined && unit.squad===other.squad)
     || (unit.militia && other.militia && unit.wave!==undefined && unit.wave===other.wave));
 }
+export function movementSquads(s,team,id) {
+  const squad=s.squads.find(group=>group.team===team && group.id===id);
+  if (squad?.moveGroup===undefined) return [];
+  return s.squads.filter(group=>group.team===team && group.moveGroup===squad.moveGroup).map(group=>group.id);
+}
+export function groupSquads(s,team,source,target) {
+  const first=s.squads.find(group=>group.team===team && group.id===source);
+  const second=s.squads.find(group=>group.team===team && group.id===target);
+  if (s.winner!==null || !validTeam(team) || !first || !second || first===second
+    || movementSquads(s,team,source).includes(target)) return false;
+  const ids=new Set([source,target,...movementSquads(s,team,source),...movementSquads(s,team,target)]);
+  const group=first.moveGroup??second.moveGroup??++s.serial;
+  for (const squad of s.squads) if (ids.has(squad.id)) squad.moveGroup=group;
+  return true;
+}
+export function ungroupSquad(s,team,id) {
+  const linked=movementSquads(s,team,id);
+  if (s.winner!==null || linked.length<2) return false;
+  for (const squad of s.squads) {
+    if (squad.id===id || (linked.length===2 && linked.includes(squad.id))) delete squad.moveGroup;
+  }
+  return true;
+}
 export function redirect(s,team,unitId,x,z,squad,wave) {
   if (s.winner!==null || !validTeam(team) || !Number.isSafeInteger(unitId)) return false;
   const goal=rallyGoal(s,team,x,z);
   if (!goal) return false;
   const picked=s.units.find(unit=>unit.team===team && unit.hp>0 && unit.id===unitId)
     ?? {id:unitId,team,squad:Number.isSafeInteger(squad) ? squad : undefined,militia:Number.isFinite(wave),wave};
-  const troops=s.units.filter(unit=>unit.hp>0 && sameTroopGroup(unit,picked));
+  const linked=new Set(movementSquads(s,team,picked.squad));
+  const troops=s.units.filter(unit=>unit.hp>0 && (sameTroopGroup(unit,picked) || (unit.team===team && linked.has(unit.squad))));
   for (const troop of troops) {
     giveOrder(troop,goal.destination,goal.destination==='point');
     troop.hold=false;
@@ -345,8 +369,9 @@ export function redirect(s,team,unitId,x,z,squad,wave) {
       troop.rallyZ=goal.z;
     }
   }
-  const group=s.squads.find(group=>group.id===picked.squad);
-  if (group && troops.length) {
+  const redirected=new Set(troops.map(unit=>unit.squad));
+  for (const group of s.squads) {
+    if (!redirected.has(group.id)) continue;
     group.hold=false;
     runtime(s,group).contactSince.clear();
     removeMergeEligibility(s,group.id);
@@ -542,6 +567,7 @@ function splitWing(s,squad,members,state,began) {
     if (wing.some(i=>members.some((unit,j)=>!began.has(unit.id) && close(i,j)))) continue;
     const anchor=centroid(wing.map(i=>members[i]));
     const group=createSquad(s,squad.team,squad.type,squad.hold,squad.formation,anchor,ids,center(wing).slots);
+    if (squad.moveGroup!==undefined) group.moveGroup=squad.moveGroup;
     for (const i of wing) members[i].squad=group.id;
     group.engaged=true;
     group.cohesive=wing.filter((member,i)=>inRank(group,i,members[member])).length/wing.length>=.75;
@@ -732,6 +758,11 @@ export function mergeSquads(s,team,firstId,secondId) {
     anchor={x:clamp(anchor.x,-W/2+marginX,W/2-marginX),z:clamp(anchor.z,-H/2+marginZ,H/2-marginZ)};
   }
   const merged=createSquad(s,team,first.type,first.hold,first.formation,anchor,[],slots);
+  if (first.moveGroup!==undefined || second.moveGroup!==undefined) {
+    const linked=new Set([...movementSquads(s,team,firstId),...movementSquads(s,team,secondId)]);
+    merged.moveGroup=first.moveGroup??second.moveGroup;
+    for (const squad of s.squads) if (linked.has(squad.id)) squad.moveGroup=merged.moveGroup;
+  }
   const excluded=new Set(members.map(unit=>unit.id));
   if (slots && (members.some(unit=>roleStops(unit) || unit.escort!==undefined)
     || slots.some(([x,z])=>!clearSlot(s,anchor.x+x,anchor.z+z,radius,excluded)))) {
