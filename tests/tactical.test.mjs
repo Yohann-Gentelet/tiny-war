@@ -66,19 +66,20 @@ test('economy preserves old and trained stock, placement, house level and upgrad
   step(game,16);
   for (const team of [0,1]) {
     const sign=team ? -1 : 1, house=game.villages[team].soldier;
-    const trained=house.stock[0];
+    const [starter,trained]=house.stock;
     house.stock.unshift(3);
     game.upgradeCharge[team]=650;
     assert.ok(upgrade(game,team,'soldier'));
     assert.ok(Math.abs(house.progress-14.75/15)<1e-8);
     assert.equal(deploy(game,team,0,sign*56),false);
-    assert.deepEqual(house.stock,[3,trained]);
+    assert.deepEqual(house.stock,[3,starter,trained]);
     const preview=previewDeploy(game,team,32,sign*20);
     assert.ok(preview.ok);
     assert.ok(deploy(game,team,32,sign*20));
     assert.deepEqual(game.units.filter(unit=>unit.team===team).map(({x,z,type})=>({x,z,type})),preview.positions);
     assert.ok(deploy(game,team,10,sign*30));
     assert.equal(game.units.filter(unit=>unit.team===team && unit.level===2).length,23);
+    assert.deepEqual(house.stock,[trained]);
   }
 });
 

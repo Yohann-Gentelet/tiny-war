@@ -2,9 +2,9 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
   setPikes, ungroupSquad, upgrade
-} from './game.js?v=orders5';
+} from './game.js?v=upgrade-bank1';
 
-export const RULES_VERSION = 7;
+export const RULES_VERSION = 8;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),

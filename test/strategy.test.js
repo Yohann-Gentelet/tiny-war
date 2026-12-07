@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
   orderEscort, placeBarricade, redirect, reform, rushTraining, setPikes, setRally, step, troopStats,
-  upgrade, upgradeCost, upgradesRemaining
+  upgrade, upgradeCost, upgradeProgress, upgradesRemaining
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
 import {executeOrder} from '../dist/duel-orders.js';
@@ -89,20 +89,53 @@ test('militia damage earns no charge, even when trained troops hit the same targ
   assert.equal(game.upgradeCharge[0], 4);
 });
 
-test('a rush completes exactly one trained squad at the existing upgrade price', () => {
+test('unlocking any troop gives either team a level-one squad they can deploy immediately', () => {
+  for (const team of [0, 1]) for (const type of ['soldier', 'archer', 'cavalry']) {
+    const game = create();
+    assert.ok(upgrade(game, team, type));
+    const house = game.villages[team][type], count = troopStats(type).size;
+    assert.deepEqual(house, {level: 1, stock: [{count, trainedAt: 0}], progress: 0});
+    assert.ok(deploy(game, team, 0, team ? -30 : 30, type));
+    assert.equal(house.stock.length, 0);
+    assert.equal(game.units.filter(unit => unit.team === team && !unit.militia).length, count);
+  }
+});
+
+test('damage banks multiple upgrades and starts the next before any are spent', () => {
+  const game = create();
+  const progress = () => upgradeProgress(game.upgradeCharge[0], upgradesRemaining(game, 0));
+  assert.deepEqual(progress(), {ready: 1, cost: 650, progress: 0});
+
+  game.arrows.push({target: null, team: 0, damage: 300, end: 0});
+  step(game, .05);
+  assert.deepEqual(progress(), {ready: 1, cost: 650, progress: 300});
+  game.arrows.push({target: null, team: 0, damage: 400, end: 0});
+  step(game, .05);
+  assert.deepEqual(progress(), {ready: 2, cost: 700, progress: 50});
+  assert.equal(game.upgradeCharge[1], 600);
+
+  assert.ok(upgrade(game, 0, 'soldier'));
+  assert.deepEqual(progress(), {ready: 1, cost: 700, progress: 50});
+  assert.ok(upgrade(game, 0, 'archer'));
+  assert.deepEqual(progress(), {ready: 0, cost: 700, progress: 50});
+  assert.equal(upgrade(game, 0, 'cavalry'), false);
+  assert.equal(game.upgradeCharge[0], 50);
+});
+
+test('a rush completes exactly one trained squad and preserves surplus charge', () => {
   const game = create();
   assert.equal(rushTraining(game, 0, 'cavalry'), false);
   assert.ok(upgrade(game, 0, 'cavalry'));
   advance(game, 1);
   const remaining = upgradesRemaining(game, 0);
   const price = upgradeCost(remaining);
-  game.upgradeCharge[0] = price;
+  const house = game.villages[0].cavalry, [starter] = house.stock;
+  game.upgradeCharge[0] = price + 123;
   assert.ok(rushTraining(game, 0, 'cavalry'));
   assert.equal(rushTraining(game, 0, 'cavalry'), false);
-  const house = game.villages[0].cavalry;
-  assert.equal(house.stock.length, 1);
-  assert.equal(house.stock[0].count, troopStats('cavalry').size);
+  assert.deepEqual(house.stock, [starter, {count: troopStats('cavalry').size, trainedAt: game.time}]);
   assert.equal(house.progress, 0);
+  assert.equal(game.upgradeCharge[0], 123);
   assert.equal(upgradesRemaining(game, 0), remaining);
   assert.equal(upgradeCost(upgradesRemaining(game, 0)), price);
 

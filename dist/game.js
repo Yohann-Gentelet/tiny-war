@@ -106,15 +106,25 @@ export function upgradeCost(upgradesLeft) {
   if (upgradesLeft===0) return 0;
   return BASE_UPGRADE_DAMAGE+(UPGRADE_LIMIT-upgradesLeft)*UPGRADE_DAMAGE_PER_LEVEL;
 }
+export function upgradeProgress(charge,remaining) {
+  let ready=0, cost=upgradeCost(remaining);
+  while (cost && charge+timeTolerance>=cost) {
+    charge=Math.max(0,charge-cost);
+    ready++;
+    cost=upgradeCost(remaining-ready);
+  }
+  return {ready,cost,progress:cost ? charge : 0};
+}
 export function upgrade(s,team,type) {
   if (s.winner!==null || !validTeam(team) || !validType(type)) return false;
   const house=s.villages[team][type];
-  const cost=upgradeCost(upgradesRemaining(s,team));
-  if (house.level>=MAX_LEVEL || cost===0 || s.upgradeCharge[team]<cost) return false;
+  const remaining=upgradesRemaining(s,team), cost=upgradeCost(remaining);
+  if (house.level>=MAX_LEVEL || cost===0 || s.upgradeCharge[team]+timeTolerance<cost) return false;
   const oldTraining=house.level>0 ? trainingTime(type,house) : null;
   house.level++;
   if (oldTraining) house.progress*=trainingTime(type,house)/oldTraining;
-  s.upgradeCharge[team]=0;
+  else house.stock.push({count:squadSize(type,house.level),trainedAt:s.time});
+  s.upgradeCharge[team]=remaining===1 ? 0 : Math.max(0,s.upgradeCharge[team]-cost);
   return true;
 }
 export function trainingTime(type,house) {
@@ -124,7 +134,7 @@ export function rushTrainingPreview(s,team,type) {
   if (s.winner!==null || !validTeam(team) || !validType(type)) return null;
   const house=s.villages[team][type];
   const remainingUpgrades=upgradesRemaining(s,team), cost=upgradeCost(remainingUpgrades);
-  if (!house.level || !cost || house.progress<=0 || s.upgradeCharge[team]<cost) return null;
+  if (!house.level || !cost || house.progress<=0 || s.upgradeCharge[team]+timeTolerance<cost) return null;
   return {count:squadSize(type,house.level),secondsSaved:trainingTime(type,house)-house.progress,cost,remainingUpgrades};
 }
 export function rushTraining(s,team,type) {
@@ -133,7 +143,7 @@ export function rushTraining(s,team,type) {
   const house=s.villages[team][type];
   house.stock.push({count:rush.count,trainedAt:s.time});
   house.progress=0;
-  s.upgradeCharge[team]=0;
+  s.upgradeCharge[team]=Math.max(0,s.upgradeCharge[team]-rush.cost);
   return true;
 }
 export function openGround(team,x,z) {
@@ -1487,15 +1497,13 @@ function fight(s,dt) {
   for (const wall of s.barricades) wall.hp-=damage.get(wall.id)?.total??0;
   s.barricades=s.barricades.filter(wall=>wall.hp>0);
   for (const team of [0,1]) {
-    const cost=upgradeCost(upgradesRemaining(s,team));
-    if (cost===0) {
+    if (upgradesRemaining(s,team)===0) {
       s.upgradeCharge[team]=0;
       continue;
     }
     const enemy=1-team, impact=bases[enemy];
     if (impact.total) dealt[team]+=Math.min(s.hp[enemy],impact.total)*impact.qualified/impact.total;
-    const earned=s.upgradeCharge[team]+dealt[team];
-    s.upgradeCharge[team]=earned+timeTolerance>=cost ? cost : earned;
+    s.upgradeCharge[team]+=dealt[team];
   }
   s.units=s.units.filter(u=>u.hp>0);
   separateUnits(s.units,s.barricades);

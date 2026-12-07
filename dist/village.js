@@ -1,4 +1,4 @@
-import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeCost, upgradesRemaining} from './game.js?v=orders5';
+import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeProgress, upgradesRemaining} from './game.js?v=upgrade-bank1';
 import {SPECIALIZATIONS, specializedTraining} from './specializations.js?v=strategy1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
@@ -84,7 +84,7 @@ function drawYard(canvas,type,team,house,time,training) {
     else {poly(color,[[x-4,y-3],[x,y-9],[x+5,y-3]]);rect(shade,x+6,y-2,2,6);}
   }
 }
-export function village(container,team,{onSelect,onDrop,onDrag,onEngineers,onUpgrade,onRush,onSpecialize}) {
+export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,onSpecialize}) {
   const views=[];
   for(const [type,title] of [['soldier','Barracks'],['archer','Archery lodge'],['cavalry','Stables']]){
     const house=document.createElement('section');house.className='house';
@@ -105,17 +105,6 @@ export function village(container,team,{onSelect,onDrop,onDrag,onEngineers,onUpg
     container.append(house);house.querySelector('h2').textContent=title;
     house.querySelector('kbd').textContent=squadKeys[type];
     const yard=house.querySelector('.yard'), canvas=yard.firstChild, upgrade=house.querySelector('.upgrade');
-    let engineers;
-    if (type==='soldier') {
-      engineers=document.createElement('button');
-      engineers.type='button';
-      engineers.className='upgrade engineers';
-      engineers.textContent='Engineers';
-      engineers.title='Deploy three engineers with one ready Barracks squad.';
-      engineers.hidden=true;
-      engineers.onclick=onEngineers;
-      yard.after(engineers);
-    }
     yard.setAttribute('aria-keyshortcuts',squadKeys[type]);
     if(type==='cavalry') yard.title='Fast riders deal bonus damage to archers.';
     let drag;
@@ -142,7 +131,7 @@ export function village(container,team,{onSelect,onDrop,onDrag,onEngineers,onUpg
     rush.querySelector('.spend').onclick=()=>onRush(type);
     const specialize=house.querySelector('.specialize'), roleOptions=house.querySelector('.role-options');
     const rolePreview=house.querySelector('.role-preview'), commitRole=house.querySelector('.commit-role');
-    const view={type,house,yard,canvas,engineers,upgrade,rush,rushPreview,specialize,rolePreview,
+    const view={type,house,yard,canvas,upgrade,rush,rushPreview,specialize,rolePreview,
       selectedRole:null,commitRole,chosenRole:house.querySelector('.chosen-role'),
       selection:house.querySelector('.selection-badge'),level:house.querySelector('small'),
       meta:house.querySelector('.house-meta'),bar:house.querySelector('.training i'),
@@ -165,18 +154,18 @@ export function village(container,team,{onSelect,onDrop,onDrag,onEngineers,onUpg
   }
   return views;
 }
-export function updateVillage(views,game,team,selected,playing,engineersSelected){
+export function updateVillage(views,game,team,selected,playing){
   const budget=upgradesRemaining(game,team);
-  const cost=upgradeCost(budget);
-  const charge=budget>0 ? game.upgradeCharge[team] : 0;
-  const ready=budget>0&&charge>=cost;
+  const {ready,cost,progress}=upgradeProgress(game.upgradeCharge[team],budget);
   const meter=document.getElementById('damage-meter');
   meter.max=cost||1;
-  meter.value=charge;
+  meter.value=cost ? progress : Number(ready>0);
   const budgetLabel=document.getElementById('upgrade-budget');
   const budgetText=budget===0?'Upgrade limit reached':budget+' upgrade'+(budget===1?'':'s')+' left';
   if (budgetLabel.textContent!==budgetText) budgetLabel.textContent=budgetText;
-  document.getElementById('damage-label').textContent=budget===0?'':playing&&ready?'1 upgrade ready':Math.floor(charge)+' / '+cost;
+  const damageLabel=document.getElementById('damage-label');
+  const damageText=budget===0?'':ready>0?ready+' ready':Math.floor(progress)+' / '+cost;
+  if (damageLabel.textContent!==damageText) damageLabel.textContent=damageText;
   for(const v of views){
     const h=game.villages[team][v.type], n=squadCount(h.stock[0]);
     const locked=h.level===0;
@@ -207,8 +196,7 @@ export function updateVillage(views,game,team,selected,playing,engineersSelected
     }
     const total=h.stock.reduce((units,squad)=>units+squadCount(squad),0);
     const isSelected=!locked&&selected===v.type;
-    const engineersActive=Boolean(v.engineers && isSelected && engineersSelected);
-    const key=[h.level,h.stock.length,n,total,ready,remaining,playing,isSelected,engineersActive,h.specialization].join('|');
+    const key=[h.level,h.stock.length,n,total,ready>0,remaining,playing,isSelected,h.specialization].join('|');
     const frame=Math.floor(game.time*12);
     if(frame!==v.frame || key!==v.key){
       drawYard(v.canvas,v.type,team,h,game.time,duration);
@@ -220,10 +208,6 @@ export function updateVillage(views,game,team,selected,playing,engineersSelected
     v.level.textContent=locked?'Locked':'LV '+h.level+'/'+MAX_LEVEL;
     v.yard.disabled=locked||!n;
     v.yard.setAttribute('aria-pressed',String(isSelected));
-    if (v.engineers) {
-      v.engineers.hidden=!playing || !n;
-      v.engineers.setAttribute('aria-pressed',String(engineersActive));
-    }
     v.house.classList.toggle('locked',locked);
     v.house.classList.toggle('selected',isSelected);
     v.selection.hidden=!isSelected;
@@ -231,7 +215,7 @@ export function updateVillage(views,game,team,selected,playing,engineersSelected
     v.yard.setAttribute('aria-label',n+' '+unitName(n));
     v.meta.textContent=locked?stats.size+' '+unitName(stats.size):n?total+' '+unitName(total)+' · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
     const maxed=h.level>=MAX_LEVEL;
-    const canUpgrade=playing&&ready&&!maxed;
+    const canUpgrade=playing&&ready>0&&!maxed;
     v.house.classList.toggle('upgrade-ready',canUpgrade);
     v.upgrade.disabled=!canUpgrade;
     const action=locked?'Unlock':'Upgrade';
