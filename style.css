@@ -88,6 +88,9 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto}
 .tactical-controls label,.tactical-controls p{font:12px/1.3 system-ui;color:#d9dec7}
 .tactical-controls p{margin:4px 0}
 #inspect-mode{justify-self:start}
+#selection-box{position:absolute;z-index:2;pointer-events:none;border:1px solid #ffe19b;background:#ffdc7626}
+#board.is-selecting{cursor:crosshair;touch-action:none}
+#merge-all{margin-top:4px}
 #formations,#archer-stance:not([hidden]){display:flex;gap:5px}
 #formations button{flex:1}
 #formations canvas{display:block;width:40px;height:20px;margin:0 auto}

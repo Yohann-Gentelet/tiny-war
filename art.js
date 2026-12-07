@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,sameTroopGroup,troops} from './game.js?v=rally-route2';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,sameTroopGroup,troops} from './game.js?v=orders5';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -341,30 +341,45 @@ export function battlefield(canvas){
    }
  }
  const arrowMeshes = new Map();
- const outlinePositions=new Float32Array(4*6*6);
+ let outlinePositions=new Float32Array(4*6*6);
  const outlineGeometry=new T.BufferGeometry();
  outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
  const outline=new T.LineSegments(outlineGeometry,new T.LineBasicMaterial({color:0xffe19b}));
  outline.frustumCulled=false;
  scene.add(outline);
- function drawInspection(squad,units) {
-   outline.visible=Boolean(squad);
-   if (!squad) return;
-   const members=units.filter(unit=>unit.squad===squad.id);
-   if (!members.length) {outline.visible=false;return;}
-   const xs=members.map(unit=>unit.x), zs=members.map(unit=>unit.z);
-   const margin=troops[squad.type].radius+.25;
-   const left=Math.min(...xs)-margin, right=Math.max(...xs)+margin;
-   const near=Math.min(...zs)-margin, far=Math.max(...zs)+margin;
-   const corners=[[left,near],[right,near],[right,far],[left,far]];
-   const segments=squad.reforming ? 6 : squad.formation!=='free' && !squad.cohesive ? 2 : 1;
+ function drawInspection(selection,units) {
+   outline.visible=Boolean(selection?.length);
+   if (!outline.visible) return;
+   const required=selection.length*4*6*6;
+   if (required>outlinePositions.length) {
+     outlineGeometry.dispose();
+     outlinePositions=new Float32Array(required);
+     outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
+   }
+   const bounds=new Map(selection.map(squad=>[squad.id,[Infinity,-Infinity,Infinity,-Infinity]]));
+   for (const {squad,x,z} of units) {
+     const box=bounds.get(squad);
+     if (!box) continue;
+     box[0]=Math.min(box[0],x);
+     box[1]=Math.max(box[1],x);
+     box[2]=Math.min(box[2],z);
+     box[3]=Math.max(box[3],z);
+   }
    let offset=0;
-   for (const [i,[x,z]] of corners.entries()) {
-     const [endX,endZ]=corners[(i+1)%4], dx=endX-x, dz=endZ-z;
-     for (let j=0;j<segments;j++) {
-       const start=j/segments, end=(j+(segments===1 ? 1 : .55))/segments;
-       outlinePositions.set([x+dx*start,.24,z+dz*start,x+dx*end,.24,z+dz*end],offset);
-       offset+=6;
+   for (const squad of selection) {
+     const [minX,maxX,minZ,maxZ]=bounds.get(squad.id);
+     if (minX===Infinity) continue;
+     const margin=troops[squad.type].radius+.25;
+     const left=minX-margin, right=maxX+margin, near=minZ-margin, far=maxZ+margin;
+     const corners=[[left,near],[right,near],[right,far],[left,far]];
+     const segments=squad.reforming ? 6 : squad.formation!=='free' && !squad.cohesive ? 2 : 1;
+     for (const [i,[x,z]] of corners.entries()) {
+       const [endX,endZ]=corners[(i+1)%4], dx=endX-x, dz=endZ-z;
+       for (let j=0;j<segments;j++) {
+         const start=j/segments, end=(j+(segments===1 ? 1 : .55))/segments;
+         outlinePositions.set([x+dx*start,.24,z+dz*start,x+dx*end,.24,z+dz*end],offset);
+         offset+=6;
+       }
      }
    }
    outlineGeometry.setDrawRange(0,offset/3);
@@ -419,7 +434,7 @@ export function battlefield(canvas){
  }
  let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
  const screenVector=new T.Vector3(), troopPoint=new T.Vector3();
- return {draw(s,side,preview={},squad){
+ return {draw(s,side,preview={},selection){
    if(side!==facing){facing=side;resize(side);}
    drawTowers(s,side);
    drawBarricades(s);
@@ -427,7 +442,7 @@ export function battlefield(canvas){
    drawRallies(s,side);
    drawTroops(s,preview);
    drawArrows(s);
-   drawInspection(squad,s.units);
+   drawInspection(selection,s.units);
    renderer.render(scene,camera);
  },
  zoomTo(level,e){
