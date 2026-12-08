@@ -1,4 +1,4 @@
-import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeProgress, upgradesRemaining} from './game.js?v=squad-management1';
+import {MAX_LEVEL, squadCount, troopStats, trainingTime, rushTrainingPreview, upgradeProgress, upgradesRemaining} from './game.js?v=forest-board1';
 import {SPECIALIZATIONS, specializedTraining} from './specializations.js?v=strategy1';
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 const formatStat = value => Number(value.toFixed(2));
@@ -88,23 +88,36 @@ export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,
   const views=[];
   for(const [type,title] of [['soldier','Barracks'],['archer','Archery lodge'],['cavalry','Stables']]){
     const house=document.createElement('section');house.className='house';
-    house.innerHTML='<div class="house-head"><kbd aria-hidden="true"></kbd><h2></h2><small></small></div><button class="yard" aria-pressed="false"><canvas width="180" height="64"></canvas><span class="selection-badge" aria-hidden="true" hidden>Selected</span></button><div class="house-details"><span class="house-meta"></span><button class="upgrade"></button></div><div class="training"><i></i></div><span class="train-label"></span>';
-    house.insertAdjacentHTML('beforeend',`
-      <details class="house-action rush" hidden>
-        <summary>Finish training</summary>
-        <p class="rush-preview"></p>
-        <button type="button" class="spend">Spend charge</button>
-      </details>
-      <details class="house-action specialize" hidden>
-        <summary>Choose specialization</summary>
-        <div class="role-options"></div>
-        <p class="role-preview"></p>
-        <button type="button" class="commit-role" disabled>Choose for this match</button>
-      </details>
-      <p class="chosen-role" hidden></p>`);
+    house.innerHTML=`
+      <div class="house-head"><kbd aria-hidden="true"></kbd><h2></h2><small></small></div>
+      <button class="yard" type="button" aria-pressed="false">
+        <canvas width="180" height="64" aria-hidden="true"></canvas>
+        <span class="selection-badge" aria-hidden="true" hidden>Selected</span>
+      </button>
+      <div class="house-details"><span class="house-meta"></span><button class="upgrade" type="button"></button></div>
+      <div class="training"><i></i></div>
+      <div class="house-footer">
+        <span class="train-label"></span>
+        <details class="house-action rush" hidden>
+          <summary aria-label="Finish training early">Rush</summary>
+          <div class="house-popover">
+            <p class="rush-preview"></p>
+            <button type="button" class="spend">Spend charge</button>
+          </div>
+        </details>
+        <details class="house-action specialize" hidden>
+          <summary aria-label="Choose specialization">Role</summary>
+          <div class="house-popover">
+            <div class="role-options"></div>
+            <p class="role-preview"></p>
+            <button type="button" class="commit-role" disabled>Choose for this match</button>
+          </div>
+        </details>
+        <span class="chosen-role" hidden></span>
+      </div>`;
     container.append(house);house.querySelector('h2').textContent=title;
     house.querySelector('kbd').textContent=squadKeys[type];
-    const yard=house.querySelector('.yard'), canvas=yard.firstChild, upgrade=house.querySelector('.upgrade');
+    const yard=house.querySelector('.yard'), canvas=yard.querySelector('canvas'), upgrade=house.querySelector('.upgrade');
     yard.setAttribute('aria-keyshortcuts',squadKeys[type]);
     if(type==='cavalry') yard.title='Fast riders deal bonus damage to archers.';
     let drag;
@@ -130,6 +143,14 @@ export function village(container,team,{onSelect,onDrop,onDrag,onUpgrade,onRush,
     const rush=house.querySelector('.rush'), rushPreview=house.querySelector('.rush-preview');
     rush.querySelector('.spend').onclick=()=>onRush(type);
     const specialize=house.querySelector('.specialize'), roleOptions=house.querySelector('.role-options');
+    for (const action of [rush,specialize]) {
+      action.ontoggle=()=>{
+        if (!action.open) return;
+        for (const other of container.querySelectorAll('.house-action[open]')) {
+          if (other!==action) other.open=false;
+        }
+      };
+    }
     const rolePreview=house.querySelector('.role-preview'), commitRole=house.querySelector('.commit-role');
     const view={type,house,yard,canvas,upgrade,rush,rushPreview,specialize,rolePreview,
       selectedRole:null,commitRole,chosenRole:house.querySelector('.chosen-role'),
@@ -182,6 +203,7 @@ export function updateVillage(views,game,team,selected,playing){
     } else if (v.rush.open) v.rush.open=false;
     const specialization=SPECIALIZATIONS[v.type][h.specialization];
     v.specialize.hidden=!playing||h.level<3||Boolean(specialization);
+    if (v.specialize.hidden && v.specialize.open) v.specialize.open=false;
     v.chosenRole.hidden=!specialization;
     if (specialization && v.chosenRole.textContent!==specialization.name) {
       v.chosenRole.textContent=specialization.name;
@@ -213,7 +235,8 @@ export function updateVillage(views,game,team,selected,playing){
     v.selection.hidden=!isSelected;
     const unitName=count=>v.type==='cavalry'?(count===1?'rider':'riders'):v.type+(count===1?'':'s');
     v.yard.setAttribute('aria-label',n+' '+unitName(n));
-    v.meta.textContent=locked?stats.size+' '+unitName(stats.size):n?total+' '+unitName(total)+' · '+h.stock.length+(h.stock.length===1?' squad':' squads'):'Training';
+    v.meta.textContent=locked?stats.size+' '+unitName(stats.size):n?h.stock.length+(h.stock.length===1?' squad':' squads')+' · '+total:'Training';
+    v.meta.title=n ? total+' '+unitName(total)+' in reserve' : '';
     const maxed=h.level>=MAX_LEVEL;
     const canUpgrade=playing&&ready>0&&!maxed;
     v.house.classList.toggle('upgrade-ready',canUpgrade);

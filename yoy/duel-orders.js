@@ -2,9 +2,9 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
   setPikes, ungroupSquad, upgrade
-} from './game.js?v=squad-management1';
+} from './game.js?v=forest-board1';
 
-export const RULES_VERSION = 9;
+export const RULES_VERSION = 10;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),

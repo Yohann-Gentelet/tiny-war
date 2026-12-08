@@ -10,7 +10,7 @@ import {
 
 export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=strategy1';
 
-export const W = 64, H = 120, CASTLE_Z = H/2-4;
+export const W = 180, H = 120, CASTLE_Z = H/2-4;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
 export const DEPLOY_LINE = H/6;
 export const LANE_EDGE = W/6;
@@ -32,8 +32,8 @@ const timeTolerance = 1e-8;
 const MAX_SQUAD_SIZE = 100;
 const REGROUP_INTERVAL = .5;
 const towerLocations = [
-  {id:'west',x:-22,z:0,radius:5,spawnRadius:6},
-  {id:'east',x:22,z:0,radius:5,spawnRadius:6}
+  {id:'west',x:-W/3,z:0,radius:5,spawnRadius:6},
+  {id:'east',x:W/3,z:0,radius:5,spawnRadius:6}
 ];
 const barricadeField = {halfWidth:W/2,halfDepth:H/2,castleCenters,castleHalfWidth,castleHalfDepth,radiusOf};
 
