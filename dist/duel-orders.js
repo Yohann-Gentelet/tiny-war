@@ -1,13 +1,12 @@
 import {
   attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
-  orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
+  orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=battalion-management1';
+} from './game.js?v=recruitment-battalions1';
 
-export const RULES_VERSION = 12;
+export const RULES_VERSION = 14;
 
 const fieldCommands={
-  rush:(game,team,m)=>rushTraining(game,team,m.troop),
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
   redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target),
   rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),

@@ -1,11 +1,12 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=battalion-management1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=recruitment-battalions1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
 const militiaPaint = ['#648d8b','#a67868'].map(color=>new T.MeshLambertMaterial({color,flatShading:true}));
 const metalPaint = new T.MeshLambertMaterial({color:'#d2c4a0',flatShading:true});
 const timberPaint = new T.MeshLambertMaterial({color:'#73543a',flatShading:true});
+const horsePaint = new T.MeshLambertMaterial({color:'#4c3021',flatShading:true});
 const stonePaint = new T.MeshLambertMaterial({color:'#c6b898',flatShading:true});
 const round = new T.SphereGeometry(1, 12, 8);
 
@@ -34,14 +35,14 @@ function soldierModel(team, type='soldier', hold=false, role, planted=false) {
     return mesh;
   }
   if (type === 'cavalry') {
-    for (const x of [-.23,.23]) for (const z of [-.38,.38]) part(box,x,.26,z,.18,.50,.20);
-    part(round,0,.63,0,.40,.34,.76);
-    part(box,0,.94,.46,.34,.59,.31);
-    part(round,0,1.19,.66,.23,.25,.35);
-    for (const x of [-.17,.17]) part(hood,x,1.44,.55,.18,.40,.18);
+    for (const x of [-.23,.23]) for (const z of [-.38,.38]) part(box,x,.26,z,.18,.50,.20,horsePaint);
+    part(round,0,.63,0,.40,.34,.76,horsePaint);
+    part(box,0,.94,.46,.34,.59,.31,horsePaint);
+    part(round,0,1.19,.66,.23,.25,.35,horsePaint);
+    for (const x of [-.17,.17]) part(hood,x,1.44,.55,.18,.40,.18,horsePaint);
     part(round,0,1.15,-.13,.28,.39,.26);
     part(helmet,0,1.56,-.10,.81,.82,.77);
-    part(box,0,.56,-.70,.16,.5,.16);
+    part(box,0,.56,-.70,.16,.5,.16,horsePaint);
     if (role==='scout') {
       part(box,.32,1.53,-.42,.06,1.06,.06,timberPaint);
       part(box,.32,1.95,-.63,.07,.29,.45);
@@ -153,27 +154,107 @@ function troopOutlines(renderer,enemyColor) {
  };
 }
 
-export function battlefield(canvas){
- const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:true});renderer.setClearColor(0,0);const scene=new T.Scene();light(scene);
+function grassTexture(colors,random) {
+ const image=document.createElement('canvas');
+ const size=image.width=image.height=128;
+ const ctx=image.getContext('2d');
+ ctx.fillStyle=colors[0];
+ ctx.fillRect(0,0,size,size);
+ for (let i=0;i<620;i++) {
+   const detail=i>100;
+   const x=Math.floor(random()*size), z=Math.floor(random()*size);
+   const width=detail ? 1+Math.floor(random()*3) : 5+Math.floor(random()*17);
+   const depth=detail ? 1+Math.floor(random()*2) : 3+Math.floor(random()*10);
+   ctx.fillStyle=colors[1+Math.floor(random()*(colors.length-1))];
+   for (const dx of [0,-size]) for (const dz of [0,-size]) ctx.fillRect(x+dx,z+dz,width,depth);
+ }
+ const texture=new T.CanvasTexture(image);
+ texture.colorSpace=T.SRGBColorSpace;
+ texture.wrapS=texture.wrapT=T.RepeatWrapping;
+ texture.magFilter=T.NearestFilter;
+ texture.minFilter=T.NearestMipmapLinearFilter;
+ return texture;
+}
+
+export function battlefield(canvas,{header,reserves}){
+ const renderer=new T.WebGLRenderer({canvas,antialias:false});
+ renderer.setClearColor('#728b54');
+ const scene=new T.Scene();light(scene);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
  const batches=new Map();function tile(x,y,z,w,h,d,col){if(!batches.has(col))batches.set(col,[]);batches.get(col).push([x,y,z,w,h,d]);}
  let seed=367;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
- const grass=['#8aab60','#93b667','#8eb064','#9aba6d','#88a85d'];
- const ex=W/2+2, ez=H/2+1;
- for(let x=-ex;x<=ex;x++)for(let z=-ez;z<=ez;z++){
- if(Math.abs(x)+Math.abs(z)>ex+ez-1)continue;
- const edge=Math.abs(x)===ex||Math.abs(z)===ez||Math.abs(x)+Math.abs(z)>=ex+ez-1;
- const h=edge?.8+rand()*.5:1.5;
- tile(x,-h/2-.08,z,1.01,h,1.01,rand()>.6?'#77694d':'#856e4f');
- tile(x,-.05,z,1.01,.19,1.01,grass[Math.floor(rand()*5)]);
- if(edge&&rand()>.5)tile(x,-h*.75,z,.95,.25,1.04,'#68644e');
- const path=Math.abs(x-Math.sin(z*.3)*.7)<(1.55+rand()*.7);
- if(path)tile(x,.062,z,1,.04,1,['#c4ad79','#cdb883','#d0ba84'][Math.floor(rand()*3)]);
- if(!path&&rand()>.66){const px=x+rand()*.6-.3,pz=z+rand()*.6-.3;tile(px,.11,pz,.11,.13,.11,'#708a4c');tile(px+.13,.09,pz,.09,.09,.1,'#78934d');if(rand()>.79)tile(px,.19,pz,.13,.07,.13,'#e4cf8b');}
+ const groundShape=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+ function grassPlane(colors,y) {
+   const map=grassTexture(colors,rand);
+   const mesh=new T.Mesh(groundShape,new T.MeshLambertMaterial({map}));
+   mesh.position.y=y;
+   scene.add(mesh);
+   return mesh;
  }
- function tree(x,z,scale){tile(x,.5*scale,z,.38*scale,scale,.38*scale,'#715136');for(let i=0;i<4;i++){const w=(2.05-i*.46)*scale;tile(x,(1+i*.51)*scale,z,w,.73*scale,w,['#476844','#527b48','#618b4f','#729a56'][i]);}}
- for(const side of [-1,1])for(let z=-ez+2;z<=ez-2;z+=2.1){if(rand()<.2)continue;tree(side*(ex-2+rand()*1.5),z+rand(),.7+rand()*.45);}
- for(let i=0;i<38;i++){const x=(W/4+rand()*W/4)*(rand()<.5?-1:1),z=(rand()-.5)*H,k=.24+rand()*.44;tile(x,.18,z,k,.4,k*.8,'#8a907a');tile(x-.23,.1,z+.18,.26,.2,.3,'#a4a68c');}
+ const outside=grassPlane(['#718b52','#749054','#6b854f','#78935a','#6e884f'],-.03);
+ const clearing=grassPlane(['#8ba95e','#8eae63','#87a45a','#91ad62','#85a05a'],0);
+ function sizeGrass(mesh,width,depth) {
+   mesh.scale.set(width,1,depth);
+   const map=mesh.material.map;
+   map.repeat.set(width/24,depth/24);
+   map.offset.set((1-map.repeat.x)/2,(1-map.repeat.y)/2);
+ }
+ sizeGrass(clearing,W,H);
+ const dirt=['#c2ab75','#ccb782','#c7b17d'];
+ for(let z=1-CASTLE_Z;z<CASTLE_Z;z++){
+   const center=Math.sin(z*.24)*.62+Math.sin(z*.11)*.4;
+   for(let x=-2;x<=2;x++) {
+     if (Math.abs(x-center)<1.6+rand()*.55) tile(x,.02,z,1,.08,1,dirt[Math.floor(rand()*dirt.length)]);
+   }
+ }
+ const leaves=[
+   ['#385b3c','#426b40','#517947','#61864b'],
+   ['#41683d','#527846','#618849','#729450'],
+   ['#3b5f48','#48704a','#568052','#68905a']
+ ];
+ function tree(x,z,scale){
+   tile(x,.57*scale,z,.48*scale,1.15*scale,.48*scale,'#715136');
+   const shades=leaves[Math.floor(rand()*leaves.length)];
+   for(let i=0;i<4;i++){
+     const w=(2.65-i*.54)*scale;
+     tile(x,(1.18+i*.47)*scale,z,w,.66*scale,w,shades[i]);
+   }
+ }
+ // Keep the trunks and canopies beyond the playable rectangle.
+ for(let row=0;row<5;row++){
+   const margin=1.8+row*3.1, halfX=W/2+margin, halfZ=H/2+margin;
+   const spacing=row<2 ? 2.45 : 3.4;
+   for(const side of [-1,1]){
+     for(let x=-halfX;x<=halfX;x+=spacing){
+       if(row>1 && rand()<.2)continue;
+       tree(x+rand()*1.2-.6,side*(halfZ+rand()*1.4),.84+rand()*(row===0 ? .33 : .63));
+     }
+     for(let z=-halfZ+spacing;z<halfZ-spacing/2;z+=spacing){
+       if(row>1 && rand()<.2)continue;
+       tree(side*(halfX+rand()*1.4),z+rand()*1.2-.6,.84+rand()*(row===0 ? .33 : .63));
+     }
+   }
+ }
+ for(let i=0;i<140;i++){
+   const side=rand()<.5 ? -1 : 1, horizontal=i<85;
+   const drift=16+rand()*rand()*43, along=(rand()-.5)*(horizontal ? W+60 : H+35);
+   const x=horizontal ? along : side*(W/2+drift);
+   const z=horizontal ? side*(H/2+drift) : along;
+   const count=3+Math.floor(rand()*5);
+   for(let j=0;j<count;j++) tree(x+rand()*6-3,z+rand()*5-2.5,.75+rand()*.63);
+ }
+ for(let i=0;i<110;i++){
+   const x=(W/2-3+rand()*33)*(rand()<.5?-1:1),z=(rand()-.5)*(H+52),k=.24+rand()*.54;
+   tile(x,.15,z,k,.31,k*.8,'#8a907a');
+   tile(x-.23,.1,z+.18,.26,.2,.3,'#a4a68c');
+ }
+ for(let i=0;i<270;i++){
+   const x=(W-3)*(rand()-.5), z=(H-3)*(rand()-.5);
+   if(Math.abs(x)<4)continue;
+   tile(x,.10,z,.10,.20,.12,'#70894e');
+   tile(x+.16,.065,z+.12,.09,.13,.10,'#7b9753');
+   if(rand()<.18)tile(x,.215,z,.13,.06,.12,'#dfcb8d');
+ }
  for(const side of [-1,1]){
    const color=colors[side===1?0:1];
    for(let x=-W/2+.5;x<W/2;x+=1.1)tile(x,.12,side*DEPLOY_LINE,.72,.04,.22,color);
@@ -306,6 +387,7 @@ export function battlefield(canvas){
    }
  }
  function drawTowers(s,side) {
+   const unlocked=towersUnlocked(s);
    for (const tower of s.towers) {
      let model=towerModels.get(tower.id);
      if (!model) {
@@ -327,6 +409,8 @@ export function battlefield(canvas){
      }
      model.flag.material=teamFlag[tower.owner]??neutralFlag;
      model.capture.material.color.set(tower.contested ? '#ffd37f' : colors[tower.owner]??'#eed79a');
+     model.flag.visible=unlocked;
+     model.capture.visible=unlocked;
      model.capture.material.opacity=tower.capturing!==null ? .35 : .8;
      model.progress.visible=tower.capturing!==null;
      if (model.progress.visible) {
@@ -505,15 +589,16 @@ export function battlefield(canvas){
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {scene.remove(mesh);arrowMeshes.delete(id);}
  }
  // Store the view center relative to the full battlefield view so it survives resizing.
- let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight;
+ const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation);
+ let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY;
  function updateProjection(){
    const margin=1-1/zoom;
    centerX=T.MathUtils.clamp(centerX,-margin,margin);
    centerY=T.MathUtils.clamp(centerY,-margin,margin);
    camera.left=(centerX-1/zoom)*halfWidth;
    camera.right=(centerX+1/zoom)*halfWidth;
-   camera.top=(centerY+1/zoom)*halfHeight;
-   camera.bottom=(centerY-1/zoom)*halfHeight;
+   camera.top=framingY+(centerY+1/zoom)*halfHeight;
+   camera.bottom=framingY+(centerY-1/zoom)*halfHeight;
    camera.updateProjectionMatrix();
  }
  function screenPoint(e,r=canvas.getBoundingClientRect()){
@@ -521,16 +606,28 @@ export function battlefield(canvas){
  }
  function resize(side){
    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h;
-   const span=Math.max(H*.90+4,(W+6)/ratio);
+   const bounds=canvas.getBoundingClientRect();
+   const topInset=Math.max(0,header.getBoundingClientRect().bottom-bounds.top)+12;
+   const bottomInset=Math.max(0,bounds.bottom-reserves.getBoundingClientRect().top)+8;
+   const usableHeight=Math.max(h*.3,h-topInset-bottomInset);
+   const span=Math.max((H*groundProjection+8)*h/usableHeight,(W+13)/ratio);
    halfWidth=span*ratio/2;
    halfHeight=span/2;
+   framingY=(topInset-bottomInset)*halfHeight/h;
+   const terrainDepth=2*(halfHeight+Math.abs(framingY))/groundProjection+24;
+   sizeGrass(outside,2*halfWidth+24,terrainDepth);
+   const distance=terrainDepth+10;
+   camera.position.set(0,distance*groundProjection,(side===1?-1:1)*distance*Math.cos(elevation));
+   camera.lookAt(0,0,0);
+   camera.far=distance*2;
    updateProjection();
-   camera.position.set(0,53,side===1?-31:31);
-   camera.lookAt(0,.55,0);
    camera.updateMatrixWorld();
    renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
  }
- let facing=0;new ResizeObserver(()=>resize(facing)).observe(canvas);resize(0);
+ let facing=0;
+ const observer=new ResizeObserver(()=>resize(facing));
+ for (const element of [canvas,header,reserves]) observer.observe(element);
+ resize(0);
  const screenVector=new T.Vector3(), troopPoint=new T.Vector3();
  return {draw(s,side,preview={},selection){
    if(side!==facing){facing=side;resize(side);}

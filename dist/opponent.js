@@ -1,7 +1,7 @@
 import {
-  CASTLE_Z, DEPLOY_LINE, LANE_EDGE, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
-  reform, rushTraining, setPikes, upgrade
-} from './game.js?v=battalion-management1';
+  CASTLE_Z, DEPLOY_LINE, LANE_EDGE, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
+  reform, setPikes, towersUnlocked, troops, upgrade
+} from './game.js?v=recruitment-battalions1';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
@@ -81,6 +81,7 @@ export function createOpponent() {
   let nextOrder = 5;
   let nextTactics = 5;
   let lastStation = 'castle';
+  let nextCenter = 0;
   let releaseAt = null;
   return function command(game) {
     if (game.winner !== null) return;
@@ -117,23 +118,22 @@ export function createOpponent() {
       if (unit.type === 'cavalry') enemyCavalry = true;
     }
 
-    const situations = game.towers.map(tower => towerSituation(game, tower)).sort((a, b) => b.score - a.score);
+    const situations = towersUnlocked(game)
+      ? game.towers.map(tower => towerSituation(game, tower)).sort((a, b) => b.score - a.score)
+      : [];
     const flank = situations.find(({score}) => score > 0);
     const castleUnderPressure = threat?.z < -CASTLE_Z + 16 || centralEnemies > centralAllies + 12;
     const useFlank = flank && !castleUnderPressure && (flank.threatened || lastStation === 'castle');
-    const centerOrder = exposedArcher ? TOWER_ORDER : DEFAULT_ORDER;
+    const rotation = [...DEFAULT_ORDER.slice(nextCenter), ...DEFAULT_ORDER.slice(0,nextCenter)];
+    const centerOrder = exposedArcher ? TOWER_ORDER : rotation;
     const order = useFlank ? TOWER_ORDER : centerOrder;
     const locked = centerOrder.find(type => village[type].level === 0);
 
-    const rush = useFlank && flank.threatened && !order.some(type => village[type].stock.length)
-      && village.cavalry.level > 0 && rushTraining(game, TEAM, 'cavalry');
-    if (!rush) {
-      if (locked) upgrade(game, TEAM, locked);
-      else {
-        const nextRole = order.find(type => village[type].level < 3);
-        if (nextRole) upgrade(game, TEAM, nextRole);
-        else for (const choice of order) if (upgrade(game, TEAM, choice)) break;
-      }
+    if (locked) upgrade(game, TEAM, locked);
+    else {
+      const nextRole = order.find(type => village[type].level < 3);
+      if (nextRole) upgrade(game, TEAM, nextRole);
+      else for (const choice of order) if (upgrade(game, TEAM, choice)) break;
     }
     const roles = {
       soldier: enemyCavalry ? 'pikeman' : 'shieldbearer',
@@ -145,9 +145,13 @@ export function createOpponent() {
       if (house.level >= 3 && !house.specialization) chooseSpecialization(game, TEAM, type, role);
     }
 
-    const type = order.find(choice => village[choice].stock.length);
-    if (!type) return;
-    if (castleUnderPressure && type === 'soldier' && village.soldier.stock.length > 1
+    // Save for the preferred squad so cheaper troops cannot consume its budget.
+    const type = order.find(choice => village[choice].level>0);
+    if (!type || !canRecruit(game,TEAM,type)) return;
+    const soldier = village.soldier;
+    const reserve = soldier.stock.length;
+    const canSpareSoldiers = reserve>1 || game.recruitPoints[TEAM]>=(2-reserve)*troops.soldier.cost;
+    if (castleUnderPressure && type === 'soldier' && canSpareSoldiers
       && !game.units.some(unit => unit.team === TEAM && unit.role === 'engineer' && unit.engineerReady)) {
       const x = threat?.x ?? 0;
       if (deploy(game, TEAM, x, -42, 'soldier', false, {engineer: true})) return;
@@ -170,6 +174,7 @@ export function createOpponent() {
       && game.nextWaveAt - game.time < 4;
     if (deployAtHome(game, type, 'castle', (type === 'cavalry' && exposedArcher) || threat, rally)) {
       lastStation = 'castle';
+      nextCenter = (DEFAULT_ORDER.indexOf(type)+1)%DEFAULT_ORDER.length;
       if (rally) releaseAt = game.nextWaveAt + 5;
     }
   };
