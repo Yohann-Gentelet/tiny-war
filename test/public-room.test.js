@@ -1,9 +1,37 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import test from 'node:test';
+import {hostOrders} from '../dist/duel-orders.js';
+import {CASTLE_Z, create, deploy, rallySquadKey, upgrade} from '../dist/game.js';
 
 globalThis.window = {};
 const {publicRoom} = await import('../dist/public-room.js');
+
+test('public guest drag orders accept rally destinations and enemy targets after binary encoding', async () => {
+  const game = create();
+  assert.ok(upgrade(game, 1, 'soldier'));
+  assert.ok(deploy(game, 1, 0, -30));
+  const [squad] = game.squads;
+  const unit = game.units.find(unit => unit.squad === squad.id);
+  const enemy = game.units.find(unit => unit.team === 0);
+  const tower = game.towers[0];
+  const acceptOrder = hostOrders(1, 0);
+  const {pack, unpack} = window.peerjs.util;
+  const drops = [
+    {x: 14, z: -12, order: 'rally', destination: 'point'},
+    {x: tower.x, z: tower.z, order: 'tower', destination: tower.id},
+    {x: 0, z: CASTLE_Z, order: 'march', destination: 'castle'},
+    {x: enemy.x, z: enemy.z, order: 'focus', destination: rallySquadKey(enemy), target: rallySquadKey(enemy)}
+  ];
+  for (const [index, {x, z, order, destination, target}] of drops.entries()) {
+    const message = {type: 'order', id: index + 1, round: 0, action: 'redirect',
+      unit: unit.id, squad: squad.id, wave: unit.wave, x, z, waypoints: [], target};
+    assert.ok(acceptOrder(game, unpack(await pack(message))).ok, `Guest drop on ${destination}`);
+    assert.equal(unit.order, order);
+    assert.equal(unit.destination, destination);
+    if (order === 'rally') assert.deepEqual([unit.rallyX, unit.rallyZ], [x, z]);
+  }
+});
 
 function hostRoom(t) {
   t.mock.timers.enable({apis:['setTimeout']});

@@ -8,7 +8,8 @@ export const RULES_VERSION = 14;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
-  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target),
+  // PeerJS binary messages decode an undefined target as null.
+  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target??undefined),
   rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
   group:(game,team,m)=>groupSquads(game,team,m.squad,m.target),

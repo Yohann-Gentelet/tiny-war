@@ -3,7 +3,7 @@ import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopSta
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue} from './game.js?v=recruitment-battalions1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=recruitment-battalions1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=public-room-drag1';
 import {battlefield} from './art.js?v=recruitment-battalions1';
 import {village, updateVillage, squadKeys, squadNames} from './village.js?v=recruitment-battalions1';
 import {connect, request} from './peer.js?v=rooms1';
