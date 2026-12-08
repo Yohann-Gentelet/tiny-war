@@ -71,6 +71,16 @@ function developmentOpponent(source) {
     'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(game, tower))');
 }
 
+function developmentPlayback(source) {
+  source=source.replaceAll('\r\n','\n');
+  source=replaceRequired(source,'const buffer = .15;', '');
+  source=replaceRequired(source,'const latest=snapshots.at(-1).state.time;',
+    'const latestState=snapshots.at(-1).state;\n      const latest=latestState.time, rate=latestState.devTimeScale ?? 1, buffer=.15*Math.max(rate,.25);');
+  source=replaceRequired(source,'const speed=lead<.075 ? .95 : lead>.175 ? 1.05 : 1;',
+    'const speed=rate*(lead<buffer*.5 ? .95 : lead>buffer*7/6 ? 1.05 : 1);\n      if (rate===0) time=latest;');
+  return source;
+}
+
 // Adapt only the development copy: networking and the host simulation retain their real team.
 export function developmentApp(source) {
   source=source.replaceAll('\r\n','\n');
@@ -80,6 +90,8 @@ export function developmentApp(source) {
   source=replaceRequired(source,'for (const tower of game.towers) {\n    const button=towerButtons[tower.id];',
     'for (const tower of game.towers) {\n    const towersLocked=!towersUnlocked(game,tower);\n    const button=towerButtons[tower.id];');
   source=replaceRequired(source,"name+' · Unlocks in '+unlockTime", "name+' · Locked'");
+  source=replaceRequired(source,'  opponent?.(game);\n  step(game, .05);',
+    '  for (let i=0, count=simulationSteps(game); i<count && game.winner===null; i++) {\n    opponent?.(game);\n    step(game, .05);\n  }');
   const marker='function selectSquad(type) {';
   if (!source.includes(marker)) throw new Error('Point de contrôle de l’interface introuvable.');
   const [head,...tail]=source.split(marker);
@@ -89,7 +101,7 @@ export function developmentApp(source) {
   }).join('\n');
   const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
-  return `import {bindControlledTeam} from '/dev/admin/session.js';\n`+adaptedHead+
+  return `import {bindControlledTeam, simulationSteps} from '/dev/admin/session.js';\n`+adaptedHead+
     `bindControlledTeam(side=>{ controlledTeam=side; resetControls(); });\n`+body;
 }
 
@@ -118,6 +130,7 @@ export async function serveDevelopment(req,res) {
     if (pathname==='/dist/opponent.js') return respond(res,200,'text/javascript',opponentEntry);
     if (pathname==='/dist/art.js') return respond(res,200,'text/javascript',artEntry);
     if (pathname==='/dist/app.js') return respond(res,200,'text/javascript',developmentApp(await readFile(new URL('../../dist/app.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/guest-playback.js') return respond(res,200,'text/javascript',developmentPlayback(await readFile(new URL('../../dist/guest-playback.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-game.js') return respond(res,200,'text/javascript',developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-art.js') return respond(res,200,'text/javascript',developmentArt(await readFile(new URL('../../dist/art.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-opponent.js') return respond(res,200,'text/javascript',developmentOpponent(await readFile(new URL('../../dist/opponent.js',import.meta.url),'utf8')));

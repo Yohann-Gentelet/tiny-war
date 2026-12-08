@@ -2,7 +2,7 @@ import {formations, supportsFormation} from '../../dist/formations.js';
 import {DEPLOY_LINE, H, MAX_LEVEL, W, squadCount, troops} from '../../dist/game.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
-import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
+import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, takeManualControl} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
@@ -52,6 +52,14 @@ panel.innerHTML=`
         <button type="button" data-action="spawn">Générer et déployer un lot</button>
         <button type="button" data-action="deploy">Déployer la réserve</button>
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Temps</legend>
+      <label>Vitesse de simulation<select id="dev-time-scale">
+        <option value="0">Pause</option><option value="0.25">×0,25</option><option value="0.5">×0,5</option>
+        <option value="1">×1 · normale</option><option value="2">×2</option><option value="3">×3</option>
+        <option value="4">×4</option><option value="5">×5</option>
+      </select></label>
     </fieldset>
     <fieldset>
       <legend>Plateau</legend>
@@ -112,8 +120,8 @@ function options(id,choices,selected=value(id)) {
   if (choices.some(([id])=>String(id)===String(selected))) select.value=selected;
 }
 
-function choicesFor(type) {
-  return Object.entries(formations).filter(([id])=>supportsFormation(type,id)).map(([id,f])=>[id,f.label]);
+function choicesFor(type,hasShields) {
+  return Object.entries(formations).filter(([id])=>supportsFormation(type,id,hasShields)).map(([id,f])=>[id,f.label]);
 }
 
 function loadHouse(game) {
@@ -121,7 +129,6 @@ function loadHouse(game) {
   const type=value('troop'), house=game.villages[team()][type];
   field('level').value=house.level;
   options('role',[['','Aucune'],...Object.entries(SPECIALIZATIONS[type]).map(([role,info])=>[role,info.name])],house.specialization??'');
-  options('formation',choicesFor(type));
   field('hold-row').hidden=type!=='archer';
   field('engineer-row').hidden=type!=='soldier';
 }
@@ -143,7 +150,9 @@ function updateManualOrders(game) {
     }
   }
   options('target',targets.length ? targets : [['','Aucune cible']]);
-  options('reform',selected ? choicesFor(selected.type) : []);
+  const hasShields=order==='reform' && selected && game.units.some(unit=>
+    unit.squad===selected.id && unit.hp>0 && unit.role==='shieldbearer');
+  options('reform',selected ? choicesFor(selected.type,hasShields) : []);
   field('goal').hidden=order!=='rally' && order!=='barricade';
   field('target-row').hidden=order!=='attack' && order!=='escort';
   field('wall-row').hidden=order!=='barricade';
@@ -155,6 +164,7 @@ function refresh() {
   const session=developmentSession();
   if (!session) return;
   const {game,solo,manual,waveDelay}=session;
+  field('time-scale').value=String(session.timeScale);
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
@@ -162,7 +172,8 @@ function refresh() {
     activeSession=session;
     loadHouse(game);
   }
-  const house=game.villages[team()][value('troop')];
+  const type=value('troop'), house=game.villages[team()][type];
+  options('formation',choicesFor(type,house.specialization==='shieldbearer' && !field('engineer').checked));
   field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[value('troop')][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
   field('manual').disabled=!solo;
   field('manual').checked=manual;
@@ -230,6 +241,7 @@ field('troop').onchange=()=>{
   loadHouse(developmentSession()?.game);
   refresh();
 };
+field('engineer').onchange=refresh;
 field('spawn').onchange=()=>{field('x').disabled=field('z').disabled=value('spawn')!=='home';};
 field('manual').onchange=()=>{
   if (takeManualControl(field('manual').checked) && field('manual').checked) {
@@ -241,6 +253,7 @@ field('manual').onchange=()=>{
 field('controlled').onchange=()=>{setControlledTeam(Number(value('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
+field('time-scale').onchange=()=>{setTimeScale(Number(value('time-scale'))); refresh();};
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
 for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   const session=developmentSession();

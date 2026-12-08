@@ -9,7 +9,7 @@ import {hostOrders} from '../../dist/duel-orders.js';
 import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
-import {bindControlledTeam, controlOpponent, developmentSession, recordMatch, setControlledTeam, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
+import {bindControlledTeam, controlOpponent, developmentSession, recordMatch, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, simulationSteps, takeManualControl} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -207,6 +207,49 @@ test('new development matches initialize both camps and default to manual contro
   assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
 });
 
+test('time controls pause, slow and accelerate fixed simulation steps without resetting state',()=>{
+  const game=create();
+  recordMatch(game);
+  let decisions=0;
+  const tick=()=>{
+    for (let count=simulationSteps(game); count>0; count--) { decisions++; step(game,.05); }
+  };
+  assert.ok(setTimeScale(0));
+  for (let i=0;i<20;i++) tick();
+  assert.equal(game.time,0);
+  assert.equal(decisions,0);
+  assert.ok(setTimeScale(.25));
+  for (let i=0;i<4;i++) tick();
+  assert.equal(game.time,.05);
+  assert.ok(setTimeScale(5));
+  tick();
+  assert.ok(Math.abs(game.time-.3)<1e-9);
+  assert.equal(decisions,6);
+  assert.equal(game.devTimeScale,5);
+  assert.equal(setTimeScale(6),false);
+  assert.equal(developmentSession().game,game);
+  recordMatch(create());
+  assert.equal(developmentSession().timeScale,1);
+  assert.equal(developmentSession().game.devTimeScale,1);
+});
+
+test('development guest playback handles pause and accelerated snapshots',async()=>{
+  const response=await request(serveDevelopment,'/dist/guest-playback.js');
+  assert.equal(response.status,200);
+  const {createGuestPlayback}=await import('data:text/javascript;base64,'+Buffer.from(response.body).toString('base64'));
+  const playback=createGuestPlayback();
+  const state=(time,devTimeScale,x)=>({time,devTimeScale,units:[{id:1,x,z:0,heading:0}]});
+  playback.push(state(0,5,0));
+  playback.sample(0);
+  playback.push(state(.5,5,5));
+  const moving=playback.sample(200);
+  assert.ok(moving.units[0].x>0 && moving.units[0].x<5);
+  playback.push(state(.5,0,5));
+  const paused=playback.sample(250);
+  assert.equal(paused.time,.5);
+  assert.equal(paused.units[0].x,5);
+});
+
 test('manual red orders work in solo and can return control to the AI',()=>{
   const game=create();
   recordMatch(game);
@@ -265,6 +308,7 @@ test('development interface routes gameplay through the selected team and keeps 
   assert.match(app,/updateVillage\(houses,game,controlledTeam,/);
   assert.match(app,/if \(team===1\) \{\s*const id=\+\+orderSerial/);
   assert.match(app,/if \(!playing\(\) \|\| team !== 0/);
+  assert.match(app,/count=simulationSteps\(game\)/);
   assert.match(app,/let controlledTeam=team/);
 });
 

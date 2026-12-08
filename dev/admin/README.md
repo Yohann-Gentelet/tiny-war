@@ -8,6 +8,8 @@ Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 
 
 Les cases **Unités** et **Escouades** de la section **Hitbox** affichent indépendamment les rayons de collision en cyan et les emprises des escouades au sol en orange. L’affichage est local à l’onglet hôte.
 
+Dans **Temps**, choisir **Pause**, un ralenti (×0,25 ou ×0,5), la vitesse normale ×1 ou une accélération jusqu’à ×5. La pause arrête l’horloge, les déplacements, les combats et les décisions de l’IA ; les commandes restent disponibles. Le réglage s’applique à toute la partie, y compris à l’invité en duel local. Chaque nouvelle manche revient à ×1. Le menu du jeu continue aussi à suspendre la partie solo.
+
 Dans **Plateau**, les tours ouest et est sont déverrouillées dès le début de chaque manche. Leurs cases permettent de les verrouiller ou déverrouiller séparément, sans attendre cinq minutes. Une tour verrouillée ne peut pas être capturée ni servir au déploiement ; son propriétaire, sa recharge et sa progression de capture sont conservés pour la reprise. Ces réglages s’appliquent aussi à l’invité et à l’IA.
 
 La case **Suspendre les vagues de milice** arrête les nouveaux renforts automatiques des deux camps. Les unités déjà déployées et l’entraînement des maisons continuent. Décocher la case relance le compte à rebours là où il s’était arrêté. Une nouvelle manche suspend de nouveau les vagues.
