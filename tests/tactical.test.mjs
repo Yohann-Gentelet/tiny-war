@@ -707,9 +707,9 @@ test('the 100-troop limit applies to the whole merge order',()=>{
   assert.equal(game.squads.length,2);
 });
 
-test('mixed troop types receive one validated rally order and remain separate',()=>{
+test('mixed troop types rally to one point and remain separate squads',()=>{
   const game=create(), host=hostOrders(0,0);
-  const line=sendSquad(game,{x:-5}), cavalry=sendSquad(game,{type:'cavalry',x:5});
+  const line=sendSquad(game,{x:-5}), cavalry=sendSquad(game,{type:'cavalry',x:5,z:35});
   const enemy=sendSquad(game,{team:1,x:5});
   const squads=[line.id,cavalry.id], before=game.units.map(unit=>unit.order);
   const order={id:1,round:0,action:'rally',squads:[...squads,enemy.id],x:0,z:30};
@@ -718,8 +718,9 @@ test('mixed troop types receive one validated rally order and remain separate',(
   assert.equal(mergeSelectedSquads(game,0,squads).ok,false);
   assert.ok(host(game,{...order,id:2,squads}).ok);
   assert.equal(game.squads.length,3);
-  assert.ok(game.units.filter(unit=>unit.team===0).every(unit=>Math.abs(unit.rallyX)<10 && unit.rallyZ===30));
-  assert.notEqual(squadUnits(game,line)[0].rallyX,squadUnits(game,cavalry)[0].rallyX);
+  for (const squad of [line,cavalry]) {
+    assert.ok(squadUnits(game,squad).every(unit=>unit.rallyX===order.x && unit.rallyZ===order.z));
+  }
   assert.ok(squadUnits(game,enemy).every(unit=>unit.rallyX===undefined));
 });
 

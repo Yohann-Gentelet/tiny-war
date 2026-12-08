@@ -2,7 +2,7 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
   setPikes, ungroupSquad, upgrade
-} from './game.js?v=allied-crossings1';
+} from './game.js?v=squad-management1';
 
 export const RULES_VERSION = 9;
 

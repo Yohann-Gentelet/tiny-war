@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=allied-crossings1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=squad-management1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -285,24 +285,24 @@ export function battlefield(canvas){
    const active=new Set();
    for (const unit of s.units) {
      if (unit.team!==side || unit.rallyX===undefined) continue;
-     const id=unit.squad??`wave-${unit.wave ?? unit.id}`;
-     if (active.has(id)) continue;
-     active.add(id);
-     let flag=rallyFlags.get(id);
+     const point=`${unit.rallyX},${unit.rallyZ}`;
+     if (active.has(point)) continue;
+     active.add(point);
+     let flag=rallyFlags.get(point);
      if (!flag) {
        flag=new T.Group();
        part(flag,box,timberPaint,0,1.1,0,.13,2.1,.13);
        part(flag,box,teamFlag[side],.58,1.82,0,1.16,.54,.11);
        part(flag,holdRing,rallyPaint[side],0,.13,0,2.4,1,2.4);
+       flag.position.set(unit.rallyX,0,unit.rallyZ);
        scene.add(flag);
-       rallyFlags.set(id,flag);
+       rallyFlags.set(point,flag);
      }
-     flag.position.set(unit.rallyX,0,unit.rallyZ);
    }
-   for (const [id,flag] of rallyFlags) {
-     if (active.has(id)) continue;
+   for (const [point,flag] of rallyFlags) {
+     if (active.has(point)) continue;
      scene.remove(flag);
-     rallyFlags.delete(id);
+     rallyFlags.delete(point);
    }
  }
  function drawTowers(s,side) {
