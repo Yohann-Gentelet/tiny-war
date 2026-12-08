@@ -95,3 +95,28 @@ Depuis la racine du dépôt, rejouer la suite et le banc standard.
 node --test
 node tests/tactical-benchmark.mjs ../dist/game.js free 11 --extended
 ```
+
+## Attaque coordonnée des bataillons
+
+L’hôte utilise le même ordre de bataillon pour l’attaque par sélection et pour le glisser-déposer sur une escouade ennemie. Un trajet peut alterner ralliements et points d’attaque. L’ordre continue à l’étape suivante après l’engagement et la reformation. Une escouade indépendante continue de traiter ses ordres avec le ciblage ordinaire.
+
+### Objectif et attribution
+
+Si la cible fait partie d’un bataillon, l’objectif comprend les escouades qui y appartiennent au moment de l’ordre. Le moteur suit aussi les escouades qui portent encore l’identifiant de ce bataillon, par exemple après une fusion adverse. L’élimination de l’escouade cliquée laisse les autres membres dans l’objectif. Une escouade ennemie indépendante ou une vague de milice forme un objectif unique.
+
+Le moteur applique ces priorités à chaque attribution.
+
+1. **Garder les attributions vivantes.** Une escouade garde sa cible tant qu’elle existe. La disparition d’une cible libère uniquement les escouades qui la poursuivaient. Les attributions encore valides comptent dans la charge des cibles.
+2. **Estimer le temps jusqu’à portée.** Le coût part de la distance entre centres, diminuée de la portée de l’attaquant et du rayon du groupe adverse, puis divisée par la vitesse de marche de l’attaquant. En cas d’obstacle, l’estimation utilise le premier détour du moteur et ajoute deux secondes au coût. La cavalerie bénéficie d’un avantage de deux secondes contre les archers, cohérent avec son bonus de dégâts.
+3. **Répartir l’effort.** Les attaquants encore libres passent par coût minimal croissant, puis par identifiant d’escouade. Chaque cible déjà attribuée reçoit une pénalité de huit secondes par attaquant. Une escouade peut donc renforcer un engagement proche quand partir vers une autre cible coûterait davantage. Le clic initial ajoute une préférence de 0,05 seconde à sa cible et l’ordre des escouades côté hôte départage les égalités restantes.
+
+Le coût sert à répartir les escouades. Le déplacement réel continue d’utiliser les détours et collisions du moteur. L’estimation utilise le premier détour disponible et peut sous-estimer un parcours fermé par plusieurs obstacles. Le choix de garder une cible vivante privilégie la stabilité quand les adversaires bougent. Un nouvel ordre du joueur reste prioritaire.
+
+### Approche, contact et reformation
+
+- **Approche.** Le moteur translate la disposition initiale du bataillon vers l’avant de l’objectif, avec une marge de quatre tuiles. Il actualise cette destination au plus toutes les 0,65 seconde. Les escouades reprennent l’allure commune de Link, plafonnée par la plus lente. Le premier contact, l’arrivée d’une escouade près de sa position d’approche ou l’absence de point d’approche praticable déclenche la poursuite, pour que les autres escouades puissent engager sans attendre un alignement exact.
+- **Contact.** Chaque escouade poursuit sa cible via le système de combat existant. Les formations souples laissent leurs membres se déplacer vers les cibles accessibles. Un ennemi au contact peut être traité en priorité si la cible attribuée est hors de portée. Le Bloc continue de s’appuyer sur son ancre et ses rangs. Quand le front est à portée, l’ancre s’arrête et les membres sans cible à portée restent dans leurs rangs. Les collisions, dégâts et spécialisations restent gérés par le moteur ordinaire.
+- **Retour en formation.** Une fois l’objectif éliminé et les survivants sortis du contact, le moteur translate les positions d’origine autour du centre des survivants. Il cherche une emprise libre pour l’ensemble jusqu’à dix tuiles autour du point souhaité, dans huit directions. Si l’espace est temporairement occupé, il retente après une seconde. Les rangs qui ont subi des pertes sont recalculés pour l’effectif restant. La Libre retrouve sa zone par le guidage de foule. Le moteur reprend l’étape suivante lorsque les escouades ont retrouvé leurs positions et leurs rangs.
+- **Interruption.** Un ralliement remplace l’attaque. Délier une escouade la retire de l’attaque commune et lui donne un ralliement local. Les escouades qui restent liées poursuivent le plan. La scission d’une aile et le regroupement automatique sont suspendus pour les escouades qui exécutent l’attaque ou sa reformation.
+
+Les tests automatisés couvrent l’ordre envoyé à l’hôte par un invité, la répartition sur deux cibles, la poursuite après la perte de la cible initiale, la reformation après une perte et la reprise ou le remplacement d’un trajet. [Scénarios automatisés](../../tests/tactical.test.mjs#L157)

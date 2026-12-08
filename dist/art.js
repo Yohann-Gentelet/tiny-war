@@ -1,5 +1,6 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=recruitment-battalions1';
+import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=formation-cohesion2';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -483,7 +484,7 @@ export function battlefield(canvas,{header,reserves}){
  scene.add(laneGuides);
  let drawnRoute;
  function drawPreview(preview,side) {
-   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes,turn}=preview;
+   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes,turn,resize}=preview;
    turnArrow.visible=Boolean(turn);
    if (turn) {
      turnArrow.position.set(turn.x,.32,turn.z);
@@ -510,7 +511,7 @@ export function battlefield(canvas,{header,reserves}){
      if (ghost.visible) {
        const {x,z,target}=positions[i];
        ghost.position.set(x,.14,z);
-       ghost.material=target ? targetPaint : previewPaint;
+       ghost.material=target || resize?.ok===false ? targetPaint : previewPaint;
      }
    }
    blocked.visible=Boolean(invalid);
@@ -554,7 +555,7 @@ export function battlefield(canvas,{header,reserves}){
      const margin=troops[squad.type].radius+.25;
      const left=minX-margin, right=maxX+margin, near=minZ-margin, far=maxZ+margin;
      const corners=[[left,near],[right,near],[right,far],[left,far]];
-     const segments=squad.reforming ? 6 : squad.formation!=='free' && !squad.cohesive ? 2 : 1;
+     const segments=squad.reforming ? 6 : !isCrowdFormation(squad.formation) && !squad.cohesive ? 2 : 1;
      for (const [i,[x,z]] of corners.entries()) {
        const [endX,endZ]=corners[(i+1)%4], dx=endX-x, dz=endZ-z;
        for (let j=0;j<segments;j++) {

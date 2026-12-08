@@ -1,15 +1,15 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
 import {DEPLOY_LINE, H, MAX_LEVEL, W, squadCount, troops} from '../../dist/game.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
-import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization} from './actions.js';
-import {developmentSession, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
+import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
+import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, takeManualControl} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
 const panel=document.createElement('details');
 panel.className='tiny-dev';
 panel.innerHTML=`
-  <summary>Console de développement</summary>
+  <summary>Console de développement · <span id="dev-controlled-label">Camp contrôlé : bleu</span></summary>
   <div class="tiny-dev-content">
     <fieldset>
       <legend>Hitbox</legend>
@@ -54,9 +54,19 @@ panel.innerHTML=`
       </div>
     </fieldset>
     <fieldset>
+      <legend>Temps</legend>
+      <label>Vitesse de simulation<select id="dev-time-scale">
+        <option value="0">Pause</option><option value="0.25">×0,25</option><option value="0.5">×0,5</option>
+        <option value="1">×1 · normale</option><option value="2">×2</option><option value="3">×3</option>
+        <option value="4">×4</option><option value="5">×5</option>
+      </select></label>
+    </fieldset>
+    <fieldset>
       <legend>Plateau</legend>
       <label class="dev-check"><input id="dev-pause-militia" type="checkbox"> Suspendre les vagues de milice</label>
       <label class="dev-check"><input id="dev-passive-mode" type="checkbox"> Mode passif · désactiver les attaques</label>
+      <label class="dev-check"><input id="dev-west-unlocked" type="checkbox"> Tour ouest déverrouillée</label>
+      <label class="dev-check"><input id="dev-east-unlocked" type="checkbox"> Tour est déverrouillée</label>
       <label>Tour<select id="dev-tower"><option value="all">Les deux tours</option><option value="west">Ouest</option><option value="east">Est</option></select></label>
       <div class="dev-row">
         <button type="button" data-action="cooldown">Réinitialiser la recharge</button>
@@ -67,6 +77,7 @@ panel.innerHTML=`
     <fieldset>
       <legend>Camp rouge en solo</legend>
       <label class="dev-check"><input id="dev-manual" type="checkbox" disabled> Contrôler l’IA manuellement</label>
+      <label>Camp contrôlé dans le jeu<select id="dev-controlled" disabled><option value="0">Bleu · joueur</option><option value="1">Rouge · contrôle direct</option></select></label>
       <p id="dev-manual-hint">Démarre une partie solo pour prendre la main.</p>
       <div id="dev-orders" hidden>
         <div class="dev-row">
@@ -109,8 +120,8 @@ function options(id,choices,selected=value(id)) {
   if (choices.some(([id])=>String(id)===String(selected))) select.value=selected;
 }
 
-function choicesFor(type) {
-  return Object.entries(formations).filter(([id])=>supportsFormation(type,id)).map(([id,f])=>[id,f.label]);
+function choicesFor(type,hasShields) {
+  return Object.entries(formations).filter(([id])=>supportsFormation(type,id,hasShields)).map(([id,f])=>[id,f.label]);
 }
 
 function loadHouse(game) {
@@ -118,7 +129,6 @@ function loadHouse(game) {
   const type=value('troop'), house=game.villages[team()][type];
   field('level').value=house.level;
   options('role',[['','Aucune'],...Object.entries(SPECIALIZATIONS[type]).map(([role,info])=>[role,info.name])],house.specialization??'');
-  options('formation',choicesFor(type));
   field('hold-row').hidden=type!=='archer';
   field('engineer-row').hidden=type!=='soldier';
 }
@@ -140,7 +150,9 @@ function updateManualOrders(game) {
     }
   }
   options('target',targets.length ? targets : [['','Aucune cible']]);
-  options('reform',selected ? choicesFor(selected.type) : []);
+  const hasShields=order==='reform' && selected && game.units.some(unit=>
+    unit.squad===selected.id && unit.hp>0 && unit.role==='shieldbearer');
+  options('reform',selected ? choicesFor(selected.type,hasShields) : []);
   field('goal').hidden=order!=='rally' && order!=='barricade';
   field('target-row').hidden=order!=='attack' && order!=='escort';
   field('wall-row').hidden=order!=='barricade';
@@ -152,18 +164,24 @@ function refresh() {
   const session=developmentSession();
   if (!session) return;
   const {game,solo,manual,waveDelay}=session;
+  field('time-scale').value=String(session.timeScale);
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
+  for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
   if (session!==activeSession) {
     activeSession=session;
     loadHouse(game);
   }
-  const house=game.villages[team()][value('troop')];
+  const type=value('troop'), house=game.villages[team()][type];
+  options('formation',choicesFor(type,house.specialization==='shieldbearer' && !field('engineer').checked));
   field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[value('troop')][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
   field('manual').disabled=!solo;
   field('manual').checked=manual;
+  field('controlled').disabled=!solo || !manual;
+  field('controlled').value=String(session.controlledTeam);
+  field('controlled-label').textContent=`Camp contrôlé : ${session.controlledTeam===1 ? 'rouge' : 'bleu'}`;
   field('manual-hint').textContent=solo
-    ? (manual ? 'IA en pause. Choisis le camp rouge ci-dessus pour déployer ses lots.' : 'L’IA commande le camp rouge.')
+    ? (manual ? 'IA en pause. Choisis le camp contrôlé dans le jeu.' : 'L’IA commande le camp rouge.')
     : 'Démarre une partie solo pour prendre la main.';
   field('orders').hidden=!manual;
   if (manual) updateManualOrders(game);
@@ -223,6 +241,7 @@ field('troop').onchange=()=>{
   loadHouse(developmentSession()?.game);
   refresh();
 };
+field('engineer').onchange=refresh;
 field('spawn').onchange=()=>{field('x').disabled=field('z').disabled=value('spawn')!=='home';};
 field('manual').onchange=()=>{
   if (takeManualControl(field('manual').checked) && field('manual').checked) {
@@ -231,12 +250,19 @@ field('manual').onchange=()=>{
   }
   refresh();
 };
+field('controlled').onchange=()=>{setControlledTeam(Number(value('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
+field('time-scale').onchange=()=>{setTimeScale(Number(value('time-scale'))); refresh();};
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
+for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
+  const session=developmentSession();
+  if (session) setTowerLocked(session.game,id,!field(id+'-unlocked').checked);
+  refresh();
+};
 field('unit-hitboxes').onchange=field('squad-hitboxes').onchange=()=>{
   setHitboxVisibility(field('unit-hitboxes').checked,field('squad-hitboxes').checked);
 };
 panel.ontoggle=()=>{if (panel.open) refresh();};
-setInterval(()=>{if (panel.open) refresh();},500);
+setInterval(refresh,500);
 refresh();

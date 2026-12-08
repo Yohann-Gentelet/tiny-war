@@ -1,13 +1,14 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue} from './game.js?v=recruitment-battalions1';
+  TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
+  previewFormationResize} from './game.js?v=formation-cohesion2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
-import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=public-room-drag1';
-import {battlefield} from './art.js?v=recruitment-battalions1';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=recruitment-battalions1';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=formation-cohesion2';
+import {battlefield} from './art.js?v=formation-cohesion2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=formation-cohesion2';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=recruitment-battalions1';
+import {createOpponent} from './opponent.js?v=formation-cohesion2';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -74,6 +75,9 @@ const squadActions = {
   free: {label:'Free formation', shape:true, icon:'M5 5h1 M12 9h1 M19 5h1 M4 15h1 M10 19h1 M18 15h1'},
   block: {label:'Block formation', shape:true, icon:'M8 4h1 M15 4h1 M8 9h1 M15 9h1 M8 14h1 M15 14h1 M8 19h1 M15 19h1'},
   line: {label:'Line formation', shape:true, icon:'M4 12h1 M9 12h1 M14 12h1 M19 12h1'},
+  column: {label:'Column formation', shape:true, icon:'M12 4h1 M12 9h1 M12 14h1 M12 19h1'},
+  'shield-wall': {label:'Shield Wall formation', shape:true, icon:'M3 5h18 M4 10h1 M9 10h1 M14 10h1 M19 10h1 M6 16h1 M12 16h1 M18 16h1'},
+  loose: {label:'Loose formation', shape:true, icon:'M4 5h1 M12 5h1 M20 5h1 M4 17h1 M12 17h1 M20 17h1'},
   group: {label:'Link with another squad', icon:'M10 7H4v10h6 M14 7h6v10h-6 M8 12h8'},
   ungroup: {label:'Unlink squad', icon:'M10 12H3m3-3-3 3 3 3 M14 12h7m-3-3 3 3-3 3'}
 };
@@ -128,7 +132,12 @@ function deploymentHint(preview) {
     if (squadSelection.action==='barricade') return 'Choose a clear spot near your engineers.';
     return 'Choose a squad action.';
   }
-  if (gesture?.moved && gesture.turn) return 'Release right click to turn the squad.';
+  if (gesture?.moved && gesture.turn) {
+    if (!gesture.resize) return 'Release right click to turn the squad.';
+    const shape=preview.resize;
+    return shape ? `${shape.columns} columns × ${shape.rows} ranks · ${shape.ok ? 'Release to resize.' : 'Formation unavailable here.'}`
+      : 'Drag to resize the squad.';
+  }
   if (gesture?.moved && gesture.unit && gesture.pointerType==='mouse') {
     return preview.enemy ? 'Right-click to add an attack checkpoint. Release left click to target this squad.'
       : 'Right-click to add a waypoint. Release left click to order the squad.';
@@ -457,7 +466,8 @@ function updateSquadWheel(squad,record) {
   if (anchor.role==='shieldbearer') options.push('escort');
   if (anchor.role==='pikeman') options.push(anchor.planting ? 'unplant' : 'plant');
   if (squad.some(unit=>unit.role==='engineer' && unit.engineerReady)) options.push('barricade');
-  options.push(...Object.keys(formations).filter(id=>supportsFormation(record.type,id)));
+  const hasShields=squad.some(unit=>unit.role==='shieldbearer');
+  options.push(...Object.keys(formations).filter(id=>supportsFormation(record.type,id,hasShields)));
   const linked=movementSquads(game,team,record.id);
   if (game.squads.some(other=>other.team===team && other.id!==record.id && !linked.includes(other.id))) options.push('group');
   if (linked.length>1) options.push('ungroup');
@@ -515,11 +525,14 @@ function rallyAt(e,checkpoint=false) {
     : rallyGoal(game,team,point.x,point.z,target);
   return {point,enemy,goal};
 }
-function moveSquad(unit,e,waypoints) {
+function moveSquad(unit,e,waypoints,reposition) {
   const {goal,point}=rallyAt(e);
   if (!goal) return note(commandFailures.redirect);
-  issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z,waypoints,target:goal.target},
-    waypoints.length ? 'Rally route set.' : goal.target ? 'Attack order issued.' : goal.destination==='point' ? 'Rally point set.'
+  if (reposition && (goal.target || goal.destination==='castle' || waypoints.some(point=>point.target))) {
+    return note('Choose ground to reposition a linked squad.');
+  }
+  issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z,waypoints,target:goal.target,reposition},
+    reposition ? 'Squad repositioning within its battalion.' : waypoints.length ? 'Rally route set.' : goal.target ? 'Attack order issued.' : goal.destination==='point' ? 'Rally point set.'
       : 'Troops ordered to '+destinationName(goal.destination)+'.');
 }
 function fieldClick(e) {
@@ -585,6 +598,10 @@ function fieldPreview() {
   if (!renderer || !canDeploy()) return {};
   if (gesture?.moved && gesture.box) return {};
   if (gesture?.moved && gesture.turn) {
+    if (gesture.resize) {
+      const resize=resizePreview(gesture.pointer);
+      return {fieldSquad:gesture.unit.squad,resize,positions:resize?.positions};
+    }
     const {unit,pointer}=gesture, direction=pointer && turnDirection(pointer);
     const units=view.units.filter(member=>member.squad===unit.squad);
     if (!direction || !units.length) return {fieldSquad:unit.squad};
@@ -592,9 +609,9 @@ function fieldPreview() {
     return {fieldSquad:unit.squad,turn:{...center,...direction}};
   }
   if (gesture?.moved && gesture.unit) {
-    const {unit,pointer,waypoints}=gesture;
+    const {unit,pointer,waypoints,reposition}=gesture;
     const living=view.units.find(other=>other.id===unit.id) ?? view.units.find(other=>sameTroopGroup(other,unit));
-    const highlight=groupHighlight(living??unit);
+    const highlight=reposition ? {troopGroup:living??unit} : groupHighlight(living??unit);
     const {point,enemy,goal}=pointer ? rallyAt(pointer) : {};
     const route=living ? [living,...waypoints] : [];
     if (goal) route.push(goal);
@@ -679,7 +696,7 @@ function updateSquadOrders() {
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
   const list=game.squads.map(group=>[group.id,squadLabel(group)]);
   const state=squad && (squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
-    : squad.formation==='free' ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
+    : isCrowdFormation(squad.formation) ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
   const key=JSON.stringify([list,selectedSquads,state,matches,squad?.hold,squad?.cohesive,squad?.reforming,linked]);
   if (key!==squadOrdersKey) {
     squadOrdersKey=key;
@@ -818,7 +835,8 @@ board.onpointerdown=e=>{
     const unit=friendlySquadAt(e,squadHoverPadding), turn=unit && renderer.point(e);
     if (!turn) return;
     turnContextMenu=true;
-    gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit,turn};
+    if (e.ctrlKey && !supportsFormationResize(game.squads.find(squad=>squad.id===unit.squad)?.formation)) return;
+    gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit,turn,resize:e.ctrlKey};
     board.setPointerCapture(e.pointerId);
     return;
   }
@@ -831,10 +849,11 @@ board.onpointerdown=e=>{
     if (squadSelection) return;
   }
   const unit=!middle && canDeploy() && pickTroop(e,view.units.filter(unit=>unit.team===team));
-  const box=!middle && canDeploy() && (managingSquads || e.shiftKey || (!unit && e.pointerType==='mouse'));
+  const reposition=Boolean(e.ctrlKey && unit && movementSquads(game,team,unit.squad).length);
+  const box=!middle && !reposition && canDeploy() && (managingSquads || e.shiftKey || (!unit && e.pointerType==='mouse'));
   if (!unit && !box && zoom===1) return;
   const panning=middle || (!box && !unit && e.pointerType==='touch');
-  gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit:box ? null : unit,box,panning,waypoints:[]};
+  gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit:box ? null : unit,box,panning,reposition,waypoints:[]};
   board.setPointerCapture(e.pointerId);
   if (unit && e.pointerType==='touch' && !unit.militia && Number.isSafeInteger(unit.squad)) {
     gesture.holdTimer=setTimeout(()=>{
@@ -915,15 +934,24 @@ function turnDirection(e) {
   const dx=point.x-gesture.turn.x, dz=point.z-gesture.turn.z, distance=Math.hypot(dx,dz);
   return distance>.05 ? {heading:Math.atan2(dx,dz),length:Math.max(3,Math.min(distance,12))} : null;
 }
+function resizePreview(e) {
+  const point=e && renderer.point(e);
+  if (!point) return null;
+  const {unit,turn}=gesture;
+  return previewFormationResize(game,team,unit.squad,point.x-turn.x,point.z-turn.z);
+}
 function finishGesture(e) {
   if (gesture.button===0 && e.button===0) {
-    const {moved,unit,box,waypoints}=gesture;
+    const {moved,unit,box,waypoints,reposition}=gesture;
     const point=unit ? pointAt(e) : null;
     suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
     if (moved && box) selectInBox(e);
-    else if (moved && unit) moveSquad(unit,e,waypoints);
+    else if (moved && unit) moveSquad(unit,e,waypoints,reposition);
   } else if (gesture.turn && e.button===2 && canDeploy()) {
-    if (!gesture.moved) openSquadWheel(gesture.unit);
+    if (gesture.resize) {
+      const resize=gesture.moved && resizePreview(e);
+      if (resize?.changed) issue('resize',{squad:gesture.unit.squad,columns:resize.columns},'Formation resizing.');
+    } else if (!gesture.moved) openSquadWheel(gesture.unit);
     else {
       const direction=turnDirection(e);
       if (direction) issue('turn',{squad:gesture.unit.squad,heading:direction.heading},'Turn order accepted.');
