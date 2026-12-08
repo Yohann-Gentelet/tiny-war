@@ -1,13 +1,13 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue} from './game.js?v=opening-towers1';
+  TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue} from './game.js?v=recruitment-battalions1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=opening-towers1';
-import {battlefield} from './art.js?v=opening-towers1';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=opening-towers1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=recruitment-battalions1';
+import {battlefield} from './art.js?v=recruitment-battalions1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=recruitment-battalions1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=opening-towers1';
+import {createOpponent} from './opponent.js?v=recruitment-battalions1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -25,6 +25,7 @@ const maxZoom = 3, zoomStep = 1.25;
 const squadHoverPadding = 1.25;
 let zoom = 1, gesture = null, suppressClick = false, hoverPointer = null;
 let waypointContextMenu = false;
+let turnContextMenu = false;
 const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
@@ -42,6 +43,8 @@ const archerStance=el('archer-stance'), confirmDeploy=el('confirm-deploy');
 const squadList=el('squad-list');
 const mergeChoice=el('merge-choice');
 const selectionBox=el('selection-box'), mergeAll=el('merge-all'), mergeField=el('merge-field');
+const linkSelected=el('link-selected'), unlinkSelected=el('unlink-selected');
+const fieldSquadActions=el('field-squad-actions'), linkField=el('link-field');
 let ready=false, handshake, round=0, orderSerial=0, processGuestOrder=hostOrders(1,round);
 const pendingOrders=new Map();
 let previewKey, previewValue;
@@ -56,8 +59,10 @@ const commandFailures = {
   rally:'Choose a clear rally point for your selected squads.',
   attack:'Choose a living enemy with your squads selected.',
   escort:'Choose a different friendly squad to escort.',
-  group:'Choose a friendly squad outside this group.',
-  ungroup:'This squad is no longer grouped.',
+  group:'Choose a friendly squad outside this battalion.',
+  ungroup:'This squad is already independent.',
+  link:'Select at least two allied squads to link.',
+  unlink:'Select one or more linked squads.',
   pikes:'Choose one of your pikeman squads.',
   barricade:'Choose a clear footprint near your engineers.'
 };
@@ -69,8 +74,8 @@ const squadActions = {
   free: {label:'Free formation', shape:true, icon:'M5 5h1 M12 9h1 M19 5h1 M4 15h1 M10 19h1 M18 15h1'},
   block: {label:'Block formation', shape:true, icon:'M8 4h1 M15 4h1 M8 9h1 M15 9h1 M8 14h1 M15 14h1 M8 19h1 M15 19h1'},
   line: {label:'Line formation', shape:true, icon:'M4 12h1 M9 12h1 M14 12h1 M19 12h1'},
-  group: {label:'Group with another squad', icon:'M10 7H4v10h6 M14 7h6v10h-6 M8 12h8'},
-  ungroup: {label:'Ungroup squad', icon:'M10 12H3m3-3-3 3 3 3 M14 12h7m-3-3 3 3-3 3'}
+  group: {label:'Link with another squad', icon:'M10 7H4v10h6 M14 7h6v10h-6 M8 12h8'},
+  ungroup: {label:'Unlink squad', icon:'M10 12H3m3-3-3 3 3 3 M14 12h7m-3-3 3 3-3 3'}
 };
 const squadButtons = Object.fromEntries(Object.entries(squadActions).map(([id,{label,icon,shape}])=>{
   const button=document.createElement('button');
@@ -119,10 +124,11 @@ function deploymentHint(preview) {
   if (!playing()) return 'Open the match menu to play.';
   if (squadSelection) {
     if (squadSelection.action==='escort') return 'Choose the friendly squad to escort.';
-    if (squadSelection.action==='group') return 'Choose a friendly squad to group with.';
+    if (squadSelection.action==='group') return 'Choose a friendly squad to link.';
     if (squadSelection.action==='barricade') return 'Choose a clear spot near your engineers.';
     return 'Choose a squad action.';
   }
+  if (gesture?.moved && gesture.turn) return 'Release right click to turn the squad.';
   if (gesture?.moved && gesture.unit && gesture.pointerType==='mouse') {
     return preview.enemy ? 'Right-click to add an attack checkpoint. Release left click to target this squad.'
       : 'Right-click to add a waypoint. Release left click to order the squad.';
@@ -483,7 +489,7 @@ function chooseSquadAction(action) {
     return;
   }
   if (action==='ungroup') {
-    issue('ungroup',{squad},'Squad ungrouped.',squadSelection);
+    issue('ungroup',{squad},'Squad unlinked.',squadSelection);
     return;
   }
   if (action==='plant' || action==='unplant') {
@@ -530,7 +536,7 @@ function fieldClick(e) {
       if (!target || target.squad===squad || (action==='group' && movementSquads(game,team,squad).includes(target.squad))) {
         return note(commandFailures[action]);
       }
-      const success=action==='group' ? 'Drag any squad in the group to rally them together.' : undefined;
+      const success=action==='group' ? 'Drag any linked squad to move the battalion.' : undefined;
       issue(action,{squad,target:target.squad},success,squadSelection);
     } else if (action==='barricade') {
       const {x,z}=point;
@@ -578,6 +584,13 @@ function groupHighlight(unit) {
 function fieldPreview() {
   if (!renderer || !canDeploy()) return {};
   if (gesture?.moved && gesture.box) return {};
+  if (gesture?.moved && gesture.turn) {
+    const {unit,pointer}=gesture, direction=pointer && turnDirection(pointer);
+    const units=view.units.filter(member=>member.squad===unit.squad);
+    if (!direction || !units.length) return {fieldSquad:unit.squad};
+    const center=units.reduce((point,member)=>({x:point.x+member.x/units.length,z:point.z+member.z/units.length}),{x:0,z:0});
+    return {fieldSquad:unit.squad,turn:{...center,...direction}};
+  }
   if (gesture?.moved && gesture.unit) {
     const {unit,pointer,waypoints}=gesture;
     const living=view.units.find(other=>other.id===unit.id) ?? view.units.find(other=>sameTroopGroup(other,unit));
@@ -651,6 +664,15 @@ function updateSquadOrders() {
   const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
   selectedSquads=selectedSquads.filter(id=>byId.has(id));
   const selection=selectedSquads.map(id=>byId.get(id));
+  const allOwn=selection.every(group=>group.team===team);
+  const linked=allOwn ? selection.map(group=>movementSquads(game,team,group.id)) : [];
+  const sameBattalion=Boolean(linked[0]?.length && selection.every(group=>linked[0].includes(group.id)));
+  const enabled=canDeploy();
+  mergeAll.hidden=selection.length<2;
+  mergeAll.disabled=!enabled || Boolean(mergeSelectionIssue(game,team,selection));
+  linkSelected.hidden=!allOwn || selection.length<2 || sameBattalion;
+  unlinkSelected.hidden=!linked.some(ids=>ids.length);
+  linkSelected.disabled=unlinkSelected.disabled=!enabled;
   if (!managingSquads) return selection;
   const squad=selection.length===1 ? selection[0] : null;
   const own=squad?.team===team;
@@ -658,12 +680,13 @@ function updateSquadOrders() {
   const list=game.squads.map(group=>[group.id,squadLabel(group)]);
   const state=squad && (squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
     : squad.formation==='free' ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
-  const key=JSON.stringify([list,selectedSquads,state,matches,squad?.hold,squad?.cohesive,squad?.reforming]);
+  const key=JSON.stringify([list,selectedSquads,state,matches,squad?.hold,squad?.cohesive,squad?.reforming,linked]);
   if (key!==squadOrdersKey) {
     squadOrdersKey=key;
     setOptions(squadList,list,'Select a squad',squad?.id??'');
     let detail=state??'Select a squad to view its formation.';
     if (selection.length>1) detail=`${selection.length} squads selected`;
+    if (sameBattalion) detail+=` · Battalion of ${linked[0].length} squads`;
     if (squad?.hold) detail+=' · Holding';
     if (squad?.formation==='block') {
       detail+=' · 88% march speed';
@@ -673,9 +696,7 @@ function updateSquadOrders() {
     el('squad-actions').hidden=!own;
     if (own) setOptions(mergeChoice,list.filter(([id])=>matches.includes(id)),'No compatible squad');
   }
-  mergeAll.hidden=selection.length<2;
-  mergeAll.disabled=!canDeploy() || Boolean(mergeSelectionIssue(game,team,selection));
-  el('merge').disabled=!own || !mergeChoice.value;
+  el('merge').disabled=!enabled || !own || !mergeChoice.value;
   return selection;
 }
 function toggleSquadMode() {
@@ -692,27 +713,34 @@ squadMode.onclick=toggleSquadMode;
 squadList.onchange=()=>{selectedSquads=[Number(squadList.value)];};
 el('merge').onclick=()=>issue('merge',{first:selectedSquads[0],second:Number(mergeChoice.value)},'Squads merged.');
 mergeAll.onclick=()=>issue('merge',{squads:selectedAllies()},'Squads merged.');
+linkSelected.onclick=()=>issue('link',{squads:selectedAllies()},'Squads linked. Rally any linked squad to move the battalion.');
+unlinkSelected.onclick=()=>issue('unlink',{squads:selectedAllies()},'Selected squads unlinked.');
 mergeField.onclick=mergeAll.onclick;
+linkField.onclick=linkSelected.onclick;
 
-function updateMergeControl(selection) {
-  if (!renderer || !canDeploy() || !selectionBox.hidden || squadSelection
-    || mergeSelectionIssue(game,team,selection)) {
-    mergeField.hidden=true;
+function updateFieldSquadActions(selection) {
+  const canMerge=selection.length>1 && !mergeAll.disabled;
+  const canLink=selection.length>1 && !linkSelected.hidden && !linkSelected.disabled;
+  if (!renderer || !selectionBox.hidden || squadSelection || (!canMerge && !canLink)) {
+    fieldSquadActions.hidden=true;
     return;
   }
   const ids=new Set(selection.map(squad=>squad.id));
   const points=view.units.filter(unit=>ids.has(unit.squad))
     .map(unit=>renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8)).filter(Boolean);
   if (!points.length) {
-    mergeField.hidden=true;
+    fieldSquadActions.hidden=true;
     return;
   }
   const xs=points.map(point=>point.x);
   const x=(Math.min(...xs)+Math.max(...xs))/2;
   const y=Math.min(...points.map(point=>point.y));
-  mergeField.style.left=Math.max(36,Math.min(x,board.clientWidth-36))+'px';
-  mergeField.style.top=Math.max(44,y-8)+'px';
-  mergeField.hidden=false;
+  const margin=canMerge && canLink ? 72 : 36;
+  fieldSquadActions.style.left=Math.max(margin,Math.min(x,board.clientWidth-margin))+'px';
+  fieldSquadActions.style.top=Math.max(44,y-8)+'px';
+  mergeField.hidden=!canMerge;
+  linkField.hidden=!canLink;
+  fieldSquadActions.hidden=false;
 }
 
 function trackHover(e) {
@@ -784,6 +812,16 @@ board.addEventListener('wheel',e=>{
 },{passive:false});
 board.onpointerdown=e=>{
   trackHover(e);
+  if (e.button===2 && !gesture) {
+    turnContextMenu=false;
+    if (!e.isPrimary || e.pointerType!=='mouse' || !renderer || !canDeploy()) return;
+    const unit=friendlySquadAt(e,squadHoverPadding), turn=unit && renderer.point(e);
+    if (!turn) return;
+    turnContextMenu=true;
+    gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit,turn};
+    board.setPointerCapture(e.pointerId);
+    return;
+  }
   const middle=e.button===1;
   if (middle) e.preventDefault();
   if (!e.isPrimary || !renderer || gesture || (!middle && e.button!==0)) return;
@@ -815,6 +853,7 @@ board.onpointermove=e=>{
     if (Math.hypot(dx,dy)<5) return;
     gesture.moved=true;
     clearTimeout(gesture.holdTimer);
+    if (gesture.turn) cancelFieldOrder();
     if (gesture.box) {
       board.classList.add('is-selecting');
       noteUntil=0;
@@ -870,6 +909,12 @@ function endGesture(e) {
   selectionBox.hidden=true;
   board.classList.remove('is-panning','is-ordering','is-selecting');
 }
+function turnDirection(e) {
+  const point=renderer.point(e);
+  if (!point) return null;
+  const dx=point.x-gesture.turn.x, dz=point.z-gesture.turn.z, distance=Math.hypot(dx,dz);
+  return distance>.05 ? {heading:Math.atan2(dx,dz),length:Math.max(3,Math.min(distance,12))} : null;
+}
 function finishGesture(e) {
   if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints}=gesture;
@@ -877,6 +922,12 @@ function finishGesture(e) {
     suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
     if (moved && box) selectInBox(e);
     else if (moved && unit) moveSquad(unit,e,waypoints);
+  } else if (gesture.turn && e.button===2 && canDeploy()) {
+    if (!gesture.moved) openSquadWheel(gesture.unit);
+    else {
+      const direction=turnDirection(e);
+      if (direction) issue('turn',{squad:gesture.unit.squad,heading:direction.heading},'Turn order accepted.');
+    }
   }
   endGesture();
 }
@@ -914,6 +965,7 @@ board.oncontextmenu=e=>{
   if (!canDeploy()) return;
   e.preventDefault();
   if (e.pointerType==='touch' || (e.pointerType===undefined && boardPointerType==='touch')) return;
+  if (e.button===2 && turnContextMenu) return;
   const unit=friendlySquadAt(e,squadHoverPadding);
   if (unit) openSquadWheel(unit);
   else if (squadSelection) cancelFieldOrder();
@@ -1048,7 +1100,7 @@ function frame(now) {
   setLabel(squadMode,managingSquads ? 'Squad Management' : 'Normal Mode');
   const selection=updateSquadOrders();
   renderer?.draw(view,team,preview,selection);
-  updateMergeControl(selection);
+  updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
   updateField();
   if (renderer) updateTroopTooltip();

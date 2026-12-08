@@ -154,7 +154,27 @@ test('tower ownership, cooldown, and cleanup can be changed independently',()=>{
   assert.deepEqual(game.villages[1].soldier.stock,stock);
 });
 
-test('manual red orders work in solo, suspend the AI and reset on a new match',()=>{
+test('new development matches initialize both camps and default to manual control',()=>{
+  const game=create();
+  recordMatch(game);
+  for (const village of game.villages) for (const [type,house] of Object.entries(village)) {
+    assert.equal(house.level,3);
+    assert.equal(house.specialization,undefined);
+    assert.equal(house.stock.length,5);
+    assert.ok(house.stock.every(lot=>lot.count===squadSize(type,3)));
+  }
+  assert.equal(game.units.length,0);
+  assert.equal(game.nextWaveAt,Infinity);
+  assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
+  assert.equal(developmentSession().manual,true);
+  const opponent=controlOpponent(()=>assert.fail('The AI should be paused'));
+  opponent(game);
+  recordMatch(create());
+  assert.equal(developmentSession().manual,true);
+  assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
+});
+
+test('manual red orders work in solo and can return control to the AI',()=>{
   const game=create();
   recordMatch(game);
   assert.equal(takeManualControl(true),false);
@@ -164,7 +184,7 @@ test('manual red orders work in solo, suspend the AI and reset on a new match',(
   opponent(game);
   assert.ok(takeManualControl(true));
   opponent(game);
-  assert.equal(decisions,1);
+  assert.equal(decisions,0);
   setLevel(game,1,'soldier',1);
   assert.ok(deploySquad(game,1,{troop:'soldier',formation:'line',spawn:'home',x:0,z:-30},true).ok);
   const red=game.squads.at(-1);
@@ -172,14 +192,17 @@ test('manual red orders work in solo, suspend the AI and reset on a new match',(
   assert.ok(game.units.filter(unit=>unit.squad===red.id).every(unit=>unit.rallyX===12 && unit.rallyZ===-18));
   assert.ok(takeManualControl(false));
   opponent(game);
-  assert.equal(decisions,2);
+  assert.equal(decisions,1);
   recordMatch(create());
-  assert.deepEqual({solo:developmentSession().solo,manual:developmentSession().manual},{solo:false,manual:false});
+  assert.deepEqual({solo:developmentSession().solo,manual:developmentSession().manual},{solo:false,manual:true});
 });
 
 test('militia pause freezes both wave timers and resumes without spawning missed waves',()=>{
   const game=create();
+  const militia=[...game.units];
   recordMatch(game);
+  game.units=militia;
+  setMilitiaPaused(false);
   assert.ok(setLevel(game,0,'soldier',1).ok);
   step(game,3);
   const initialUnits=[...game.units], previousZ=initialUnits[0].z;
@@ -206,8 +229,8 @@ test('militia pause freezes both wave timers and resumes without spawning missed
 
   setMilitiaPaused(true);
   recordMatch(create());
-  assert.equal(developmentSession().waveDelay,null);
-  assert.equal(developmentSession().game.nextWaveAt,WAVE_INTERVAL);
+  assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
+  assert.equal(developmentSession().game.nextWaveAt,Infinity);
 });
 
 function deploySingle(game,team,type,hold=false) {
