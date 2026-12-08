@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=opening-towers1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=tower-lock1"></head><body>
 <main>
 <header class="match-hud">
   <div class="match-identity">
@@ -13,8 +13,8 @@
   <div id="selection-box" hidden aria-hidden="true"></div>
   <button id="merge-field" class="tactical-button" type="button" aria-label="Merge selected squads" hidden>Merge</button>
   <div id="tower-controls" role="group" aria-label="Tower deployment">
-    <button id="west-tower" class="tower-control" type="button" aria-label="West tower"></button>
-    <button id="east-tower" class="tower-control" type="button" aria-label="East tower"></button>
+    <button id="west-tower" class="tower-control" type="button" aria-label="West tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
+    <button id="east-tower" class="tower-control" type="button" aria-label="East tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
   </div>
   <div id="troop-stats" class="troop-stats" role="tooltip" hidden>
     <strong></strong>
@@ -78,4 +78,4 @@
     <p>Right-click or touch and hold a squad for its actions. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
   </details>
 </dialog>
-<script type="module" src="app.js?v=opening-towers1"></script></body></html>
+<script type="module" src="app.js?v=tower-lock1"></script></body></html>
