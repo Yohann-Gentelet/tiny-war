@@ -1,7 +1,17 @@
+import {squadSize} from '../../dist/game.js';
+
 let current;
 
 export function recordMatch(game) {
-  current={game,solo:false,manual:false,waveDelay:null};
+  for (const village of game.villages) for (const [type,house] of Object.entries(village)) {
+    house.level=3;
+    delete house.specialization;
+    house.stock=Array.from({length:5},()=>({count:squadSize(type,3),trainedAt:game.time}));
+    house.progress=0;
+  }
+  game.units=game.units.filter(unit=>!unit.militia);
+  current={game,solo:false,manual:true,waveDelay:null};
+  setMilitiaPaused(true);
 }
 
 export function developmentSession() {

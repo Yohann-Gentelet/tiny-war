@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=tower-lock1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=recruitment-battalions1"></head><body>
 <main>
 <header class="match-hud">
   <div class="match-identity">
@@ -9,9 +9,12 @@
   <button id="options" aria-label="Match menu"><span>Match menu</span> <b aria-hidden="true">☰</b></button>
 </header>
 <div class="field">
-  <canvas id="board" aria-label="Battlefield. Press Tab for Squad Management. Shift-click or drag a box to select squads. Right-click or touch and hold a friendly squad for its actions." tabindex="0"></canvas>
+  <canvas id="board" aria-label="Battlefield. Press Tab for Squad Management. Shift-click or drag a box to select squads. Right-click or touch and hold a friendly squad for its actions. Right-drag to turn it." tabindex="0"></canvas>
   <div id="selection-box" hidden aria-hidden="true"></div>
-  <button id="merge-field" class="tactical-button" type="button" aria-label="Merge selected squads" hidden>Merge</button>
+  <div id="field-squad-actions" role="group" aria-label="Selected squad actions" hidden>
+    <button id="merge-field" class="tactical-button" type="button" aria-label="Merge selected squads" hidden>Merge</button>
+    <button id="link-field" class="tactical-button" type="button" aria-label="Link selected squads" hidden>Link</button>
+  </div>
   <div id="tower-controls" role="group" aria-label="Tower deployment">
     <button id="west-tower" class="tower-control" type="button" aria-label="West tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
     <button id="east-tower" class="tower-control" type="button" aria-label="East tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
@@ -48,6 +51,8 @@
     <label for="squad-list">Battlefield squad</label>
     <select id="squad-list"></select>
     <p id="squad-details"></p>
+    <button id="link-selected" class="tactical-button" type="button" hidden>Link</button>
+    <button id="unlink-selected" class="tactical-button" type="button" hidden>Unlink</button>
     <button id="merge-all" class="tactical-button" type="button" hidden>Merge selected squads</button>
     <div id="squad-actions" hidden>
       <label for="merge-choice">Nearby allied squad</label>
@@ -75,7 +80,7 @@
     <summary>Battlefield controls</summary>
     <p>Spend recruit points by dragging a troop card onto home ground or an owned tower. Towers can be captured after five minutes. Press 1, 2, or 3 to select a troop. On the focused battlefield, use the arrows to aim and Enter to deploy.</p>
     <p>Drag a troop to order its squad. Right-click during a drag to add a waypoint or enemy target. Shift-click or drag from open ground to select squads. Press Tab on the battlefield to toggle Squad Management.</p>
-    <p>Right-click or touch and hold a squad for its actions. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
+    <p>Right-click or touch and hold a squad for its actions. Right-drag a squad to turn it. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
   </details>
 </dialog>
-<script type="module" src="app.js?v=tower-lock1"></script></body></html>
+<script type="module" src="app.js?v=recruitment-battalions1"></script></body></html>
