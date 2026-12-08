@@ -1,13 +1,13 @@
-import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, deploymentPreview,
+import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=game-pace1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
+  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=recruit-points1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=game-pace1';
-import {battlefield} from './art.js?v=game-pace1';
-import {village, updateVillage, squadKeys} from './village.js?v=game-pace1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=recruit-points1';
+import {battlefield} from './art.js?v=recruit-points1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=recruit-points1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=game-pace1';
+import {createOpponent} from './opponent.js?v=recruit-points1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -29,7 +29,6 @@ const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
 const names = ['Blue', 'Red'];
-const squadNames = {soldier:'Soldiers',archer:'Archers',cavalry:'Cavalry'};
 let game = create(), send, inviteLink, disconnectReason, ended = false;
 let view = game;
 const guestPlayback = team===1 ? createGuestPlayback() : null;
@@ -52,7 +51,6 @@ const canDeploy = () => playing() && !menu.open && game.winner===null;
 const commandFailures = {
   deploy:'The formation is blocked or the squad is unavailable.',
   upgrade:'That upgrade is unavailable.',
-  rush:'A full charge and training squad are required.',
   specialize:'That specialization is unavailable.',
   redirect:'Choose a rally point on clear ground, a tower, or a castle.',
   rally:'Choose a clear rally point for your selected squads.',
@@ -96,12 +94,11 @@ const squadButtons = Object.fromEntries(Object.entries(squadActions).map(([id,{l
   squadWheel.append(button);
   return [id,button];
 }));
-const houses = village(el('houses'),team,{
+const houses = village(el('houses'),{
   onSelect:selectSquad,
   onDrop:(type,e)=>{dragPointer=null; deployAt(e,type);},
   onDrag:e=>{dragPointer=e;},
   onUpgrade:type=>issue('upgrade',{troop:type}),
-  onRush:type=>issue('rush',{troop:type}),
   onSpecialize:(type,role)=>issue('specialize',{troop:type,role})
 });
 try {
@@ -136,12 +133,12 @@ function deploymentHint(preview) {
     ? 'Click ground to rally, or click an enemy to attack.'
     : 'Click a squad or drag a box around your squads.';
   if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
-  if (!selected) return 'Drag from open ground to select squads, or select a reserve to deploy.';
-  if (!game.villages[team][selected].stock.length) return squadNames[selected]+' selected · Training';
+  if (!selected) return 'Select or drag a troop card to deploy.';
+  if (!canRecruit(game,team,selected)) return squadNames[selected]+' need '+squadCost(selected,game.villages[team][selected])+' recruit points.';
   if (touchAim) return preview.reason ?? 'Tap Deploy squad to confirm the marked positions.';
   if (preview.holding) return 'Deploy here. Drag the squad to set a rally point.';
   if (preview.destination) return 'Deploy toward '+destinationName(preview.destination)+'.';
-  return squadNames[selected]+' selected · Choose home ground or an owned tower.';
+  return 'Choose home ground or an owned tower.';
 }
 function destinationName(destination) {
   return destination==='castle' ? 'the enemy castle' : 'the '+destination+' tower';
@@ -359,7 +356,8 @@ function receive(msg) {
     }
   }
   if (team===1 && msg.type==='state' && msg.round===round) {
-    if (!Array.isArray(msg.game?.towers) || !Array.isArray(msg.game?.squads)) return versionMismatch();
+    if (!Array.isArray(msg.game?.towers) || !Array.isArray(msg.game?.squads)
+      || !Array.isArray(msg.game?.recruitPoints)) return versionMismatch();
     game = msg.game;
     guestPlayback.push(game);
   }
@@ -393,7 +391,8 @@ function holdOnDeployment(type) {
 }
 function previewAt(point,type,hold=holdOnDeployment(type)) {
   const {x,z,spawn}=point;
-  const key=[game.time,game.serial,game.units.length,x,z,type,spawn,hold].join('|');
+  const house=game.villages[team][type];
+  const key=[game.time,game.serial,game.units.length,house.level,house.specialization,x,z,type,spawn,hold].join('|');
   if (key!==previewKey) {
     previewKey=key;
     previewValue=deploymentPreview(game,team,x,z,type,hold,{spawn});
@@ -402,10 +401,12 @@ function previewAt(point,type,hold=holdOnDeployment(type)) {
 }
 function deployAt(e,type=selected,tower,hold=holdOnDeployment(type)) {
   if (!canDeploy() || managingSquads) return;
-  if (!type) return note('Select a ready squad to deploy.');
+  if (!type) return note('Select a troop to deploy.');
   const point=tower ?? pointAt(e);
   if (!point) return;
-  if (!game.villages[team][type].stock.length) return note('That house is still training.');
+  const house=game.villages[team][type];
+  if (!house.level) return note('Unlock '+squadNames[type].toLowerCase()+' from the troop cards.');
+  if (!canRecruit(game,team,type)) return note(squadNames[type]+' need '+squadCost(type,house)+' recruit points.');
   const placement=deploymentAt(point);
   if (placement.spawn!=='home') {
     const station=game.towers.find(tower=>tower.id===placement.spawn);
@@ -597,8 +598,8 @@ function fieldPreview() {
     return highlight;
   }
   const hoveredSquad=hoverPointer && friendlySquadAt(hoverPointer,squadHoverPadding);
-  const hasReserve=selected && game.villages[team][selected].stock.length;
-  if (managingSquads || !hasReserve) return {hoveredSquad};
+  const readyToDeploy=selected && canRecruit(game,team,selected);
+  if (managingSquads || !readyToDeploy) return {hoveredSquad};
   const point=aim??hoverPoint??(document.activeElement===board ? defaultAim() : null);
   const lanes=!holdOnDeployment(selected);
   if (!point) return {hoveredSquad,lanes};

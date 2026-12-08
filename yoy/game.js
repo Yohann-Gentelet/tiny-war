@@ -4,11 +4,11 @@ import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
   buildRoleIndex, escortSpeed, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
-  roleSearchRange, roleStops, roleTarget, shieldTarget, specializedTraining,
+  roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=strategy1';
+} from './specializations.js?v=recruit-points1';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=strategy1';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=recruit-points1';
 
 export const W = 180, H = 120, CASTLE_Z = H/2-4;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
@@ -16,10 +16,11 @@ export const DEPLOY_LINE = H/6;
 export const LANE_EDGE = W/6;
 export const WAVE_INTERVAL = 20, WAVE_SIZE = 6;
 export const TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
+export const RECRUIT_RATE = 1, STARTING_RECRUIT_POINTS = 46;
 export const MAX_RALLY_WAYPOINTS = 12;
-export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, training:30, batch:4, radius:.52};
-export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, training:36, batch:2, radius:.50};
-export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, training:46, batch:1, radius:.74};
+export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, batch:4, radius:.52};
+export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:36, batch:2, radius:.50};
+export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:46, batch:1, radius:.74};
 export const troops = {soldier, archer, cavalry};
 
 const castleHalfWidth = CASTLE_WIDTH/2, castleHalfDepth = CASTLE_DEPTH/2;
@@ -46,9 +47,9 @@ export const MAX_LEVEL = 10;
 export const UPGRADE_LIMIT = Math.floor(Object.keys(troops).length*MAX_LEVEL*2/3);
 
 const upgrades = {
-  soldier: {training:.5, attack:.1, resistance:.027},
-  archer: {training:1.2, attack:.28, resistance:.018, range:.3},
-  cavalry: {training:1.6, attack:.5, resistance:.024}
+  soldier: {attack:.1, resistance:.027},
+  archer: {attack:.28, resistance:.018, range:.3},
+  cavalry: {attack:.5, resistance:.024}
 };
 
 const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=>{
@@ -58,7 +59,6 @@ const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=
     return {
       ...base,
       size:base.batch*5+rank,
-      training:base.training-rank*gain.training,
       attack:base.attack+rank*gain.attack,
       resistance:rank*gain.resistance,
       range:base.range+rangeGain,
@@ -80,13 +80,15 @@ export function squadCount(squad) {
 }
 
 function newHouse() {
-  return {level:0, stock:[], progress:0};
+  // The local admin console can supply prebuilt squads for testing.
+  return {level:0, stock:[]};
 }
 export function create() {
   const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
   const s = {
     time:0, nextWaveAt:WAVE_INTERVAL,
     hp:[CASTLE_HP,CASTLE_HP], upgradeCharge:[BASE_UPGRADE_DAMAGE,BASE_UPGRADE_DAMAGE],
+    recruitPoints:[STARTING_RECRUIT_POINTS,STARTING_RECRUIT_POINTS],
     castleReady:[0,0], villages:[village(),village()],
     towers:towerLocations.map(tower=>({...tower,owner:null,capturing:null,progress:0,readyAt:0,contested:false})),
     rallies:castleCenters.map(z=>({x:0,z:z*.68})),
@@ -121,31 +123,18 @@ export function upgrade(s,team,type) {
   const house=s.villages[team][type];
   const remaining=upgradesRemaining(s,team), cost=upgradeCost(remaining);
   if (house.level>=MAX_LEVEL || cost===0 || s.upgradeCharge[team]+timeTolerance<cost) return false;
-  const oldTraining=house.level>0 ? trainingTime(type,house) : null;
   house.level++;
-  if (oldTraining) house.progress*=trainingTime(type,house)/oldTraining;
-  else house.stock.push({count:squadSize(type,house.level),trainedAt:s.time});
   s.upgradeCharge[team]=remaining===1 ? 0 : Math.max(0,s.upgradeCharge[team]-cost);
   return true;
 }
-export function trainingTime(type,house) {
-  return specializedTraining(type,house.specialization,troopStats(type,house.level).training);
+export function squadCost(type,house) {
+  return house.level>0 && house.stock.length ? 0
+    : specializedRecruitCost(type,house.specialization,troops[type].cost);
 }
-export function rushTrainingPreview(s,team,type) {
-  if (s.winner!==null || !validTeam(team) || !validType(type)) return null;
+export function canRecruit(s,team,type) {
+  if (s.winner!==null || !validTeam(team) || !validType(type)) return false;
   const house=s.villages[team][type];
-  const remainingUpgrades=upgradesRemaining(s,team), cost=upgradeCost(remainingUpgrades);
-  if (!house.level || !cost || house.progress<=0 || s.upgradeCharge[team]+timeTolerance<cost) return null;
-  return {count:squadSize(type,house.level),secondsSaved:trainingTime(type,house)-house.progress,cost,remainingUpgrades};
-}
-export function rushTraining(s,team,type) {
-  const rush=rushTrainingPreview(s,team,type);
-  if (!rush) return false;
-  const house=s.villages[team][type];
-  house.stock.push({count:rush.count,trainedAt:s.time});
-  house.progress=0;
-  s.upgradeCharge[team]=Math.max(0,s.upgradeCharge[team]-rush.cost);
-  return true;
+  return house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house);
 }
 export function openGround(team,x,z) {
   return validTeam(team) && Number.isFinite(x) && Number.isFinite(z) && Math.abs(x)<=W/2 && Math.abs(z)<=H/2
@@ -220,8 +209,10 @@ export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={
   const {destination=spawn==='home' && !hold ? laneDestination(x) : 'castle'}=options;
   if (!supportsFormation(type,formation) || !validDestination(s,destination) || typeof rally!=='boolean'
     || typeof engineer!=='boolean' || (engineer && type!=='soldier')) return null;
-  const house=s.villages[team][type], available=squadCount(house.stock[0]);
-  if (!house.level || !Number.isSafeInteger(available) || available<=0) return null;
+  if (!canRecruit(s,team,type)) return null;
+  const house=s.villages[team][type];
+  const available=house.stock.length ? squadCount(house.stock[0]) : squadSize(type,house.level);
+  if (!Number.isSafeInteger(available) || available<=0) return null;
   const tower=spawn==='home' ? null : towerById(s,spawn);
   if (spawn==='home') {
     if (!openGround(team,x,z)) return null;
@@ -282,7 +273,8 @@ export function deploy(s,team,x,z,type='soldier',hold=false,options={}) {
   const slots=formation==='free' ? undefined : formationSlots(formation,preview.positions.length,troops[type].radius,team);
   const squad=createSquad(s,team,type,holding,formation,preview.route[0],[],slots);
   const role=engineer===true ? 'engineer' : house.specialization;
-  house.stock.shift();
+  if (house.stock.length) house.stock.shift();
+  else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));
   if (spawn!=='home') towerById(s,spawn).readyAt=s.time+TOWER_COOLDOWN;
   for (const position of preview.positions) {
     const unit={
@@ -1215,18 +1207,6 @@ function defendCastles(s) {
   }
 }
 
-function trainSquads(s,dt) {
-  for (const village of s.villages) for (const [type,house] of Object.entries(village)) {
-    if (house.level===0) continue;
-    const size=squadSize(type,house.level), training=trainingTime(type,house);
-    house.progress+=dt;
-    while (house.progress+timeTolerance>=training) {
-      house.progress=Math.max(0,house.progress-training);
-      house.stock.push({count:size,trainedAt:s.time-house.progress});
-    }
-  }
-}
-
 function stationary(unit) {
   return (unit.hold===true && unit.escort===undefined) || unit.order==='waiting' || unit.order==='guard' || roleStops(unit);
 }
@@ -1938,7 +1918,7 @@ function advance(s,time) {
   const dt=time-s.time;
   if (dt<=0) return;
   s.time=time;
-  trainSquads(s,dt);
+  for (const team of [0,1]) s.recruitPoints[team]+=dt*RECRUIT_RATE;
   fight(s,dt);
   updateTowers(s,dt);
 }
