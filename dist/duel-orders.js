@@ -2,9 +2,9 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   setPikes, ungroupSquad, upgrade
-} from './game.js?v=recruit-points1';
+} from './game.js?v=opening-towers1';
 
-export const RULES_VERSION = 12;
+export const RULES_VERSION = 13;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),

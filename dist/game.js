@@ -15,8 +15,8 @@ export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
 export const DEPLOY_LINE = H/6;
 export const LANE_EDGE = W/6;
 export const WAVE_INTERVAL = 20, WAVE_SIZE = 6;
-export const TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
-export const RECRUIT_RATE = 1, STARTING_RECRUIT_POINTS = 46;
+export const TOWER_UNLOCK_TIME = 300, TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
+export const RECRUIT_RATE = 1, STARTING_RECRUIT_POINTS = 150;
 export const MAX_RALLY_WAYPOINTS = 12;
 export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, batch:4, radius:.52};
 export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:36, batch:2, radius:.50};
@@ -41,6 +41,7 @@ const barricadeField = {halfWidth:W/2,halfDepth:H/2,castleCenters,castleHalfWidt
 const castleBow = {range:7, damage:4, interval:1.5};
 const archerAccuracy = {guaranteedRange:5, falloffPerTile:.04, cavalryFalloffPerTile:.06};
 export const CASTLE_HP = 1000;
+const STARTING_HOUSE_LEVEL = 1;
 const BASE_UPGRADE_DAMAGE = 600;
 const UPGRADE_DAMAGE_PER_LEVEL = 50;
 export const MAX_LEVEL = 10;
@@ -81,7 +82,7 @@ export function squadCount(squad) {
 
 function newHouse() {
   // The local admin console can supply prebuilt squads for testing.
-  return {level:0, stock:[]};
+  return {level:STARTING_HOUSE_LEVEL, stock:[]};
 }
 export function create() {
   const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
@@ -102,7 +103,7 @@ export function snapshot(game) {
   return {...game,squads:(game.squads??[]).map(({slots,...squad})=>squad)};
 }
 export function upgradesRemaining(s,team) {
-  const spent=Object.values(s.villages[team]).reduce((total,house)=>total+house.level,0);
+  const spent=Object.values(s.villages[team]).reduce((total,house)=>total+Math.max(0,house.level-STARTING_HOUSE_LEVEL),0);
   return Math.max(0,UPGRADE_LIMIT-spent);
 }
 export function upgradeCost(upgradesLeft) {
@@ -164,7 +165,11 @@ export function laneDestination(x) {
 function withinRadius(x,z,point,radius) {
   return (x-point.x)**2+(z-point.z)**2<=radius**2;
 }
+export function towersUnlocked(s) {
+  return s.time+timeTolerance>=TOWER_UNLOCK_TIME;
+}
 export function towerContested(s,tower) {
+  if (!towersUnlocked(s)) return false;
   if (tower.owner!==null) {
     return s.units.some(u=>u.hp>0 && u.team!==tower.owner && withinRadius(u.x,u.z,tower,tower.radius));
   }
@@ -216,7 +221,7 @@ export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={
   const tower=spawn==='home' ? null : towerById(s,spawn);
   if (spawn==='home') {
     if (!openGround(team,x,z)) return null;
-  } else if (!tower || tower.owner!==team || tower.readyAt>s.time+timeTolerance
+  } else if (!tower || !towersUnlocked(s) || tower.owner!==team || tower.readyAt>s.time+timeTolerance
     || towerContested(s,tower) || !withinRadius(x,z,tower,tower.spawnRadius)) return null;
 
   const count=engineer===true ? 3 : available;
@@ -1920,7 +1925,10 @@ function advance(s,time) {
   s.time=time;
   for (const team of [0,1]) s.recruitPoints[team]+=dt*RECRUIT_RATE;
   fight(s,dt);
-  updateTowers(s,dt);
+  if (towersUnlocked(s)) {
+    const captureTime=Math.max(0,Math.min(dt,time-TOWER_UNLOCK_TIME));
+    updateTowers(s,captureTime);
+  }
 }
 
 export function step(s,dt) {

@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=recruit-points1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=opening-towers1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -387,6 +387,7 @@ export function battlefield(canvas,{header,reserves}){
    }
  }
  function drawTowers(s,side) {
+   const unlocked=towersUnlocked(s);
    for (const tower of s.towers) {
      let model=towerModels.get(tower.id);
      if (!model) {
@@ -408,6 +409,8 @@ export function battlefield(canvas,{header,reserves}){
      }
      model.flag.material=teamFlag[tower.owner]??neutralFlag;
      model.capture.material.color.set(tower.contested ? '#ffd37f' : colors[tower.owner]??'#eed79a');
+     model.flag.visible=unlocked;
+     model.capture.visible=unlocked;
      model.capture.material.opacity=tower.capturing!==null ? .35 : .8;
      model.progress.visible=tower.capturing!==null;
      if (model.progress.visible) {
