@@ -40,7 +40,7 @@ test('only the development host gets the console and production serves the origi
   assert.equal((await request(serveDevelopment,'/',{host:'example.org'})).status,403);
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(createAI\(\)\)/);
-  assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas\)\)/);
+  assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
 });
 
 test('the development server reuses ordinary signaling and advertises a loopback invite',async()=>{

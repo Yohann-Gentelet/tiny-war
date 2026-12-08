@@ -228,7 +228,7 @@ test('home drop lanes choose the same physical objectives for both players', () 
   const game = create();
   for (const team of [0, 1]) {
     const side = team ? -1 : 1;
-    for (const [x, destination] of [[-20, 'west'], [0, 'castle'], [20, 'east']]) {
+    for (const [x, destination] of [[game.towers[0].x, 'west'], [0, 'castle'], [game.towers[1].x, 'east']]) {
       reserve(game, team, 'cavalry', 1);
       const preview = deploymentPreview(game, team, x, 24 * side, 'cavalry');
       assert.equal(preview.destination, destination);
@@ -369,18 +369,19 @@ test('an attack checkpoint waits for every enemy and skips an already eliminated
 
 test('drag orders rally a friendly squad and snap to a tower or the enemy castle', () => {
   const game = create();
+  const [west] = game.towers;
+  const rallyX = west.x + 4;
   reserve(game, 0, 'cavalry', 5);
-  assert.ok(deploy(game, 0, -19, 24, 'cavalry'));
+  assert.ok(deploy(game, 0, rallyX - 1, 24, 'cavalry'));
   const riders = game.units.filter(unit => unit.type === 'cavalry');
   const [picked] = riders;
-  assert.equal(redirect(game, 1, picked.id, -18, 12), false);
+  assert.equal(redirect(game, 1, picked.id, rallyX, 12), false);
   assert.equal(redirect(game, 0, picked.id, Infinity, 12), false);
-  assert.ok(redirect(game, 0, picked.id, -18, 12));
-  assert.ok(riders.every(unit => unit.rallyX === -18 && unit.rallyZ === 12 && unit.order === 'rally'));
+  assert.ok(redirect(game, 0, picked.id, rallyX, 12));
+  assert.ok(riders.every(unit => unit.rallyX === rallyX && unit.rallyZ === 12 && unit.order === 'rally'));
   advance(game, 5);
-  assert.ok(riders.every(unit => unit.order === 'waiting' && Math.hypot(unit.x+18,unit.z-12) < 4.5));
+  assert.ok(riders.every(unit => unit.order === 'waiting' && Math.hypot(unit.x-rallyX,unit.z-12) < 4.5));
 
-  const west = game.towers[0];
   assert.ok(redirect(game, 0, picked.id, west.x-1, west.z+1));
   assert.ok(riders.every(unit => unit.destination === west.id && unit.rallyX === undefined));
   advance(game, 10);
@@ -420,10 +421,10 @@ test('a formed squad can route to a tower and a new order replaces its pending w
   game.units = [];
   game.nextWaveAt = Infinity;
   reserve(game, 1, 'cavalry');
-  assert.ok(deploy(game, 1, -22, -24, 'cavalry', false, {formation:'line'}));
-  const [picked] = game.units;
   const [west] = game.towers;
-  const waypoints = [{x: -24, z: -13}];
+  assert.ok(deploy(game, 1, west.x, -24, 'cavalry', false, {formation:'line'}));
+  const [picked] = game.units;
+  const waypoints = [{x: west.x - 2, z: -13}];
   const [squad] = game.squads;
   assert.ok(redirect(game, 1, picked.id, west.x, west.z, undefined, undefined, waypoints));
   assert.equal(redirect(game, 1, picked.id, 12, -30, undefined, undefined, [{x: 0, z: -CASTLE_Z}]), false);
@@ -434,7 +435,7 @@ test('a formed squad can route to a tower and a new order replaces its pending w
   assert.ok(game.units.every(unit => unit.order === 'guard'));
 
   assert.ok(redirect(game, 1, picked.id, 0, -21, undefined, undefined, waypoints));
-  assert.ok(redirect(game, 1, picked.id, -24, -10));
+  assert.ok(redirect(game, 1, picked.id, west.x - 2, -10));
   advance(game, 8);
   assert.ok(game.units.every(unit => unit.order === 'waiting' && unit.rallyZ === -10));
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, mergeSelectedSquads, mergeSquads, previewDeploy,
-  rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, upgrade} from '../dist/game.js';
+  rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, upgrade, W} from '../dist/game.js';
 import {hostOrders} from '../dist/duel-orders.js';
 import {freeSpacing, rankStep} from '../dist/formations.js';
 
@@ -309,30 +309,32 @@ test('a Block and a Free crowd continue their own rallies when meeting head-on',
 
 test('a dense crowd near the field edge yields along the open flank',()=>{
   const game=create();
-  const block=sendSquad(game,{x:29,formation:'block',z:48});
-  const crowd=sendSquad(game,{x:29,formation:'free',z:33,count:60});
+  const x=W/2-3;
+  const block=sendSquad(game,{x,formation:'block',z:48});
+  const crowd=sendSquad(game,{x,formation:'free',z:33,count:60});
   const home={x:crowd.x,z:crowd.z}, walkers=squadUnits(game,crowd), ranks=squadUnits(game,block);
   station(game,crowd);
-  assert.ok(rallySquads(game,0,[block.id],29,21));
+  assert.ok(rallySquads(game,0,[block.id],x,21));
   let overlap=0;
   for (let i=0;i<500;i++) {
     step(game,.05);
     for (const unit of walkers) {
-      assert.ok(Math.abs(unit.x)<=32-troopStats(unit.type).radius+1e-8);
+      assert.ok(Math.abs(unit.x)<=W/2-troopStats(unit.type).radius+1e-8);
       for (const rank of ranks) overlap=Math.max(overlap,1.04-Math.hypot(unit.x-rank.x,unit.z-rank.z));
     }
   }
   assert.ok(overlap<.018,`maximum contact error at the edge: ${overlap}`);
-  assert.ok(block.cohesive && Math.hypot(block.x-29,block.z-21)<.2);
+  assert.ok(block.cohesive && Math.hypot(block.x-x,block.z-21)<.2);
   assert.ok(Math.hypot(crowd.x-home.x,crowd.z-home.z)<1);
   assert.ok(walkers.every(unit=>unit.squad===crowd.id && Math.hypot(unit.x-crowd.x,unit.z-crowd.z)<6));
 });
 
 test('a Block detours around another Block as a whole, including near the field edge',()=>{
   const game=create();
-  const mover=sendSquad(game,{x:29,z:48,formation:'block'}), blocker=sendSquad(game,{x:29,z:33,formation:'block'});
+  const x=W/2-3;
+  const mover=sendSquad(game,{x,z:48,formation:'block'}), blocker=sendSquad(game,{x,z:33,formation:'block'});
   station(game,blocker);
-  const result=alliedPassage(game,mover,blocker,{x:29,z:20},1000);
+  const result=alliedPassage(game,mover,blocker,{x,z:20},1000);
   assert.deepEqual([...result.flank],[-1]);
   assert.ok(result.deformation<.2,`maximum deformation: ${result.deformation}`);
   assert.ok(result.displaced<.001);
@@ -491,10 +493,11 @@ test('a Block chooses the open flank when a second ally occupies the other',()=>
 
 test('a blocked detour holds a rigid formation until a path opens',()=>{
   const game=create();
-  const mover=sendSquad(game,{x:29,z:48,formation:'block'}), blocker=sendSquad(game,{x:29,z:33,formation:'block'});
+  const x=W/2-3;
+  const mover=sendSquad(game,{x,z:48,formation:'block'}), blocker=sendSquad(game,{x,z:33,formation:'block'});
   station(game,blocker);
-  game.barricades.push({id:++game.serial,team:0,x:0,z:33,halfWidth:25,halfDepth:2,hp:100});
-  assert.ok(rallySquads(game,0,[mover.id],29,21));
+  game.barricades.push({id:++game.serial,team:0,x:x-29,z:33,halfWidth:25,halfDepth:2,hp:100});
+  assert.ok(rallySquads(game,0,[mover.id],x,21));
   tick(game,360);
   assert.ok(squadUnits(game,mover).every(unit=>unit.z>36.2));
   assert.ok(mover.cohesive && blocker.cohesive);
@@ -862,13 +865,14 @@ for (const team of [0,1]) {
 }
 
 test('a formed squad stops short of an edge with room for its rotated ranks',()=>{
-  const game=create(), line=sendSquad(game,{x:19});
-  assert.ok(rallySquads(game,0,[line.id],31.8,45));
+  const edge=W/2;
+  const game=create(), line=sendSquad(game,{x:edge-13});
+  assert.ok(rallySquads(game,0,[line.id],edge-.2,45));
   tick(game,420);
   assert.ok(line.cohesive);
-  assert.ok(line.x<31.4 && line.z>42);
+  assert.ok(line.x<edge-.6 && line.z>42);
   const members=squadUnits(game,line);
-  assert.ok(members.every(unit=>unit.x<=31.48+1e-8 && unit.order==='waiting'));
+  assert.ok(members.every(unit=>unit.x<=edge-troopStats(unit.type).radius+1e-8 && unit.order==='waiting'));
   const rotation=line.angle;
   tick(game,30);
   assert.equal(line.angle,rotation);

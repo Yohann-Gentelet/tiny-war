@@ -33,8 +33,8 @@ export function createOpponent() {
 const artEntry=`
 import {battlefield as createBattlefield} from './__dev-art.js';
 import {withHitboxes} from '/dev/admin/hitboxes.js';
-export function battlefield(canvas) {
-  return withHitboxes(canvas,createBattlefield(canvas));
+export function battlefield(canvas,layout) {
+  return withHitboxes(canvas,createBattlefield(canvas,layout));
 }
 `;
 

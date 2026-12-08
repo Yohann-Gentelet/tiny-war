@@ -1,13 +1,13 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=squad-management1';
+  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=forest-board1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-management1';
-import {battlefield} from './art.js?v=squad-management1';
-import {village, updateVillage, squadKeys} from './village.js?v=squad-management1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=forest-board1';
+import {battlefield} from './art.js?v=forest-board1';
+import {village, updateVillage, squadKeys} from './village.js?v=forest-board1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=squad-management1';
+import {createOpponent} from './opponent.js?v=forest-board1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -104,11 +104,13 @@ const houses = village(el('houses'),team,{
   onRush:type=>issue('rush',{troop:type}),
   onSpecialize:(type,role)=>issue('specialize',{troop:type,role})
 });
-try {renderer = battlefield(board);} catch { /* Display a rendering error in the lobby. */ }
+try {
+  renderer = battlefield(board,{header:document.querySelector('.match-hud'),reserves:el('village')});
+} catch { /* Display a rendering error in the lobby. */ }
 el('map-zoom').hidden = !renderer;
 
 function selectSquad(type) {
-  if (game.villages[team][type].level===0) return note('Unlock '+squadNames[type].toLowerCase()+' in your village.');
+  if (game.villages[team][type].level===0) return note('Unlock '+squadNames[type].toLowerCase()+' from the troop cards.');
   if (selected!==type) clearAim();
   managingSquads=false;
   selectedSquads=[];
@@ -969,7 +971,6 @@ window.addEventListener('keydown',e=>{
   if (!type) return;
   e.preventDefault();
   selectSquad(type);
-  houses.find(h=>h.type===type)?.house.scrollIntoView({block:'nearest',inline:'nearest'});
 });
 el('options').onclick = () => {
   if (disconnectReason) return disconnected(disconnectReason);
