@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
-  orderEscort, placeBarricade, rallySquadKey, redirect, reform, rushTraining, setPikes, setRally, step, troopStats,
-  upgrade, upgradeCost, upgradeProgress, upgradesRemaining, WAVE_INTERVAL
+  orderEscort, placeBarricade, rallySquadKey, redirect, reform, setPikes, setRally, step, troopStats,
+  upgrade, squadCost, upgradeProgress, upgradesRemaining, WAVE_INTERVAL
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
 import {executeOrder} from '../dist/duel-orders.js';
@@ -90,14 +90,17 @@ test('militia damage earns no charge, even when trained troops hit the same targ
   assert.equal(game.upgradeCharge[0], 4);
 });
 
-test('unlocking any troop gives either team a level-one squad they can deploy immediately', () => {
+test('either team can spend starting points to deploy its first unlocked squad immediately', () => {
   for (const team of [0, 1]) for (const type of ['soldier', 'archer', 'cavalry']) {
     const game = create();
     assert.ok(upgrade(game, team, type));
     const house = game.villages[team][type], count = troopStats(type).size;
-    assert.deepEqual(house, {level: 1, stock: [{count, trainedAt: 0}], progress: 0});
+    const price = squadCost(type, house);
+    assert.deepEqual(house, {level: 1, stock: []});
+    assert.deepEqual(game.recruitPoints, [46, 46]);
     assert.ok(deploy(game, team, 0, team ? -30 : 30, type));
-    assert.equal(house.stock.length, 0);
+    assert.equal(game.recruitPoints[team], 46 - price);
+    assert.equal(game.recruitPoints[1-team], 46);
     assert.equal(game.units.filter(unit => unit.team === team && !unit.militia).length, count);
   }
 });
@@ -123,28 +126,30 @@ test('damage banks multiple upgrades and starts the next before any are spent', 
   assert.equal(game.upgradeCharge[0], 50);
 });
 
-test('a rush completes exactly one trained squad and preserves surplus charge', () => {
+test('all troop types spend from one pool, which refills during match time', () => {
   const game = create();
-  assert.equal(rushTraining(game, 0, 'cavalry'), false);
+  assert.ok(upgrade(game, 0, 'soldier'));
+  game.upgradeCharge[0] = 650 + 700;
+  assert.ok(upgrade(game, 0, 'archer'));
   assert.ok(upgrade(game, 0, 'cavalry'));
-  advance(game, 1);
-  const remaining = upgradesRemaining(game, 0);
-  const price = upgradeCost(remaining);
-  const house = game.villages[0].cavalry, [starter] = house.stock;
-  game.upgradeCharge[0] = price + 123;
-  assert.ok(rushTraining(game, 0, 'cavalry'));
-  assert.equal(rushTraining(game, 0, 'cavalry'), false);
-  assert.deepEqual(house.stock, [starter, {count: troopStats('cavalry').size, trainedAt: game.time}]);
-  assert.equal(house.progress, 0);
-  assert.equal(game.upgradeCharge[0], 123);
-  assert.equal(upgradesRemaining(game, 0), remaining);
-  assert.equal(upgradeCost(upgradesRemaining(game, 0)), price);
+  assert.ok(deploy(game, 0, 0, 30, 'soldier'));
+  assert.equal(game.recruitPoints[0], 16);
+  assert.equal(deploy(game, 0, 10, 30, 'cavalry'), false);
+  advance(game, 19.95);
+  assert.equal(deploy(game, 0, 10, 30, 'archer'), false);
+  advance(game, .05);
+  assert.ok(deploy(game, 0, 10, 30, 'archer'));
+  assert.ok(Math.abs(game.recruitPoints[0]) < 1e-8);
+  assert.ok(Math.abs(game.recruitPoints[1]-66) < 1e-8);
 
-  game.villages[0].soldier.level = 10;
-  game.villages[0].archer.level = 9;
-  advance(game, 1);
-  assert.equal(upgradesRemaining(game, 0), 0);
-  assert.equal(rushTraining(game, 0, 'cavalry'), false);
+  game.villages[0].cavalry.level = 3;
+  assert.ok(chooseSpecialization(game, 0, 'cavalry', 'heavy'));
+  advance(game, 57.95);
+  assert.equal(deploy(game, 0, -20, 36, 'cavalry'), false);
+  advance(game, .05);
+  assert.ok(deploy(game, 0, -20, 36, 'cavalry'));
+  assert.ok(Math.abs(game.recruitPoints[0]) < 1e-8);
+  assert.equal(game.units.filter(unit=>unit.role==='heavy').length, troopStats('cavalry',3).size);
 });
 
 test('trained squads claim, contest and recapture a tower with a shared deployment cooldown', () => {
@@ -206,10 +211,10 @@ test('one March order releases archers behind a passing wave while riders take t
   assert.equal(east.owner, 0);
 });
 
-test('a blocked tower cannot spend a reserve or start its deployment cooldown', () => {
+test('a blocked tower cannot spend recruit points or start its deployment cooldown', () => {
   const game = create();
   const [tower] = game.towers;
-  const house = reserve(game, 0, 'cavalry', 1);
+  assert.ok(upgrade(game, 0, 'cavalry'));
   tower.owner = 0;
   const unit = game.units.find(unit => unit.team === 0);
   for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) {
@@ -217,12 +222,12 @@ test('a blocked tower cannot spend a reserve or start its deployment cooldown', 
   }
   const options = {spawn: tower.id};
   assert.equal(deploy(game, 0, tower.x, tower.z, 'cavalry', false, options), false);
-  assert.equal(house.stock.length, 1);
+  assert.equal(game.recruitPoints[0], 46);
   assert.equal(tower.readyAt, 0);
   game.units = [unit];
-  assert.ok(deploy(game, 0, 0, 24, 'cavalry'));
-  assert.equal(deploy(game, 0, tower.x, tower.z, 'cavalry', false, options), false);
-  assert.equal(tower.readyAt, 0);
+  assert.ok(deploy(game, 0, tower.x, tower.z, 'cavalry', false, options));
+  assert.equal(game.recruitPoints[0], 0);
+  assert.ok(tower.readyAt > game.time);
 });
 
 test('home drop lanes choose the same physical objectives for both players', () => {

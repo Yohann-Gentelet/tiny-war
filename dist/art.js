@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=game-pace1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=recruit-points1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));

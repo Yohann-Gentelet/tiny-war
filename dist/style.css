@@ -43,42 +43,30 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #squad-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px}
 #squad-actions label{grid-column:1/-1}
 
-#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(690px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:6px;pointer-events:none}
-.reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px;min-height:26px}
+#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
+.reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px;min-height:23px}
 #hint{width:fit-content;max-width:100%;padding:4px 9px;text-align:center;color:#e3e7d4;font:600 11px/1.25 ui-monospace,Consolas,monospace}
 .reserve-actions button{pointer-events:auto;border-color:#dec286;min-height:36px}
-#houses{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.house{position:relative;min-width:0;padding:7px;background:#29392b;border:1px solid #82946e;border-radius:6px;box-shadow:0 4px 0 #253323,0 6px 12px #25341e66;pointer-events:auto}
-.house.upgrade-ready{border-color:#f0d47a}
-.house.selected{background:#3a4b31;border-color:#ffe19b;box-shadow:0 0 0 1px #ffe19b,0 4px 0 #253323}
-.house-head,.house-details,.house-footer{display:flex;align-items:center;gap:5px}
-.house-head h2{flex:1;min-width:0;margin:0;font:700 17px/1.1 Georgia,serif;color:#f6e8bc}
-.house-head small{white-space:nowrap;color:#c8d2b5;font:600 10px/1.2 ui-monospace,Consolas,monospace}
-.house-head kbd{padding:1px 4px;border:1px solid #87977a;border-radius:3px;background:#233127;color:#efe7cd;font:700 11px/1.3 ui-monospace,monospace}
-.house.selected kbd,.selection-badge{background:#ffe19b;color:#212a1e;border-color:#ffe19b}
-.yard{position:relative;display:block;width:100%;padding:0;margin:5px 0;background:#899f5c;border:1px solid #718659;border-radius:3px;overflow:hidden;cursor:grab;touch-action:none}
-.yard:active{cursor:grabbing}
-.yard:disabled{cursor:default}
-.yard[aria-pressed=true]{border-color:#ffe19b}
-.yard canvas{display:block;width:100%;height:clamp(38px,7dvh,60px);object-fit:cover;image-rendering:pixelated}
-.house.locked .yard canvas{filter:saturate(.6) brightness(.83)}
-.selection-badge{position:absolute;right:3px;bottom:3px;padding:2px 4px;border-radius:2px;font:800 10px/1.2 ui-monospace,monospace;pointer-events:none}
-.house-details,.house-footer{justify-content:space-between}
-.house-meta{color:#eee4c3;font:600 11px/1.2 ui-monospace,Consolas,monospace}
-.upgrade,.house-action button{padding:3px 7px;min-height:25px;border:1px solid #899972;border-radius:3px;background:#43563e;font:650 11px/1.1 system-ui}
-.upgrade:disabled,.house-action button:disabled{opacity:.62;cursor:default}
+#houses{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.house{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;background:#29392b;border:1px solid #82946e;border-radius:5px;box-shadow:0 2px 0 #253323,0 4px 8px #25341e66;pointer-events:auto}
+.house.selected{background:#3a4b31;border-color:#ffe19b;box-shadow:0 0 0 1px #ffe19b,0 2px 0 #253323}
+.troop-card{min-height:42px;display:grid;align-content:center;justify-items:start;gap:2px;min-width:0;padding:4px 7px;background:none;border:0;border-radius:4px;text-align:left;touch-action:none;cursor:grab}
+.troop-card:active{cursor:grabbing}
+.troop-card:disabled{cursor:default}
+.troop-card strong{font:700 15px/1 Georgia,serif;color:#f6e8bc}
+.troop-cost{color:#c3ccb5;font:600 11px/1 ui-monospace,Consolas,monospace}
+.house.locked .troop-card strong{color:#bbc6af}
+.house.affordable .troop-cost{color:#ffe19b}
+.house-controls{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:2px;padding:2px 4px 2px 0}
+.upgrade,.house-action button{padding:3px 5px;min-height:23px;border:1px solid #899972;border-radius:3px;background:#43563e;font:650 10px/1.1 system-ui}
+.upgrade:disabled,.house-action button:disabled{opacity:.68;cursor:default}
 .house.upgrade-ready .upgrade{background:#e8d094;color:#343521;border-color:#f4dfaa}
-.training{height:3px;margin-top:5px;background:#16251a}
-.training i{display:block;height:100%;background:#c2d48a}
-.house-footer{min-height:17px;margin-top:2px}
-.train-label,.chosen-role{color:#c8d2b5;font:10px/1.15 ui-monospace,Consolas,monospace}
-.house.locked .training,.house.locked .train-label{visibility:hidden}
-.chosen-role{color:#edda9c;text-align:right}
-.upgrade-meter{width:min(270px,100%);padding:3px 8px;color:#f0e2b9;font:600 10px/1.2 ui-monospace,Consolas,monospace}
-.upgrade-meter span{float:right}
-.upgrade-meter progress{display:block;width:100%;height:5px;margin-top:2px;accent-color:#e4bf69}
-.house-action{color:#f0db9d;font:600 11px/1.25 system-ui}
-.house-action summary{cursor:pointer;padding:2px 0}
+.recruit-status{display:flex;justify-content:space-between;align-items:center;gap:4px;width:100%;color:#e4e6d5;font:600 11px/1.2 ui-monospace,Consolas,monospace}
+.recruit-status>div{position:relative;padding:4px 7px;background:#253429;border:1px solid #82946e;border-radius:4px;white-space:nowrap}
+.recruit-status b{color:#ffe19b;font-variant-numeric:tabular-nums}
+.upgrade-meter progress{position:absolute;bottom:0;left:2px;display:block;width:calc(100% - 4px);height:2px;accent-color:#e4bf69}
+.house-action{color:#f0db9d;font:600 11px/1.2 system-ui}
+.house-action summary{cursor:pointer;text-align:center}
 .house-action[open]{color:#fff0c1}
 .house:has(.house-action[open]){z-index:1}
 .house-popover{position:absolute;bottom:calc(100% + 6px);left:0;width:min(224px,84vw);max-height:calc(100dvh - 180px);overflow:auto;padding:9px;background:#26362a;border:1px solid #82946e;border-radius:5px;box-shadow:0 4px 10px #25341e99}
@@ -137,21 +125,12 @@ dialog small{color:#dbc48d;font:700 11px/1.3 ui-monospace,Consolas,monospace;let
   .match-hud button span{display:none}
   .map-zoom,#tactics{top:57px}
   .map-zoom button,.tactical-button{min-height:38px}
-  #houses{gap:5px}
-  .house{padding:4px}
-  .house-head{align-items:flex-start;flex-direction:column;gap:2px;min-height:31px}
-  .house-head h2{flex:none;font-size:13px}
-  .house-head kbd,.selection-badge{display:none}
-  .yard canvas{height:clamp(36px,6dvh,48px);object-fit:fill}
-  .house-details{display:grid;justify-items:start;gap:3px}
-  .house-meta{font-size:10px}
-  .upgrade{min-height:32px;padding:3px 5px}
-  .house-footer{justify-content:flex-start;flex-wrap:wrap;gap:2px 5px;min-height:17px}
-  .train-label,.chosen-role{font-size:9px}
+  #houses{gap:4px}
+  .troop-card{padding-inline:4px}
+  .troop-card strong{font:700 12px/1 system-ui}
+  .house-controls{padding-right:2px}
+  .upgrade{padding-inline:3px;font-size:9px}
 }
 @media(max-height:500px){
   #village{bottom:6px;gap:3px}
-  .yard canvas{height:33px}
-  .house{padding-block:3px}
-  .house-footer{min-height:13px}
 }

@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
-import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, trainingTime, troops, WAVE_INTERVAL} from '../../dist/game.js';
+import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
 import {hostOrders} from '../../dist/duel-orders.js';
 import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization} from './actions.js';
@@ -73,28 +73,28 @@ test('the production server works in a standalone checkout containing no develop
   }
 });
 
-test('level and specialization can be changed while preserving reserves and training fraction',()=>{
+test('level and specialization can be changed while preserving reserves and recruit points',()=>{
   const game=create(), team=1, type='cavalry';
   const house=game.villages[team][type], charge=game.upgradeCharge[team];
   assert.equal(setLevel(game,team,type,11).ok,false);
   assert.ok(setLevel(game,team,type,3).ok);
   assert.ok(addReserves(game,team,type,2).ok);
   const reserve=[...house.stock];
-  house.progress=trainingTime(type,house)*.4;
+  const balance=game.recruitPoints[team];
   assert.ok(setSpecialization(game,team,type,'heavy').ok);
   assert.equal(house.specialization,'heavy');
-  assert.ok(Math.abs(house.progress/trainingTime(type,house)-.4)<1e-8);
+  assert.equal(game.recruitPoints[team],balance);
   assert.equal(setSpecialization(game,team,type,'pikeman').ok,false);
   assert.equal(house.specialization,'heavy');
   assert.ok(setSpecialization(game,team,type,'scout').ok);
   assert.ok(setLevel(game,team,type,8).ok);
   assert.equal(house.specialization,'scout');
-  assert.ok(Math.abs(house.progress/trainingTime(type,house)-.4)<1e-8);
+  assert.equal(game.recruitPoints[team],balance);
   assert.deepEqual(house.stock,reserve);
   assert.equal(game.upgradeCharge[team],charge);
   assert.ok(setLevel(game,team,type,0).ok);
   assert.equal(house.specialization,undefined);
-  assert.equal(house.progress,0);
+  assert.equal(game.recruitPoints[team],balance);
   assert.equal(addReserves(game,team,type,1).ok,false);
 });
 
@@ -186,11 +186,11 @@ test('militia pause freezes both wave timers and resumes without spawning missed
   setMilitiaPaused(true);
   setMilitiaPaused(true);
   assert.equal(JSON.parse(JSON.stringify(snapshot(game))).nextWaveAt,null);
-  const training=trainingTime('soldier',game.villages[0].soldier);
-  for (let i=0;i<Math.ceil(training/.05);i++) step(game,.05);
+  const balance=game.recruitPoints[0];
+  for (let i=0;i<600;i++) step(game,.05);
   assert.ok(game.units.every(unit=>initialUnits.includes(unit)));
   assert.notEqual(initialUnits[0].z,previousZ);
-  assert.ok(game.villages[0].soldier.stock.length);
+  assert.ok(Math.abs(game.recruitPoints[0]-balance-30)<1e-8);
 
   setMilitiaPaused(false);
   setMilitiaPaused(false);

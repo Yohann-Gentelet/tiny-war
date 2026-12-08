@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, mergeSelectedSquads, mergeSquads, previewDeploy,
-  rallySquads, redirect, reform, setPikes, snapshot, step, trainingTime, troopStats, upgrade, W, WAVE_INTERVAL} from '../dist/game.js';
+  rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, upgrade, W, WAVE_INTERVAL} from '../dist/game.js';
 import {hostOrders} from '../dist/duel-orders.js';
 import {freeSpacing, rankStep} from '../dist/formations.js';
 
@@ -521,33 +521,31 @@ test('a new order releases the stationary squad before the passage finishes',()=
   assert.ok(blocker.cohesive);
   assert.ok(squadUnits(game,blocker).every(unit=>Math.abs(unit.x)<4.7));
 });
-test('economy preserves old and trained stock, placement, house level and upgrade progress',()=>{
+test('placement and upgrades preserve recruit points until a squad deploys',()=>{
   const game=create();
   step(game,23);
   for (const village of game.villages) for (const house of Object.values(village)) {
-    assert.deepEqual(house,{level:0,stock:[],progress:0});
+    assert.deepEqual(house,{level:0,stock:[]});
   }
   assert.ok(upgrade(game,0,'soldier'));
   assert.ok(upgrade(game,1,'soldier'));
   assert.equal(upgrade(game,0,'archer'),false);
-  const duration=trainingTime('soldier',game.villages[0].soldier);
-  step(game,duration+1);
+  assert.deepEqual(game.recruitPoints,[69,69]);
   for (const team of [0,1]) {
     const sign=team ? -1 : 1, house=game.villages[team].soldier;
-    const [starter,trained]=house.stock;
-    house.stock.unshift(3);
     game.upgradeCharge[team]=650;
     assert.ok(upgrade(game,team,'soldier'));
-    assert.ok(Math.abs(house.progress-trainingTime('soldier',house)/duration)<1e-8);
     assert.equal(deploy(game,team,0,sign*56),false);
-    assert.deepEqual(house.stock,[3,starter,trained]);
+    assert.equal(game.recruitPoints[team],69);
     const preview=previewDeploy(game,team,32,sign*20);
     assert.ok(preview.ok);
+    assert.equal(game.recruitPoints[team],69);
     assert.ok(deploy(game,team,32,sign*20));
     assert.deepEqual(game.units.filter(unit=>unit.team===team).map(({x,z,type})=>({x,z,type})),preview.positions);
     assert.ok(deploy(game,team,10,sign*30));
-    assert.equal(game.units.filter(unit=>unit.team===team && unit.level===2).length,23);
-    assert.deepEqual(house.stock,[trained]);
+    assert.equal(game.units.filter(unit=>unit.team===team && unit.level===2).length,42);
+    assert.equal(game.recruitPoints[team],9);
+    assert.deepEqual(house.stock,[]);
   }
 });
 
@@ -1074,20 +1072,24 @@ for (const team of [0,1]) {
 
 test('host revalidates stale placement, deduplicates orders and rejects previous rounds',()=>{
   const game=create(), host=hostOrders(1,0);
-  stock(game,1,'soldier',20);
-  stock(game,1,'soldier',20);
+  assert.ok(upgrade(game,1,'soldier'));
+  game.recruitPoints[1]=60;
   const first={action:'deploy',id:1,round:0,x:0,z:-25,troop:'soldier',formation:'line'};
   assert.ok(previewDeploy(game,1,0,-25,'soldier','line').ok);
   const accepted=host(game,first);
   assert.ok(accepted.ok);
   assert.deepEqual(host(game,{...first,x:20}),accepted);
-  assert.equal(game.villages[1].soldier.stock.length,1);
+  assert.equal(game.recruitPoints[1],30);
   assert.equal(host(game,{...first,id:2}).ok,false);
-  assert.equal(game.villages[1].soldier.stock.length,1);
+  assert.equal(game.recruitPoints[1],30);
+  assert.ok(host(game,{...first,id:3,x:20}).ok);
+  assert.equal(host(game,{...first,id:4,x:-20}).ok,false);
+  assert.deepEqual(game.recruitPoints,[46,0]);
   assert.equal(hostOrders(1,1)(game,first),null);
   const received=JSON.parse(JSON.stringify(snapshot(game)));
   assert.deepEqual(received.squads[0].ids,game.squads[0].ids);
   assert.deepEqual(received.units,game.units);
+  assert.deepEqual(received.recruitPoints,[46,0]);
   assert.equal(received.squads[0].formation,'line');
   assert.equal(received.squads[0].slots,undefined);
 });
