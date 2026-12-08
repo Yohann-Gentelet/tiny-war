@@ -1,13 +1,13 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=forest-board1';
+  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=game-pace1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=forest-board1';
-import {battlefield} from './art.js?v=forest-board1';
-import {village, updateVillage, squadKeys} from './village.js?v=forest-board1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=game-pace1';
+import {battlefield} from './art.js?v=game-pace1';
+import {village, updateVillage, squadKeys} from './village.js?v=game-pace1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=forest-board1';
+import {createOpponent} from './opponent.js?v=game-pace1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
