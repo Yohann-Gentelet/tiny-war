@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=allied-crossings1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,rallySquadKey,sameTroopGroup,troops} from './game.js?v=battalion-reform1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -379,6 +379,10 @@ export function battlefield(canvas){
  route.frustumCulled=false;
  route.renderOrder=1;
  scene.add(route);
+ const turnDirection=new T.Vector3();
+ const turnArrow=new T.ArrowHelper(new T.Vector3(0,0,1),new T.Vector3(),1,0xffe19b);
+ turnArrow.visible=false;
+ scene.add(turnArrow);
  const ghosts=new T.Group();
  scene.add(ghosts);
  const footprint=part(scene,box,footprintPaint,0,.15,0,1,.045,1);
@@ -395,7 +399,13 @@ export function battlefield(canvas){
  scene.add(laneGuides);
  let drawnRoute;
  function drawPreview(preview,side) {
-   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes}=preview;
+   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes,turn}=preview;
+   turnArrow.visible=Boolean(turn);
+   if (turn) {
+     turnArrow.position.set(turn.x,.32,turn.z);
+     turnArrow.setDirection(turnDirection.set(Math.sin(turn.heading),0,Math.cos(turn.heading)));
+     turnArrow.setLength(turn.length,1.3,.8);
+   }
    laneGuides.visible=Boolean(lanes);
    laneGuides.rotation.y=side ? Math.PI : 0;
    orderGoal.visible=Boolean(goal && !goal.target);

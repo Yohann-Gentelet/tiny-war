@@ -1,10 +1,10 @@
 import {
-  attackSquads, chooseSpecialization, deploy, groupSquads, mergeSelectedSquads, mergeSquads,
+  attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
-  setPikes, ungroupSquad, upgrade
-} from './game.js?v=allied-crossings1';
+  setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
+} from './game.js?v=battalion-reform1';
 
-export const RULES_VERSION = 9;
+export const RULES_VERSION = 12;
 
 const fieldCommands={
   rush:(game,team,m)=>rushTraining(game,team,m.troop),
@@ -14,6 +14,8 @@ const fieldCommands={
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
   group:(game,team,m)=>groupSquads(game,team,m.squad,m.target),
   ungroup:(game,team,m)=>ungroupSquad(game,team,m.squad),
+  link:(game,team,m)=>linkSquads(game,team,m.squads),
+  unlink:(game,team,m)=>unlinkSquads(game,team,m.squads),
   pikes:(game,team,m)=>setPikes(game,team,m.squad,m.planted),
   barricade:(game,team,m)=>placeBarricade(game,team,m.squad,m.x,m.z,m.orientation)
 };
@@ -35,6 +37,8 @@ export function executeOrder(game,team,order) {
         ? mergeSquads(game,team,order.first,order.second) : mergeSelectedSquads(game,team,order.squads);
     case 'reform':
       return reform(game,team,order.squad,order.formation);
+    case 'turn':
+      return turnSquad(game,team,order.squad,order.heading);
     case 'attack':
       return game.passiveCombat ? {ok:false,reason:'Combat is disabled in passive mode.'}
         : {ok:attackSquads(game,team,order.squads,order.target)};
