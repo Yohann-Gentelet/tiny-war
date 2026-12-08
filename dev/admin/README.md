@@ -4,9 +4,17 @@ Lancer `node dev/admin/server.mjs`, puis ouvrir [le jeu de développement](http:
 
 ## Utilisation
 
+**Ouvrir le journal de combat** affiche les événements enregistrés chez l’hôte, même lorsque la fenêtre était fermée. Chaque impact indique l’attaquant, la cible, les dégâts de base, les bonus ou malus et leurs causes, la résistance, la réduction cumulée par la défense et les PV réellement perdus. Les coups résolus ensemble sont détaillés sous la perte totale de la cible. Les dégâts excédentaires, interceptions, tirs manqués et tirs dont la cible a disparu sont distingués. Le journal conserve les 1 000 derniers événements de la manche. Il permet de filtrer, parcourir ou effacer ces événements.
+
+Dans **Points de recrutement**, les points illimités et la réinitialisation à 150 concernent le camp choisi dans **Maison**. Les points illimités évitent le paiement sans changer le solde. Le multiplicateur de gain, de ×0,5 à ×5, s'applique aux deux camps. Ces réglages reviennent à leur valeur normale à chaque nouvelle manche.
+
 Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. La milice est suspendue dès le départ et le camp rouge est sous contrôle manuel en solo.
 
 Les cases **Unités** et **Escouades** de la section **Hitbox** affichent indépendamment les rayons de collision en cyan et les emprises des escouades au sol en orange. L’affichage est local à l’onglet hôte.
+
+La section **Débogage de la cavalerie** propose cinq couches indépendantes. Les traces montrent les positions après résolution des collisions et conservent jusqu’à 64 points par cavalier sur les dix dernières secondes simulées. Les cibles sont celles effectivement transmises au système de conduite. Les flèches représentent la vitesse de propulsion retenue, avec une longueur correspondant à une seconde de déplacement. Les cercles indiquent le rayon minimal imposé par la vitesse lors d’un virage. Les libellés de charge reprennent la phase de combat de chaque escouade. Les couches sont visibles uniquement chez l’hôte et ne modifient pas la simulation.
+
+Dans le menu radial d’une escouade contrôlée par l’hôte, **Supprimer cette escouade** retire immédiatement l’escouade et ses unités, sans remboursement. La commande fonctionne aussi pendant la pause. Les projectiles déjà tirés continuent leur course.
 
 Dans **Temps**, choisir **Pause**, un ralenti (×0,25 ou ×0,5), la vitesse normale ×1 ou une accélération jusqu’à ×5. La pause arrête l’horloge, les déplacements, les combats et les décisions de l’IA ; les commandes restent disponibles. Le réglage s’applique à toute la partie, y compris à l’invité en duel local. Chaque nouvelle manche revient à ×1. Le menu du jeu continue aussi à suspendre la partie solo.
 
@@ -22,6 +30,8 @@ Cocher **Mode passif** neutralise les attaques des deux camps et des châteaux, 
 4. En solo, **Contrôler l’IA manuellement** est activé au départ : l’IA ne donne plus d’ordres, même lorsque le camp bleu est sélectionné. Avec **Camp contrôlé dans le jeu**, basculer entre bleu et rouge à tout moment. La caméra, les cartes, la sélection et toutes les commandes habituelles du jeu suivent le camp choisi, notamment les déplacements, orientations, formations, attaques, Link et Merge. Le camp contrôlé reste indiqué dans le titre de la console, même repliée. Le sélecteur **Camp** de la section Maison reste indépendant et sert aux manipulations de la console. Le panneau inférieur permet aussi de donner des ordres au rouge. Le temps et le combat continuent. Décocher la case rend immédiatement le contrôle du rouge à l’IA et revient au bleu sans réinitialiser la partie. Chaque nouvelle manche réactive le contrôle manuel et revient au bleu. La bascule directe est réservée au solo.
 
 ## Architecture et frontières
+
+- [combat-instrumentation.mjs](combat-instrumentation.mjs) observe les calculs dans la copie du moteur servie en développement. Le format structuré des événements est séparé du stockage borné dans [combat-log.js](combat-log.js) et de la fenêtre dans [combat-log-view.js](combat-log-view.js), pour permettre de réutiliser seulement les éléments voulus dans un futur mode de jeu.
 
 - [server.mjs](server.mjs) est le point d’entrée de développement. Il sert le jeu depuis `dist/`, ajoute le panneau à la page hôte, interpose des modules et adapte en mémoire l’interface pour distinguer le camp contrôlé du rôle réseau. Les sources de production ne sont pas modifiées. Les parties locales utilisent le gestionnaire HTTP et la signalisation habituels du [serveur de production](../../server.mjs). Le serveur de développement annonce une adresse locale dans l’invitation.
 - [session.js](session.js) garde la référence du match créé par le moteur. Il suspend la fonction de décision de l’IA sans suspendre la simulation. Les modules de production utilisent leurs points d’entrée habituels.

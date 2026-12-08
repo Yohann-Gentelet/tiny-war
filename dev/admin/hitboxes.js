@@ -1,4 +1,5 @@
 import {troops} from '../../dist/game.js';
+import {cavalryDebugVisible, drawCavalryDebug} from './cavalry-debug.js';
 
 let showUnits=false, showSquads=false;
 
@@ -44,6 +45,7 @@ function drawHitboxes(context,overlay,canvas,view,game) {
     for (const {left,right,near,far} of bounds.values()) context.rect(left,near,right-left,far-near);
     stroke(context,scale,'#ffc45c');
   }
+  if (cavalryDebugVisible()) drawCavalryDebug(context,view,game,scale,stroke);
 }
 
 function stroke(context,scale,color) {
@@ -62,7 +64,7 @@ export function withHitboxes(canvas,view) {
   let overlay, context;
   return {...view,draw(game,...args) {
     view.draw(game,...args);
-    const visible=showUnits || showSquads;
+    const visible=showUnits || showSquads || cavalryDebugVisible();
     if (visible && !overlay) {
       overlay=document.createElement('canvas');
       overlay.className='tiny-dev-hitboxes';

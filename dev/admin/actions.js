@@ -1,4 +1,4 @@
-import {chooseSpecialization, MAX_LEVEL, squadSize, towerContested, troops} from '../../dist/game.js';
+import {chooseSpecialization, MAX_LEVEL, squadSize, towerContested, troops, unlinkSquads} from '../../dist/game.js';
 import {executeOrder} from '../../dist/duel-orders.js';
 
 const invalidHouse='Choisis un camp et un type de troupe valides.';
@@ -94,6 +94,25 @@ export function clearBoard(game) {
   game.mergeable=[];
   for (const tower of game.towers) resetCapture(game,tower);
   return result(true,'Plateau nettoyé.');
+}
+
+export function deleteSquad(game,team,id) {
+  const squad=game.squads.find(group=>group.id===id && group.team===team);
+  if (!squad || game.winner!==null) return false;
+  unlinkSquads(game,team,[id]);
+  game.units=game.units.filter(unit=>unit.squad!==id);
+  game.squads=game.squads.filter(group=>group!==squad);
+  if (game.rallyRoutes) delete game.rallyRoutes[id];
+  if (game.pendingMerges) game.pendingMerges=game.pendingMerges.filter(order=>!order.ids.includes(id));
+  for (const tower of game.towers) {
+    tower.contested=towerContested(game,tower);
+    if (tower.capturing===team && !game.units.some(unit=>unit.team===team && !unit.militia
+      && unit.hp>0 && Math.hypot(unit.x-tower.x,unit.z-tower.z)<=tower.radius)) {
+      tower.capturing=null;
+      tower.progress=0;
+    }
+  }
+  return true;
 }
 
 export function manualOrder(session,order) {

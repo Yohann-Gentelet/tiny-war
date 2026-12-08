@@ -36,3 +36,29 @@
 .tiny-dev [role="status"] { min-height: 1.35em; color: #d7edbd; }
 .tiny-dev [data-error="true"] { color: #ffd1bf; }
 .tiny-dev-hitboxes { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.squad-action.dev-delete { background: #9e2828; border-color: #ffaaaa; color: white; }
+.tiny-dev-content > #dev-combat-log { margin-bottom: 8px; }
+.tiny-dev-log {
+  position: fixed;
+  z-index: 21;
+  right: 8px;
+  top: 8px;
+  width: min(660px, calc(100vw - 16px));
+  max-height: min(65vh, 610px);
+  display: flex;
+  flex-direction: column;
+  color: #f3eddb;
+  background: #24352e;
+  border: 1px solid #879984;
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #1119;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+.tiny-dev-log[hidden] { display: none; }
+.tiny-dev-log header, .tiny-dev-log-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+.tiny-dev-log header { justify-content: space-between; }
+.tiny-dev-log button, .tiny-dev-log select { color: inherit; background: #1a2a23; border: 1px solid #879984; border-radius: 3px; padding: 5px 8px; }
+.tiny-dev-log-entries { min-height: 0; overflow: auto; padding: 4px 12px 12px; }
+.tiny-dev-log article { padding: 6px 0; border-top: 1px solid #698072; }
+.tiny-dev-log p, .tiny-dev-log ul { margin: 3px 0; }
+.tiny-dev-log ul { padding-left: 20px; }

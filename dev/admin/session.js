@@ -22,6 +22,11 @@ export function developmentSession() {
   return current;
 }
 
+export function developmentSnapshot(state) {
+  // PeerJS cannot encode the host's Infinity sentinel for suspended waves.
+  return Number.isFinite(state.nextWaveAt) ? state : {...state,nextWaveAt:null};
+}
+
 export function setTimeScale(scale) {
   if (!current || ![0,.25,.5,1,2,3,4,5].includes(scale)) return false;
   current.timeScale=scale;
