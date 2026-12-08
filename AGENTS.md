@@ -2,9 +2,9 @@
 
 ## Find the right checkout
 
-Run commands from the game repository. In the shared Windows workspace, run `cd castle-duel` first. In a fresh clone of Tiny War, start at the clone root. The workspace parent has its own Git metadata. Confirm the target with `git rev-parse --show-toplevel`, `git remote -v`, and `git status --short --branch`.
+Run commands from the game repository. In the shared Windows workspace, run `cd tiny-war-gameplay` first. In a fresh clone of Tiny War, start at the clone root. The workspace parent has its own Git metadata. Confirm the target with `git rev-parse --show-toplevel`, `git remote -v`, and `git status --short --branch`.
 
-The source branch is `main`. GitHub Pages serves the root of `gh-pages`. The files in `dist/` are the editable browser source and the complete static site. There is no bundling step. [Repository](https://github.com/Yohann-Gentelet/tiny-war) · [Live game](https://yohann-gentelet.github.io/tiny-war/)
+The production source branch is `main`. GitHub Pages serves `main` at the site root and serves `yoy` and `jib` under their respective preview URLs. The files in `dist/` are the editable browser source and the complete static site. There is no bundling step. [Repository](https://github.com/Yohann-Gentelet/tiny-war) · [Live game](https://yohann-gentelet.github.io/tiny-war/)
 
 ## Know which rules you are changing
 
@@ -74,58 +74,8 @@ For controls or networking, play a solo match and a two-browser room. Test the a
 
 ## Push source and publish the game
 
-For a **source-only push**, stage the intended paths by name, review `git diff --cached`, commit on `main`, and run `git push origin main`. For a **game release**, commit the intended source changes and use the procedure below to publish both branches together. Existing uncommitted edits stay outside the release. Review `git status --short` so you know exactly which changes that excludes.
+Check your current development branch, stage the intended paths by name, and review `git diff --cached` before committing. Push your development branch to `origin`.
 
-From the game root in PowerShell, verify that `origin` points to `Yohann-Gentelet/tiny-war`. Use an authenticated Git account with push access. If using GitHub CLI, check `gh auth status`, then use `gh auth login` and `gh auth setup-git` when needed. Use the credential helper and keep tokens out of commands, logs and files.
+Use [the publishing commands in README.md](README.md#publish-a-branch-to-github-pages) to publish from the checkout containing the script. The command reads the selected branch from GitHub and updates the generated `gh-pages` branch. Use an authenticated Git account with permission to push to the repository.
 
-```powershell
-git fetch origin main gh-pages
-if ($LASTEXITCODE) { throw 'Fetch failed' }
-
-$source = git rev-parse main
-git merge-base --is-ancestor origin/main $source
-if ($LASTEXITCODE) { throw 'Review upstream main before publishing' }
-
-# The Pages root is the exact dist tree of the selected source commit.
-$tree = git rev-parse "${source}:dist"
-if ($LASTEXITCODE) { throw 'Source commit has no dist tree' }
-$parent = git rev-parse origin/gh-pages
-$pages = git commit-tree $tree -p $parent -m "Publish Tiny War $source"
-if ($LASTEXITCODE) { throw 'Pages commit failed; check your Git author identity' }
-
-git push --atomic origin "${source}:refs/heads/main" "${pages}:refs/heads/gh-pages"
-if ($LASTEXITCODE) { throw 'Review the push error before retrying' }
-```
-
-This keeps source history on `main` and appends a Pages commit with `index.html` at its root. An atomic, fast-forward push rejects conflicting remote changes. Refresh the remote refs and review them before retrying. A local `gh-pages` branch can lag the published one. Use `origin/gh-pages` after a fetch as the release parent.
-
-**Windows ownership mismatch.** If authenticated Git runs under a different Windows user and refuses the checkout, perform the transfer through a temporary bundle. In the checkout, create a temporary branch pointing at the prepared `$pages` commit and bundle it together with `main`. In the authenticated shell, clone the bundle with `git clone --bare` into a fresh temporary directory owned by that user. Push the cloned refs atomically to the GitHub HTTPS URL, mapping the temporary branch to `refs/heads/gh-pages`. Verify both SHAs before removing the temporary branch and bundle. This is the transfer method used for previous releases.
-
-The equivalent transfer commands are below. Run the first block as the checkout owner after preparing `$pages`. Keep the printed branch name and bundle path for the authenticated shell.
-
-```powershell
-$transfer = 'codex/pages-' + [guid]::NewGuid().ToString('N')
-$bundle = Join-Path (Split-Path (Get-Location).Path -Parent) ('tiny-war-' + [guid]::NewGuid() + '.bundle')
-git branch $transfer $pages
-if ($LASTEXITCODE) { throw 'Could not create release ref' }
-git bundle create $bundle main $transfer
-if ($LASTEXITCODE) { throw 'Bundle creation failed' }
-git bundle list-heads $bundle
-Write-Output $bundle
-```
-
-In the authenticated shell, set `$bundle` and `$transfer` to those exact values. The bare clone's default remote points to the bundle, so supply the GitHub URL explicitly.
-
-```powershell
-$publish = Join-Path $env:TEMP ('tiny-war-publish-' + [guid]::NewGuid())
-git clone --bare $bundle $publish
-if ($LASTEXITCODE) { throw 'Release clone failed' }
-git -C $publish push --atomic https://github.com/Yohann-Gentelet/tiny-war.git main "${transfer}:refs/heads/gh-pages"
-if ($LASTEXITCODE) { throw 'Release push failed' }
-```
-
-### Verify publication
-
-1. Run `git ls-remote origin refs/heads/main refs/heads/gh-pages` and compare both SHAs with the intended source and Pages commits.
-2. Check the Pages deployment under [GitHub Actions](https://github.com/Yohann-Gentelet/tiny-war/actions). The deployment may still be building after the push succeeds.
-3. Open the [public game](https://yohann-gentelet.github.io/tiny-war/) with a fresh query such as `?release=<short-sha>`. Confirm the HTML references the expected versioned entry module and that a changed asset loads. Exercise the changed feature before reporting what was verified.
+After publishing, check the Pages deployment in [GitHub Actions](https://github.com/Yohann-Gentelet/tiny-war/actions). Open the branch's URL and verify the entry module and an affected asset load, then exercise the changed feature.

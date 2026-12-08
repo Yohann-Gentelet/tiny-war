@@ -6,6 +6,19 @@ A pixelated Three.js castle duel. Choose **Play against AI** to command blue aga
 
 Serve the contents of `dist/` over HTTPS for the public game. The public client uses PeerJS Cloud for signaling and WebRTC for gameplay. Both players need a network that allows a WebRTC connection. GitHub Pages can serve the contents of `dist/` from the root of a publishing branch.
 
+### Publish a branch to GitHub Pages
+
+Commit and push your work to GitHub first. From a checkout that contains the publishing script, run the command for the branch you want to publish. The script uses the committed `dist/` from that branch in `Yohann-Gentelet/tiny-war`. It uses your Git identity and needs Git push access to `gh-pages`.
+
+| Branch | Command | Page |
+| --- | --- | --- |
+| `main` | `npm run pages -- main` | [Live game](https://yohann-gentelet.github.io/tiny-war/) |
+| `yoy` | `npm run pages -- yoy` | [Yoy preview](https://yohann-gentelet.github.io/tiny-war/yoy/) |
+| `jib` | `npm run pages -- jib` | [Jib preview](https://yohann-gentelet.github.io/tiny-war/jib/) |
+| All three | `npm run pages -- all` | All three URLs above |
+
+You can run every command from `yoy` without switching branches. Each command refreshes only the requested page or pages. Check [GitHub Actions](https://github.com/Yohann-Gentelet/tiny-war/actions) for the deployment. If another developer publishes during your run and Git rejects your push as non-fast-forward, rerun the command to build on the latest `gh-pages` commit.
+
 ## Local play
 
 Run `npm start` with Node.js and open `http://localhost:4173/`. The included server handles LAN signaling for HTTP sessions.
