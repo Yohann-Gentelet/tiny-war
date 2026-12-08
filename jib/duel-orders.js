@@ -1,15 +1,15 @@
 import {
   attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
-  orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
-  setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=battalion-management1';
+  orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
+  resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
+} from './game.js?v=formation-resize3';
 
-export const RULES_VERSION = 12;
+export const RULES_VERSION = 18;
 
 const fieldCommands={
-  rush:(game,team,m)=>rushTraining(game,team,m.troop),
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
-  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target),
+  // PeerJS binary messages decode an undefined target as null.
+  redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target??undefined,m.reposition??false),
   rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),
   escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
   group:(game,team,m)=>groupSquads(game,team,m.squad,m.target),
@@ -39,6 +39,8 @@ export function executeOrder(game,team,order) {
       return reform(game,team,order.squad,order.formation);
     case 'turn':
       return turnSquad(game,team,order.squad,order.heading);
+    case 'resize':
+      return resizeSquad(game,team,order.squad,order.columns);
     case 'attack':
       return game.passiveCombat ? {ok:false,reason:'Combat is disabled in passive mode.'}
         : {ok:attackSquads(game,team,order.squads,order.target)};

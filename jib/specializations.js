@@ -1,7 +1,7 @@
 const PIKE_SETUP = 1.25;
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
-const HEAVY_TRAINING = 1.25;
+const HEAVY_RECRUIT_COST = 1.25;
 const BARRICADE_HP = 115;
 const BARRICADE_REACH = 7;
 const BARRICADE_CLEARANCE = 2;
@@ -28,7 +28,7 @@ export const SPECIALIZATIONS = {
       name:'Scouts', description:'Capture towers 50% faster and ride faster. Deal less damage.'
     },
     heavy: {
-      name:'Heavy riders', description:'Charge through clustered militia and hit harder. Train 25% longer and ride more slowly.'
+      name:'Heavy riders', description:'Charge through clustered militia and hit harder. Cost 58 points and ride more slowly.'
     }
   }
 };
@@ -43,12 +43,11 @@ export function chooseSpecialization(state,team,type,role) {
   const house=state.villages[team][type];
   if (house.level<3 || house.specialization) return false;
   house.specialization=role;
-  house.progress=specializedTraining(type,role,house.progress);
   return true;
 }
 
-export function specializedTraining(type,role,seconds) {
-  return type==='cavalry' && role==='heavy' ? seconds*HEAVY_TRAINING : seconds;
+export function specializedRecruitCost(type,role,points) {
+  return type==='cavalry' && role==='heavy' ? Math.ceil(points*HEAVY_RECRUIT_COST) : points;
 }
 
 export function specializedTroopStats(unit,base) {

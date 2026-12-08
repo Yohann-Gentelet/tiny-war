@@ -1,4 +1,4 @@
-import {assignSlots, formationSlots} from './formations.js?v=squad-wheel4';
+import {assignSlots, formationSlots} from './formations.js?v=formation-resize3';
 
 const searchAt=new WeakMap();
 const softPassages=new WeakMap();
