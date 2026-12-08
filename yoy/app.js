@@ -1,13 +1,13 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=recruit-points1';
+  TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue} from './game.js?v=opening-towers1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=recruit-points1';
-import {battlefield} from './art.js?v=brown-horses1';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=recruit-points1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=opening-towers1';
+import {battlefield} from './art.js?v=opening-towers1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=opening-towers1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=recruit-points1';
+import {createOpponent} from './opponent.js?v=opening-towers1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -132,7 +132,6 @@ function deploymentHint(preview) {
   if (managingSquads || selectedSquads.length) return selectedAllies().length
     ? 'Click ground to rally, or click an enemy to attack.'
     : 'Click a squad or drag a box around your squads.';
-  if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
   if (!selected) return 'Select or drag a troop card to deploy.';
   if (!canRecruit(game,team,selected)) return squadNames[selected]+' need '+squadCost(selected,game.villages[team][selected])+' recruit points.';
   if (touchAim) return preview.reason ?? 'Tap Deploy squad to confirm the marked positions.';
@@ -410,6 +409,7 @@ function deployAt(e,type=selected,tower,hold=holdOnDeployment(type)) {
   const placement=deploymentAt(point);
   if (placement.spawn!=='home') {
     const station=game.towers.find(tower=>tower.id===placement.spawn);
+    if (!towersUnlocked(game)) return note('Towers unlock at '+formatTime(TOWER_UNLOCK_TIME)+'.');
     if (station.owner!==team) return note('Capture this tower before deploying here.');
     if (station.contested) return note('Clear the contested tower to deploy here.');
     if (station.readyAt>game.time+1e-8) return note('This tower is on cooldown.');
@@ -998,6 +998,9 @@ function positionFieldMarker(marker,x,z,y) {
 function setLabel(node,text) {
   if (node.textContent!==text) node.textContent=text;
 }
+function formatTime(seconds) {
+  return [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+}
 function updateField() {
   if (!renderer) return;
   const enabled=canDeploy();
@@ -1010,6 +1013,8 @@ function updateField() {
   }
   const wave=Number.isFinite(game.nextWaveAt) ? Math.max(0,Math.ceil(game.nextWaveAt-game.time-1e-8)) : null;
   setLabel(waveClock,wave===null ? 'Wave paused' : `Wave ${wave}s`);
+  const towersLocked=!towersUnlocked(game);
+  const unlockTime=formatTime(Math.max(0,Math.ceil(TOWER_UNLOCK_TIME-game.time-1e-8)));
   for (const tower of game.towers) {
     const button=towerButtons[tower.id];
     const cooldown=Math.max(0,Math.ceil(tower.readyAt-game.time-1e-8));
@@ -1017,8 +1022,11 @@ function updateField() {
     const capture=tower.capturing!==null ? `${names[tower.capturing]} ${Math.floor(tower.progress*100/TOWER_CAPTURE_TIME)}%` : '';
     const readiness=cooldown ? `${cooldown}s` : tower.owner!==null && !tower.contested ? 'Ready' : '';
     const name=tower.id==='west' ? 'West tower' : 'East tower';
-    const detail=[name,owner,tower.contested ? 'Contested' : '',capture,readiness].filter(Boolean).join(' · ');
-    button.disabled=!enabled;
+    const detail=towersLocked ? name+' · Unlocks in '+unlockTime
+      : [name,owner,tower.contested ? 'Contested' : '',capture,readiness].filter(Boolean).join(' · ');
+    button.disabled=!enabled || towersLocked;
+    button.classList.toggle('locked',towersLocked);
+    setLabel(button,towersLocked ? 'Locked '+unlockTime : '');
     if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
     positionFieldMarker(button,tower.x+Math.sign(tower.x)*2.8,tower.z,1.8);
   }
@@ -1046,8 +1054,7 @@ function frame(now) {
   updateField();
   if (renderer) updateTroopTooltip();
   updateVillage(houses,game,team,selected,playing() && game.winner===null);
-  const seconds = Math.floor(game.time);
-  el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
+  setLabel(el('clock'),formatTime(Math.floor(game.time+1e-8)));
   if (now > noteUntil) {
     const text=deploymentHint(preview);
     if (hint.textContent!==text) hint.textContent=text;

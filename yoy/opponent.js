@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, DEPLOY_LINE, LANE_EDGE, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
-  reform, setPikes, troops, upgrade
-} from './game.js?v=recruit-points1';
+  reform, setPikes, towersUnlocked, troops, upgrade
+} from './game.js?v=opening-towers1';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
@@ -118,7 +118,9 @@ export function createOpponent() {
       if (unit.type === 'cavalry') enemyCavalry = true;
     }
 
-    const situations = game.towers.map(tower => towerSituation(game, tower)).sort((a, b) => b.score - a.score);
+    const situations = towersUnlocked(game)
+      ? game.towers.map(tower => towerSituation(game, tower)).sort((a, b) => b.score - a.score)
+      : [];
     const flank = situations.find(({score}) => score > 0);
     const castleUnderPressure = threat?.z < -CASTLE_Z + 16 || centralEnemies > centralAllies + 12;
     const useFlank = flank && !castleUnderPressure && (flank.threatened || lastStation === 'castle');
