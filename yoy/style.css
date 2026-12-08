@@ -124,7 +124,7 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 .castle-health span{display:block;width:100%;height:100%;background:#86c8d9}
 .castle-health.red span{background:#e78c77}
 #selection-box{position:absolute;z-index:2;pointer-events:none;border:1px solid #ffe19b;background:#ffdc7626}
-#merge-field{position:absolute;z-index:3;transform:translate(-50%,-100%);white-space:nowrap}
+#field-squad-actions:not([hidden]){position:absolute;z-index:3;transform:translate(-50%,-100%);white-space:nowrap;display:flex;gap:6px}
 
 dialog{background:#24322b;border:1px solid #849078;padding:24px;width:min(400px,92vw);color:#f1eddc;border-radius:7px}
 dialog::backdrop{background:#18271aad}
