@@ -1,5 +1,6 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
-import {DEPLOY_LINE, H, MAX_LEVEL, W, squadCount, troops} from '../../dist/game.js';
+import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
+import {battlefieldBounds} from '../../dist/terrain.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, takeManualControl} from './session.js';
@@ -170,6 +171,14 @@ function refresh() {
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
   if (session!==activeSession) {
     activeSession=session;
+    const {halfWidth,halfDepth}=battlefieldBounds(game.map);
+    for (const [id,max] of [['x',halfWidth],['goal-x',halfWidth],['z',halfDepth],['goal-z',halfDepth]]) {
+      field(id).min=-max;
+      field(id).max=max;
+    }
+    if (number('z')*(team()===0 ? 1 : -1)<deploymentLine(game)) {
+      field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
+    }
     loadHouse(game);
   }
   const type=value('troop'), house=game.villages[team()][type];
@@ -233,8 +242,9 @@ for (const [action,button] of actionButtons) button.onclick=()=>{
 
 options('troop',Object.keys(troops).map(type=>[type,troopNames[type]]));
 field('team').onchange=()=>{
-  field('z').value=(team()===0 ? 1 : -1)*(DEPLOY_LINE+5);
-  loadHouse(developmentSession()?.game);
+  const game=developmentSession()?.game;
+  field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
+  loadHouse(game);
   refresh();
 };
 field('troop').onchange=()=>{
