@@ -4,7 +4,7 @@ import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopSta
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=recruit-points1';
-import {battlefield} from './art.js?v=recruit-points1';
+import {battlefield} from './art.js?v=brown-horses1';
 import {village, updateVillage, squadKeys, squadNames} from './village.js?v=recruit-points1';
 import {connect, request} from './peer.js?v=rooms1';
 import {createOpponent} from './opponent.js?v=recruit-points1';
