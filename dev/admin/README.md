@@ -4,16 +4,18 @@ Lancer `node dev/admin/server.mjs`, puis ouvrir [le jeu de développement](http:
 
 ## Utilisation
 
+Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. La milice est suspendue dès le départ et le camp rouge est sous contrôle manuel en solo.
+
 Les cases **Unités** et **Escouades** de la section **Hitbox** affichent indépendamment les rayons de collision en cyan et les emprises des escouades au sol en orange. L’affichage est local à l’onglet hôte.
 
-Dans **Plateau**, cocher **Suspendre les vagues de milice** arrête les nouveaux renforts automatiques des deux camps. Les unités déjà déployées et l’entraînement des maisons continuent. Décocher la case relance le compte à rebours là où il s’était arrêté. Une nouvelle manche réactive les vagues.
+Dans **Plateau**, la case **Suspendre les vagues de milice** arrête les nouveaux renforts automatiques des deux camps. Les unités déjà déployées et l’entraînement des maisons continuent. Décocher la case relance le compte à rebours là où il s’était arrêté. Une nouvelle manche suspend de nouveau les vagues.
 
 Cocher **Mode passif** neutralise les attaques des deux camps et des châteaux, et retire les projectiles déjà en vol. Les troupes gardent leur camp, leurs ordres de déplacement et les collisions entre ennemis. Décocher la case réactive le combat. Le mode passif se désactive à la manche suivante.
 
 1. Choisir le camp et la maison. Le niveau accepte les valeurs de 0 à 10. Les modifications s’appliquent aux futurs déploiements et conservent la réserve et la fraction de formation déjà acquise. Le niveau 0 verrouille la maison, suspend sa formation et remet sa progression à zéro. Une spécialisation peut être remplacée à partir du niveau 3 ou retirée à tout moment. Un retour sous le niveau 3 retire la spécialisation.
 2. Utiliser **Ajouter en réserve** pour créer de 1 à 50 lots entraînés. **Générer et déployer un lot** place immédiatement un lot supplémentaire. **Déployer la réserve** consomme le lot le plus ancien. Le moteur valide la formation entière, les collisions, le tiers du camp ou les conditions de la tour. Pour les coordonnées au sol, le camp bleu a un Z positif et le rouge un Z négatif.
 3. Sélectionner une tour ou les deux pour remettre leur recharge à zéro ou rétablir leur neutralité. Les troupes présentes peuvent reprendre la capture normalement. **Nettoyer le plateau** retire les troupes, groupes, projectiles et barricades, et efface les captures en cours. Les propriétaires des tours, leurs recharges, les réserves, les châteaux et les horloges conservent leurs valeurs. La prochaine vague de milice arrive à l’heure prévue.
-4. En solo, cocher **Contrôler l’IA manuellement**. Le jeu sélectionne le rouge dans la console et suspend les décisions de l’IA. Utiliser le panneau supérieur pour entraîner et déployer le rouge. Le panneau inférieur permet de rallier, attaquer, escorter, planter ou relever les piques, construire ou reformer. Le temps et le combat continuent. Décocher la case rend la main à l’IA. Chaque nouvelle manche remet l’IA en mode automatique.
+4. En solo, **Contrôler l’IA manuellement** est activé au départ. Choisir le camp rouge dans la console pour entraîner et déployer ses troupes. Le panneau inférieur permet de rallier, attaquer, escorter, planter ou relever les piques, construire ou reformer. Le temps et le combat continuent. Décocher la case rend la main à l’IA. Chaque nouvelle manche réactive le contrôle manuel.
 
 ## Architecture et frontières
 
