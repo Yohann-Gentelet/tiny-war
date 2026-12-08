@@ -1,15 +1,15 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
 import {DEPLOY_LINE, H, MAX_LEVEL, W, squadCount, troops} from '../../dist/game.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
-import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization} from './actions.js';
-import {developmentSession, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
+import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
+import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
 const panel=document.createElement('details');
 panel.className='tiny-dev';
 panel.innerHTML=`
-  <summary>Console de développement</summary>
+  <summary>Console de développement · <span id="dev-controlled-label">Camp contrôlé : bleu</span></summary>
   <div class="tiny-dev-content">
     <fieldset>
       <legend>Hitbox</legend>
@@ -57,6 +57,8 @@ panel.innerHTML=`
       <legend>Plateau</legend>
       <label class="dev-check"><input id="dev-pause-militia" type="checkbox"> Suspendre les vagues de milice</label>
       <label class="dev-check"><input id="dev-passive-mode" type="checkbox"> Mode passif · désactiver les attaques</label>
+      <label class="dev-check"><input id="dev-west-unlocked" type="checkbox"> Tour ouest déverrouillée</label>
+      <label class="dev-check"><input id="dev-east-unlocked" type="checkbox"> Tour est déverrouillée</label>
       <label>Tour<select id="dev-tower"><option value="all">Les deux tours</option><option value="west">Ouest</option><option value="east">Est</option></select></label>
       <div class="dev-row">
         <button type="button" data-action="cooldown">Réinitialiser la recharge</button>
@@ -67,6 +69,7 @@ panel.innerHTML=`
     <fieldset>
       <legend>Camp rouge en solo</legend>
       <label class="dev-check"><input id="dev-manual" type="checkbox" disabled> Contrôler l’IA manuellement</label>
+      <label>Camp contrôlé dans le jeu<select id="dev-controlled" disabled><option value="0">Bleu · joueur</option><option value="1">Rouge · contrôle direct</option></select></label>
       <p id="dev-manual-hint">Démarre une partie solo pour prendre la main.</p>
       <div id="dev-orders" hidden>
         <div class="dev-row">
@@ -154,6 +157,7 @@ function refresh() {
   const {game,solo,manual,waveDelay}=session;
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
+  for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
   if (session!==activeSession) {
     activeSession=session;
     loadHouse(game);
@@ -162,8 +166,11 @@ function refresh() {
   field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[value('troop')][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
   field('manual').disabled=!solo;
   field('manual').checked=manual;
+  field('controlled').disabled=!solo || !manual;
+  field('controlled').value=String(session.controlledTeam);
+  field('controlled-label').textContent=`Camp contrôlé : ${session.controlledTeam===1 ? 'rouge' : 'bleu'}`;
   field('manual-hint').textContent=solo
-    ? (manual ? 'IA en pause. Choisis le camp rouge ci-dessus pour déployer ses lots.' : 'L’IA commande le camp rouge.')
+    ? (manual ? 'IA en pause. Choisis le camp contrôlé dans le jeu.' : 'L’IA commande le camp rouge.')
     : 'Démarre une partie solo pour prendre la main.';
   field('orders').hidden=!manual;
   if (manual) updateManualOrders(game);
@@ -231,12 +238,18 @@ field('manual').onchange=()=>{
   }
   refresh();
 };
+field('controlled').onchange=()=>{setControlledTeam(Number(value('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
+for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
+  const session=developmentSession();
+  if (session) setTowerLocked(session.game,id,!field(id+'-unlocked').checked);
+  refresh();
+};
 field('unit-hitboxes').onchange=field('squad-hitboxes').onchange=()=>{
   setHitboxVisibility(field('unit-hitboxes').checked,field('squad-hitboxes').checked);
 };
 panel.ontoggle=()=>{if (panel.open) refresh();};
-setInterval(()=>{if (panel.open) refresh();},500);
+setInterval(refresh,500);
 refresh();

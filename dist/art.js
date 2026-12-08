@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=recruitment-battalions1';
+import {W,H,CASTLE_Z,CASTLE_WIDTH,CASTLE_DEPTH,DEPLOY_LINE,LANE_EDGE,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=formation-resize3';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -483,7 +483,7 @@ export function battlefield(canvas,{header,reserves}){
  scene.add(laneGuides);
  let drawnRoute;
  function drawPreview(preview,side) {
-   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes,turn}=preview;
+   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes,turn,resize}=preview;
    turnArrow.visible=Boolean(turn);
    if (turn) {
      turnArrow.position.set(turn.x,.32,turn.z);
@@ -510,7 +510,7 @@ export function battlefield(canvas,{header,reserves}){
      if (ghost.visible) {
        const {x,z,target}=positions[i];
        ghost.position.set(x,.14,z);
-       ghost.material=target ? targetPaint : previewPaint;
+       ghost.material=target || resize?.ok===false ? targetPaint : previewPaint;
      }
    }
    blocked.visible=Boolean(invalid);

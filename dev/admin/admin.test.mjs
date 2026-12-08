@@ -7,9 +7,9 @@ import test from 'node:test';
 import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
 import {hostOrders} from '../../dist/duel-orders.js';
 import {serveGame} from '../../server.mjs';
-import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization} from './actions.js';
-import {serveDevelopment} from './server.mjs';
-import {controlOpponent, developmentSession, recordMatch, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
+import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
+import {developmentGame, serveDevelopment} from './server.mjs';
+import {bindControlledTeam, controlOpponent, developmentSession, recordMatch, setControlledTeam, setMilitiaPaused, setPassiveMode, takeManualControl} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -32,7 +32,7 @@ test('only the development host gets the console and production serves the origi
   assert.match(development.body,/<base href="\/dist\/"/);
   assert.match(development.body,/\/dev\/admin\/panel\.js/);
   assert.doesNotMatch(guest.body,/\/dev\/admin\//);
-  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dist/__dev-game.js','/dist/__dev-art.js']) {
+  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
     assert.equal((await request(serveGame,route)).status,404);
     assert.equal((await request(serveDevelopment,route)).status,200);
   }
@@ -154,6 +154,39 @@ test('tower ownership, cooldown, and cleanup can be changed independently',()=>{
   assert.deepEqual(game.villages[1].soldier.stock,stock);
 });
 
+test('development towers unlock independently from the start and preserve capture on relocking',async()=>{
+  const source=developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8'));
+  const base=new URL('../../dist/',import.meta.url).href;
+  const moduleSource=source.replaceAll("from './",`from '${base}`);
+  const engine=await import('data:text/javascript;base64,'+Buffer.from(moduleSource).toString('base64'));
+  const game=engine.create();
+  recordMatch(game);
+  const [west,east]=game.towers;
+  assert.ok(engine.towersUnlocked(game,west));
+  assert.ok(engine.towersUnlocked(game,east));
+  assert.ok(setTowerLocked(game,'west',true).ok);
+  assert.equal(engine.towersUnlocked(game,west),false);
+  assert.equal(engine.towersUnlocked(game,east),true);
+  assert.equal(setTowerLocked(game,'unknown',true).ok,false);
+  assert.ok(engine.deploy(game,0,0,30,'soldier'));
+  for (const unit of game.units) {unit.x=west.x; unit.z=west.z;}
+  engine.step(game,1);
+  assert.equal(west.progress,0);
+  assert.ok(setTowerLocked(game,'west',false).ok);
+  engine.step(game,1);
+  assert.ok(west.progress>0);
+  const progress=west.progress;
+  assert.ok(setTowerLocked(game,'west',true).ok);
+  engine.step(game,1);
+  assert.equal(west.progress,progress);
+  west.owner=0;
+  assert.equal(engine.deploymentPreview(game,0,west.x,west.z,'soldier',false,{spawn:west.id}),null);
+  assert.ok(setTowerLocked(game,'west',false).ok);
+  assert.ok(engine.deploymentPreview(game,0,west.x,west.z,'soldier',false,{spawn:west.id}));
+  recordMatch(engine.create());
+  assert.ok(developmentSession().game.towers.every(tower=>!tower.devLocked));
+});
+
 test('new development matches initialize both camps and default to manual control',()=>{
   const game=create();
   recordMatch(game);
@@ -195,6 +228,44 @@ test('manual red orders work in solo and can return control to the AI',()=>{
   assert.equal(decisions,1);
   recordMatch(create());
   assert.deepEqual({solo:developmentSession().solo,manual:developmentSession().manual},{solo:false,manual:true});
+});
+
+test('direct control switches sides without resetting the match and restores AI safely',()=>{
+  const game=create(), changes=[];
+  bindControlledTeam(team=>changes.push(team));
+  recordMatch(game);
+  assert.equal(setControlledTeam(1),false);
+  let decisions=0;
+  const opponent=controlOpponent(()=>decisions++);
+  game.time=42;
+  assert.ok(setControlledTeam(1));
+  opponent(game);
+  assert.equal(decisions,0);
+  assert.ok(setControlledTeam(0));
+  assert.ok(setControlledTeam(1));
+  assert.ok(takeManualControl(false));
+  assert.equal(developmentSession().controlledTeam,0);
+  assert.equal(developmentSession().game,game);
+  assert.equal(game.time,42);
+  assert.equal(setControlledTeam(1),false);
+  opponent(game);
+  assert.equal(decisions,1);
+  assert.ok(takeManualControl(true));
+  assert.ok(setControlledTeam(1));
+  recordMatch(create());
+  assert.equal(developmentSession().controlledTeam,0);
+  assert.deepEqual(changes,[0,1,0,1,0,1,0]);
+  bindControlledTeam(()=>{});
+});
+
+test('development interface routes gameplay through the selected team and keeps host and guest roles',async()=>{
+  const app=(await request(serveDevelopment,'/dist/app.js')).body;
+  assert.match(app,/executeOrder\(game,controlledTeam,command\)/);
+  assert.match(app,/renderer\?\.draw\(view,controlledTeam,preview,selection\)/);
+  assert.match(app,/updateVillage\(houses,game,controlledTeam,/);
+  assert.match(app,/if \(team===1\) \{\s*const id=\+\+orderSerial/);
+  assert.match(app,/if \(!playing\(\) \|\| team !== 0/);
+  assert.match(app,/let controlledTeam=team/);
 });
 
 test('militia pause freezes both wave timers and resumes without spawning missed waves',()=>{

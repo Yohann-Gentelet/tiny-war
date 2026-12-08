@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, previewDeploy,
+import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=recruitment-battalions1';
-import {freeSpacing, rankStep} from '../dist/formations.js';
+import {step as stepHostGame} from '../dist/game.js?v=formation-resize3';
+import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
   const game=createMatch();
@@ -99,6 +99,49 @@ test('a guest links three mixed squads and a rally on one preserves their offset
   assert.equal(archers.moveGroup,soldiers.moveGroup);
 });
 
+test('a guest repositions one squad and the edited layout survives a march and combat',()=>{
+  const game=create();
+  const block=sendSquad(game,{formation:'block',hold:true,count:5,x:-22,z:42});
+  const riders=sendSquad(game,{type:'cavalry',formation:'free',hold:true,x:-8,z:42});
+  const archers=sendSquad(game,{type:'archer',hold:true,x:12,z:47});
+  const squads=[block,riders,archers];
+  for (const squad of squads) station(game,squad);
+  const host=hostOrders(0,3);
+  const tickHost=count=>{for (let i=0;i<count;i++) stepHostGame(game,.05);};
+  const order=(id,action,fields)=>host(game,{id,round:3,action,...fields});
+  tickHost(2);
+  assert.ok(order(1,'link',{squads:squads.map(squad=>squad.id)}).ok);
+  const moveGroup=riders.moveGroup;
+  const before=[block,archers].map(({x,z})=>({x,z}));
+  const move={unit:riders.ids[0],x:-7,z:30,reposition:true};
+  assert.equal(order(2,'redirect',{...move,reposition:'true'}).ok,false);
+  assert.ok(order(3,'redirect',{...move,waypoints:[{x:0,z:39}]}).ok);
+  tickHost(330);
+  assert.ok(Math.hypot(riders.x+7,riders.z-30)<.2);
+  assert.deepEqual([block,archers].map(({x,z})=>({x,z})),before);
+  assert.ok(squads.every(squad=>squad.moveGroup===moveGroup));
+
+  const offsets=squads.map(squad=>({x:squad.x-block.x,z:squad.z-block.z}));
+  assert.ok(order(4,'redirect',{unit:block.ids[0],x:-25,z:14}).ok);
+  tickHost(550);
+  assert.ok(Math.hypot(block.x+25,block.z-14)<.2);
+  for (const [i,squad] of squads.entries()) {
+    assert.ok(Math.hypot(squad.x-block.x-offsets[i].x,squad.z-block.z-offsets[i].z)<.25);
+  }
+
+  const enemy=sendSquad(game,{team:1,hold:true,count:1,x:-27,z:20});
+  const [target]=squadUnits(game,enemy);
+  Object.assign(target,{hp:1,hit:1000});
+  station(game,enemy);
+  assert.ok(order(5,'attack',{squads:[block.id],target:target.id}).ok);
+  tickHost(1100);
+  assert.equal(target.hp,0);
+  assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  for (const [i,squad] of squads.entries()) {
+    assert.ok(Math.hypot(squad.x-block.x-offsets[i].x,squad.z-block.z-offsets[i].z)<.33);
+  }
+});
+
 test('linked squads keep their offsets after negotiating an obstacle and a waypoint',()=>{
   const game=create();
   const riders=sendSquad(game,{type:'cavalry',formation:'free',x:-7,z:45});
@@ -154,6 +197,93 @@ test('a laterally displaced linked squad regains its spacing and alignment durin
   assert.ok(Math.abs(block.z-line.z-depth)<.2);
 });
 
+test('a guest order engages both battalions, spreads attackers and reforms the survivors',()=>{
+  const game=create();
+  const block=sendSquad(game,{formation:'block',hold:true,count:9,x:-13,z:23});
+  const riders=sendSquad(game,{type:'cavalry',formation:'free',hold:true,x:13,z:28});
+  const enemyBlock=sendSquad(game,{team:1,formation:'block',hold:true,count:5,x:-9,z:22});
+  const enemyArchers=sendSquad(game,{team:1,type:'archer',hold:true,count:3,x:7,z:23});
+  for (const squad of [block,riders,enemyBlock,enemyArchers]) station(game,squad);
+  for (let i=0;i<2;i++) stepHostGame(game,.05);
+  const spacing=riders.x-block.x, depth=riders.z-block.z;
+  const infantry=squadUnits(game,enemyBlock), archers=squadUnits(game,enemyArchers);
+  for (const unit of [...infantry,...archers]) Object.assign(unit,{hp:130,hit:1000});
+  const host=hostOrders(0,2);
+  assert.ok(host(game,{id:1,round:2,action:'link',squads:[block.id,riders.id]}).ok);
+  assert.ok(executeOrder(game,1,{action:'link',squads:[enemyBlock.id,enemyArchers.id]}).ok);
+  assert.ok(host(game,{id:2,round:2,action:'attack',squads:[block.id],target:infantry[0].id}).ok);
+  for (let i=0;i<100;i++) stepHostGame(game,.05);
+  assert.ok(block.z<18);
+  assert.ok(Math.abs(riders.z-block.z-depth)<.25);
+  assert.ok(Math.abs(riders.x-block.x-spacing)<.25);
+
+  for (let i=0;i<800 && (!infantry.some(unit=>unit.hp<130) || !archers.some(unit=>unit.hp<130));i++) {
+    stepHostGame(game,.05);
+  }
+  assert.ok(infantry.some(unit=>unit.hp<130) && archers.some(unit=>unit.hp<130));
+  assert.ok(infantry.some(unit=>unit.hp>0) && archers.some(unit=>unit.hp>0));
+  assert.ok(maximumRankError(game,block)<rankStep(troopStats('soldier').radius));
+  for (const unit of infantry) unit.hp=Math.min(unit.hp,1);
+  for (let i=0;i<500 && infantry.some(unit=>unit.hp>0);i++) stepHostGame(game,.05);
+  assert.ok(infantry.every(unit=>unit.hp===0));
+  const previous=archers.reduce((sum,unit)=>sum+unit.hp,0);
+  for (let i=0;i<60;i++) stepHostGame(game,.05);
+  assert.ok(archers.reduce((sum,unit)=>sum+unit.hp,0)<previous);
+  squadUnits(game,block)[0].hp=0;
+  stepHostGame(game,.05);
+  for (const unit of archers) unit.hp=Math.min(unit.hp,1);
+  for (let i=0;i<900;i++) stepHostGame(game,.05);
+  assert.ok(archers.every(unit=>unit.hp===0));
+  assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  assert.deepEqual([block.formation,riders.formation],['block','free']);
+  assert.deepEqual(block.slots,formationSlots('block',8,troopStats('soldier').radius,0));
+  assert.ok(Math.abs(riders.x-block.x-spacing)<.25);
+  assert.ok(Math.abs(riders.z-block.z-depth)<.25);
+  assert.ok(maximumRankError(game,block)<=.06);
+});
+
+test('a linked drag route resumes for the whole battalion after an attack checkpoint',()=>{
+  const game=create();
+  const a=sendSquad(game,{formation:'block',hold:true,count:5,x:-18,z:35});
+  const b=sendSquad(game,{type:'cavalry',formation:'free',hold:true,x:-8,z:35});
+  const enemy=sendSquad(game,{team:1,hold:true,count:1,x:-19,z:22});
+  const [target]=squadUnits(game,enemy);
+  target.hp=1;
+  target.hit=1000;
+  for (const squad of [a,b,enemy]) station(game,squad);
+  tick(game,2);
+  const spacing=b.x-a.x, depth=b.z-a.z;
+  assert.ok(linkSquads(game,0,[a.id,b.id]));
+  assert.ok(redirect(game,0,a.ids[0],-18,-34,a.id,undefined,[
+    {x:-18,z:20},{x:target.x,z:target.z,target:String(enemy.id)}
+  ]));
+  tick(game,90);
+  assert.ok(Math.abs(b.z-a.z-depth)<.25 && a.z<32);
+  assert.equal(target.hp,1);
+  tick(game,1300);
+  assert.equal(target.hp,0);
+  assert.ok(Math.hypot(a.x+18,a.z+34)<.2);
+  assert.ok(Math.hypot(b.x-a.x-spacing,b.z-a.z-depth)<.25);
+});
+
+test('a new rally cancels the battalion assault for every member',()=>{
+  const game=create();
+  const a=sendSquad(game,{formation:'block',hold:true,count:5,x:-25,z:31});
+  const b=sendSquad(game,{type:'cavalry',formation:'free',hold:true,x:-15,z:31});
+  const enemy=sendSquad(game,{team:1,hold:true,count:1,x:-25,z:24});
+  const [target]=squadUnits(game,enemy);
+  for (const squad of [a,b,enemy]) station(game,squad);
+  assert.ok(linkSquads(game,0,[a.id,b.id]));
+  assert.ok(attackSquads(game,0,[a.id],target.id));
+  tick(game,80);
+  assert.ok(a.z<30 && b.z<30);
+  assert.ok(rallySquads(game,0,[b.id],-14,38));
+  tick(game,320);
+  assert.ok(Math.hypot(b.x+14,b.z-38)<.2 && a.z>37);
+  assert.equal(target.hp,troopStats('soldier').hp);
+  assert.ok([...squadUnits(game,a),...squadUnits(game,b)].every(unit=>unit.order==='waiting'));
+});
+
 test('Merge joins selected compatible squads in a battalion and leaves its other squad intact',()=>{
   const game=create();
   const a=sendSquad(game,{x:-3,z:33,count:5,hold:true});
@@ -170,6 +300,77 @@ test('Merge joins selected compatible squads in a battalion and leaves its other
   assert.equal(infantry.ids.length,10);
   assert.equal(cavalry.ids.length,5);
   assert.equal(infantry.moveGroup,cavalry.moveGroup);
+});
+
+test('a guest widens a Line from three ranks to two and keeps it through orders',()=>{
+  const game=create(), team=0;
+  const squad=sendSquad(game,{x:-20,z:38,hold:true,count:20});
+  station(game,squad);
+  const host=hostOrders(team,2);
+  const order=(id,action,fields)=>host(game,{id,round:2,action,squad:squad.id,...fields});
+  const advance=count=>{for (let i=0;i<count;i++) stepHostGame(game,.05);};
+  advance(45);
+  assert.equal(new Set(squad.slots.map(([,z])=>z)).size,3);
+  const narrow=previewFormationResize(snapshot(game),team,squad.id,-80,0);
+  assert.equal(narrow.columns,7);
+  assert.equal(narrow.rows,3);
+  const deep=previewFormationResize(snapshot(game),team,squad.id,0,80);
+  assert.equal(deep.rows,3);
+  assert.ok(deep.columns>=2*deep.rows);
+  assert.equal(order(7,'resize',{columns:6}).ok,false);
+  const preview=previewFormationResize(snapshot(game),team,squad.id,rankStep(troopStats('soldier').radius),0);
+  assert.ok(preview.changed && preview.ok);
+  assert.equal(preview.positions.length,20);
+  assert.equal(preview.rows,2);
+  assert.equal(order(1,'resize',{columns:21}).ok,false);
+  assert.equal(hostOrders(1,2)(game,{id:1,round:2,action:'resize',squad:squad.id,columns:preview.columns}).ok,false);
+  const {x,z}=preview.positions[0];
+  game.barricades.push({id:++game.serial,team,x,z,halfWidth:.3,halfDepth:.3,hp:100});
+  assert.equal(previewFormationResize(game,team,squad.id,rankStep(troopStats('soldier').radius),0).ok,false);
+  assert.equal(order(8,'resize',{columns:preview.columns}).ok,false);
+  game.barricades=[];
+  assert.ok(order(2,'resize',{columns:preview.columns}).ok);
+  advance(160);
+  assert.ok(maximumRankError(game,squad)<=.06 && squad.cohesive);
+  assert.ok(snapshot(game).units.every(unit=>unit.heading===Math.PI));
+  assert.ok(order(3,'turn',{heading:Math.PI/2}).ok);
+  advance(210);
+  assert.equal(new Set(squad.slots.map(([,z])=>z)).size,2);
+  assert.ok(order(4,'rally',{squads:[squad.id],x:-16,z:27}).ok);
+  advance(240);
+  assert.equal(new Set(squad.slots.map(([,z])=>z)).size,2);
+  assert.ok(order(5,'reform',{formation:'block'}).ok);
+  advance(210);
+  assert.ok(order(6,'reform',{formation:'line'}).ok);
+  advance(210);
+  assert.equal(new Set(squad.slots.map(([,z])=>z)).size,2);
+  assert.equal(squad.formationWidths.line,preview.columns);
+});
+
+test('Line uses the narrowest legal front for every supported squad size',()=>{
+  assert.equal(formationColumns('line',1,1),1);
+  for (let count=2;count<=100;count++) {
+    const columns=formationColumns('line',count,1);
+    assert.ok(columns>=2*Math.ceil(count/columns));
+    assert.ok(columns-1<2*Math.ceil(count/(columns-1)));
+  }
+});
+
+test('Free refuses resize and ignores legacy sizing on reformation',()=>{
+  const game=create(), team=1;
+  const squad=sendSquad(game,{team,formation:'free',hold:true,count:12,x:24,z:40});
+  station(game,squad);
+  tick(game,45);
+  squad.formationWidths={free:6};
+  assert.equal(previewFormationResize(snapshot(game),team,squad.id,6,0),null);
+  assert.equal(resizeSquad(game,team,squad.id,5).ok,false);
+  assert.equal(squad.slots,undefined);
+  assert.ok(reform(game,team,squad.id,'line').ok);
+  tick(game,220);
+  assert.ok(reform(game,team,squad.id,'free').ok);
+  assert.equal(squad.slots,undefined);
+  assert.equal(squad.reforming,false);
+  assert.equal(squad.formation,'free');
 });
 
 function maximumRankError(game,squad) {

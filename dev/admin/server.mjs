@@ -38,6 +38,61 @@ export function battlefield(canvas,layout) {
 }
 `;
 
+function replaceRequired(source,before,after) {
+  if (!source.includes(before)) throw new Error('Point d’adaptation de développement introuvable : '+before);
+  return source.replace(before,after);
+}
+
+export function developmentGame(source) {
+  source=source.replaceAll('\r\n','\n');
+  for (const [before,after] of [
+    ['export function towersUnlocked(s) {\n  return s.time+timeTolerance>=TOWER_UNLOCK_TIME;',
+      'export function towersUnlocked(s,tower) {\n  return tower ? !tower.devLocked : s.towers.some(t=>!t.devLocked);'],
+    ['if (!towersUnlocked(s)) return false;', 'if (!towersUnlocked(s,tower)) return false;'],
+    ['!tower || !towersUnlocked(s) || tower.owner!==team', '!tower || !towersUnlocked(s,tower) || tower.owner!==team'],
+    ['for (const tower of s.towers) {\n    const present=[false,false], claiming=[[],[]];',
+      'for (const tower of s.towers) {\n    if (!towersUnlocked(s,tower)) continue;\n    const present=[false,false], claiming=[[],[]];'],
+    ['const captureTime=Math.max(0,Math.min(dt,time-TOWER_UNLOCK_TIME));', 'const captureTime=dt;']
+  ]) source=replaceRequired(source,before,after);
+  return source;
+}
+
+function developmentArt(source) {
+  source=source.replaceAll('\r\n','\n');
+  source=replaceRequired(source,'const unlocked=towersUnlocked(s);\n   for (const tower of s.towers) {',
+    'for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
+  source=replaceRequired(source,'model.progress.visible=tower.capturing!==null;', 'model.progress.visible=unlocked && tower.capturing!==null;');
+  source=replaceRequired(source,'model.spawn.visible=tower.owner!==null;', 'model.spawn.visible=unlocked && tower.owner!==null;');
+  return replaceRequired(source,'model.recharge.visible=tower.owner===side && cooling;', 'model.recharge.visible=unlocked && tower.owner===side && cooling;');
+}
+
+function developmentOpponent(source) {
+  return replaceRequired(source,'game.towers.map(tower => towerSituation(game, tower))',
+    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(game, tower))');
+}
+
+// Adapt only the development copy: networking and the host simulation retain their real team.
+export function developmentApp(source) {
+  source=source.replaceAll('\r\n','\n');
+  source=replaceRequired(source,"if (!towersUnlocked(game)) return note('Towers unlock at '+formatTime(TOWER_UNLOCK_TIME)+'.');",
+    "if (!towersUnlocked(game,station)) return note('This tower is locked.');");
+  source=replaceRequired(source,'const towersLocked=!towersUnlocked(game);', '');
+  source=replaceRequired(source,'for (const tower of game.towers) {\n    const button=towerButtons[tower.id];',
+    'for (const tower of game.towers) {\n    const towersLocked=!towersUnlocked(game,tower);\n    const button=towerButtons[tower.id];');
+  source=replaceRequired(source,"name+' · Unlocks in '+unlockTime", "name+' · Locked'");
+  const marker='function selectSquad(type) {';
+  if (!source.includes(marker)) throw new Error('Point de contrôle de l’interface introuvable.');
+  const [head,...tail]=source.split(marker);
+  const body=(marker+tail.join(marker)).split('\n').map(line=>{
+    if (/if \(team===1\) \{|if \(team\s*===\s*0|if \(team===1 && msg|if \(!playing\(\) \|\| team !== 0/.test(line)) return line;
+    return line.replace(/(?<![\w.])team\b/g,'controlledTeam');
+  }).join('\n');
+  const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team;');
+  if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
+  return `import {bindControlledTeam} from '/dev/admin/session.js';\n`+adaptedHead+
+    `bindControlledTeam(side=>{ controlledTeam=side; resetControls(); });\n`+body;
+}
+
 function respond(res,status,type,body) {
   res.writeHead(status,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});
   res.end(body);
@@ -62,6 +117,10 @@ export async function serveDevelopment(req,res) {
     if (pathname==='/dist/game.js') return respond(res,200,'text/javascript',gameEntry);
     if (pathname==='/dist/opponent.js') return respond(res,200,'text/javascript',opponentEntry);
     if (pathname==='/dist/art.js') return respond(res,200,'text/javascript',artEntry);
+    if (pathname==='/dist/app.js') return respond(res,200,'text/javascript',developmentApp(await readFile(new URL('../../dist/app.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/__dev-game.js') return respond(res,200,'text/javascript',developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/__dev-art.js') return respond(res,200,'text/javascript',developmentArt(await readFile(new URL('../../dist/art.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/__dev-opponent.js') return respond(res,200,'text/javascript',developmentOpponent(await readFile(new URL('../../dist/opponent.js',import.meta.url),'utf8')));
     if (pathname.startsWith('/dist/')) {
       const asset=pathname.slice('/dist/'.length);
       const name=asset==='__dev-game.js' ? 'game.js'

@@ -8,6 +8,10 @@ export function supportsFormation(type, formation) {
   return typeof formation==='string' && Object.hasOwn(formations, formation) && (formation!=='block' || type==='soldier');
 }
 
+export function supportsFormationResize(formation) {
+  return formation==='line' || formation==='block';
+}
+
 export function rankStep(radius) {
   return 2*radius+.12;
 }
@@ -16,10 +20,23 @@ export function freeSpacing(radius) {
   return 2*radius+.34;
 }
 
-export function formationSlots(formation, count, radius, team) {
-  const free=formation==='free', step=free ? freeSpacing(radius) : rankStep(radius);
-  const cols=formation==='line' ? Math.min(count,Math.ceil(2*Math.sqrt(count)))
+export function formationColumns(formation,count,preferred) {
+  const normal=formation==='line' ? Math.min(count,Math.ceil(2*Math.sqrt(count)))
     : formation==='block' ? Math.ceil(Math.sqrt(count/1.5)) : Math.ceil(Math.sqrt(count));
+  if (!Number.isSafeInteger(preferred) || !supportsFormationResize(formation)) return normal;
+  if (formation==='line') {
+    let min=Math.min(count,Math.ceil(Math.sqrt(2*count)));
+    while (min<count && min<2*Math.ceil(count/min)) min++;
+    return Math.max(min,Math.min(count,preferred));
+  }
+  const min=Math.max(1,Math.floor(Math.sqrt(count/1.5)));
+  const max=Math.min(count,Math.ceil(Math.sqrt(count*1.5)));
+  return Math.max(min,Math.min(max,preferred));
+}
+
+export function formationSlots(formation, count, radius, team, preferred) {
+  const free=formation==='free', step=free ? freeSpacing(radius) : rankStep(radius);
+  const cols=formationColumns(formation,count,preferred);
   const rows=Math.ceil(count/cols);
   return Array.from({length:count}, (_,i)=>{
     const row=Math.floor(i/cols), rowSize=Math.min(cols,count-row*cols);

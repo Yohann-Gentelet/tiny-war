@@ -78,6 +78,14 @@ export function resetTowers(game,target,property) {
   return result(true,property==='cooldown' ? 'Recharge réinitialisée.' : 'Tours sélectionnées rendues neutres.');
 }
 
+export function setTowerLocked(game,target,locked) {
+  const tower=game.towers.find(tower=>tower.id===target);
+  if (!tower || typeof locked!=='boolean') return result(false,'Choisis une tour valide.');
+  tower.devLocked=locked;
+  if (locked) tower.contested=false;
+  return result(true,`Tour ${target==='west' ? 'ouest' : 'est'} ${locked ? 'verrouillée' : 'déverrouillée'}.`);
+}
+
 export function clearBoard(game) {
   game.units=[];
   game.squads=[];
