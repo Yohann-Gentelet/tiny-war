@@ -690,26 +690,7 @@ export function rallySquads(s,team,ids,x,z) {
     }
     return true;
   }
-  if (selected.length===1 || goal.destination!=='point' || insideCastle(goal.x,goal.z,0)) {
-    for (const group of selected) applyRedirect(s,goal,squads.get(group.id)??[],[group]);
-    return true;
-  }
-  // Give adjacent groups room to form up at the same rally without stacking their ranks.
-  const center=centroid(selected), heading=Math.atan2(goal.x-center.x,goal.z-center.z);
-  const sideX=Math.cos(heading), sideZ=-Math.sin(heading);
-  const lanes=selected.map(group=>{
-    const members=squads.get(group.id)??[];
-    const slots=group.slots??formationSlots('free',members.length,troops[group.type].radius,team);
-    const width=2*Math.max(...slots.map(([dx])=>Math.abs(dx)),0)+rankStep(troops[group.type].radius);
-    return {group,members,width,order:group.x*sideX+group.z*sideZ};
-  }).sort((a,b)=>a.order-b.order);
-  let offset=-lanes.reduce((width,lane)=>width+lane.width,0)/2;
-  for (const {group,members,width} of lanes) {
-    const lateral=offset+width/2;
-    const individual=rallyGoal(s,team,goal.x+sideX*lateral,goal.z+sideZ*lateral);
-    applyRedirect(s,individual?.destination==='point' ? individual : goal,members,[group]);
-    offset+=width;
-  }
+  for (const group of selected) applyRedirect(s,goal,squads.get(group.id)??[],[group]);
   return true;
 }
 

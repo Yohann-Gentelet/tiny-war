@@ -2,7 +2,7 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform, rushTraining,
   setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=battalion-reform1';
+} from './game.js?v=battalion-management1';
 
 export const RULES_VERSION = 12;
 

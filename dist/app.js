@@ -1,13 +1,13 @@
-import {create, step, snapshot, CASTLE_HP, DEPLOY_LINE, W, H, troopStats, deploymentPreview,
+import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
-  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=battalion-reform1';
+  TOWER_CAPTURE_TIME, barricadePreview, mergeSelectionIssue} from './game.js?v=battalion-management1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=strategy1';
 import {formations, supportsFormation} from './formations.js?v=squad-wheel4';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=battalion-reform1';
-import {battlefield} from './art.js?v=battalion-reform1';
-import {village, updateVillage, squadKeys} from './village.js?v=battalion-reform1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=battalion-management1';
+import {battlefield} from './art.js?v=battalion-management1';
+import {village, updateVillage, squadKeys} from './village.js?v=battalion-management1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=battalion-reform1';
+import {createOpponent} from './opponent.js?v=battalion-management1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -15,6 +15,9 @@ const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el
 const zoomIn = el('zoom-in'), zoomOut = el('zoom-out'), zoomReset = el('zoom-reset');
 const tooltip = el('troop-stats');
 const squadWheel = el('squad-wheel'), rotateBarricade = el('rotate-barricade');
+const squadMode = el('squad-mode'), squadOrders = el('squad-orders');
+const castleHealth = ['blue-castle-health','red-castle-health'].map(el);
+for (const bar of castleHealth) bar.setAttribute('aria-valuemax',CASTLE_HP);
 const towerButtons = Object.fromEntries(['west','east'].map(id=>[id,el(id+'-tower')]));
 const troopTitle = tooltip.querySelector('strong'), troopTeam = tooltip.querySelector('.troop-team');
 const statFields = tooltip.querySelectorAll('[data-stat]');
@@ -36,7 +39,7 @@ let noteUntil = 0;
 let selected = null;
 let squadSelection = null, dragPointer = null;
 let aim=null, touchAim=false, boardPointerType='', holdArchers=true;
-let inspecting=false, inspected=[], inspectionKey='';
+let managingSquads=false, selectedSquads=[], squadOrdersKey='';
 const archerStance=el('archer-stance'), confirmDeploy=el('confirm-deploy');
 const squadList=el('squad-list');
 const mergeChoice=el('merge-choice');
@@ -112,8 +115,8 @@ el('map-zoom').hidden = !renderer;
 function selectSquad(type) {
   if (game.villages[team][type].level===0) return note('Unlock '+squadNames[type].toLowerCase()+' in your village.');
   if (selected!==type) clearAim();
-  inspecting=false;
-  inspected=[];
+  managingSquads=false;
+  selectedSquads=[];
   selected=type;
   cancelFieldOrder();
   noteUntil=0;
@@ -133,7 +136,7 @@ function deploymentHint(preview) {
   }
   if (preview.enemy) return 'Release to attack this squad.';
   if (preview.goal) return preview.goal.destination==='point' ? 'Release to rally here.' : 'Release to order troops to '+destinationName(preview.goal.destination)+'.';
-  if (inspecting || inspected.length) return selectedAllies().length
+  if (managingSquads || selectedSquads.length) return selectedAllies().length
     ? 'Click ground to rally, or click an enemy to attack.'
     : 'Click a squad or drag a box around your squads.';
   if (Object.values(game.villages[team]).every(house=>house.level===0)) return 'Spend your starting upgrade to unlock a troop.';
@@ -172,7 +175,7 @@ function applyOrderResult(action,{ok,reason,squadId},success,selection) {
   }
   if (action==='deploy') clearAim();
   if (selection && selection===squadSelection) cancelFieldOrder();
-  if (!selection && squadId!==undefined && (inspecting || inspected.length) && (action==='reform' || action==='merge')) inspected=[squadId];
+  if (!selection && squadId!==undefined && (managingSquads || selectedSquads.length) && (action==='reform' || action==='merge')) selectedSquads=[squadId];
   if (reason || success) note(reason || success);
   return true;
 }
@@ -200,8 +203,8 @@ function hideBarricadeRotation() {
 function resetControls() {
   selected=dragPointer=null;
   clearAim();
-  inspecting=false;
-  inspected=[];
+  managingSquads=false;
+  selectedSquads=[];
   setArcherStance(true);
   pendingOrders.clear();
   orderSerial=0;
@@ -402,7 +405,7 @@ function previewAt(point,type,hold=holdOnDeployment(type)) {
   return previewValue;
 }
 function deployAt(e,type=selected,tower,hold=holdOnDeployment(type)) {
-  if (!canDeploy() || inspecting) return;
+  if (!canDeploy() || managingSquads) return;
   if (!type) return note('Select a ready squad to deploy.');
   const point=tower ?? pointAt(e);
   if (!point) return;
@@ -433,8 +436,7 @@ function friendlySquadAt(e,padding=0) {
 function openSquadWheel(unit) {
   cancelFieldOrder();
   clearAim();
-  inspecting=false;
-  inspected=[];
+  selectedSquads=[];
   squadSelection={unit,action:null,orientation:'x'};
   noteUntil=0;
 }
@@ -540,20 +542,28 @@ function fieldClick(e) {
     }
     return;
   }
-  if (inspecting || inspected.length) {
+  if (e.shiftKey) {
+    const unit=friendlySquadAt(e);
+    if (!unit) return;
+    const own=selectedAllies();
+    selectedSquads=own.includes(unit.squad) ? own.filter(id=>id!==unit.squad) : [...own,unit.squad];
+    selected=null;
+    clearAim();
+    noteUntil=0;
+    return;
+  }
+  if (managingSquads || selectedSquads.length) {
     const unit=pickTroop(e);
     const own=selectedAllies();
     if (unit?.team===team && unit.squad!==undefined) {
-      inspected=e.shiftKey
-        ? (own.includes(unit.squad) ? own.filter(id=>id!==unit.squad) : [...own,unit.squad])
-        : [unit.squad];
+      selectedSquads=[unit.squad];
     } else if (own.length && unit?.team!==undefined && unit.team!==team) {
       issue('attack',{squads:own,target:unit.id},'Attack order issued.');
     } else if (own.length && !unit) {
       const point=pointAt(e);
       if (point) issue('rally',{squads:own,x:point.x,z:point.z},'Rally order issued.');
     } else {
-      inspected=unit?.squad===undefined ? [] : [unit.squad];
+      selectedSquads=unit?.squad===undefined ? [] : [unit.squad];
     }
     return;
   }
@@ -599,7 +609,7 @@ function fieldPreview() {
   }
   const hoveredSquad=hoverPointer && friendlySquadAt(hoverPointer,squadHoverPadding);
   const hasReserve=selected && game.villages[team][selected].stock.length;
-  if (inspecting || !hasReserve) return {hoveredSquad};
+  if (managingSquads || !hasReserve) return {hoveredSquad};
   const point=aim??hoverPoint??(document.activeElement===board ? defaultAim() : null);
   const lanes=!holdOnDeployment(selected);
   if (!point) return {hoveredSquad,lanes};
@@ -610,14 +620,14 @@ function fieldPreview() {
 for (const [id,button] of Object.entries(towerButtons)) {
   button.onclick=e=>{
     const tower=game.towers.find(tower=>tower.id===id);
-    if (e.pointerType==='touch' && selected && !inspecting) {
+    if (e.pointerType==='touch' && selected && !managingSquads) {
       aim=tower;
       touchAim=true;
     } else deployAt(e,selected,tower);
   };
 }
 function updateDeployment(preview) {
-  const visible=Boolean(selected && canDeploy() && !inspecting && !squadSelection);
+  const visible=Boolean(selected && canDeploy() && !managingSquads && !squadSelection);
   archerStance.hidden=!visible || selected!=='archer';
   confirmDeploy.hidden=!(visible && touchAim);
   confirmDeploy.disabled=!preview.positions;
@@ -642,34 +652,36 @@ function setOptions(select,options,placeholder,value=select.value) {
 }
 function selectedAllies() {
   const own=new Set(game.squads.filter(squad=>squad.team===team).map(squad=>squad.id));
-  return inspected.filter(id=>own.has(id));
+  return selectedSquads.filter(id=>own.has(id));
 }
 
-function updateInspection() {
-  const panel=el('squad-orders');
-  if (!inspecting && !inspected.length) {
-    panel.hidden=true;
-    return [];
-  }
+function updateSquadOrders() {
+  squadOrders.hidden=!managingSquads;
+  if (!managingSquads && !selectedSquads.length) return [];
   const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
-  inspected=inspected.filter(id=>byId.has(id));
-  panel.hidden=!inspecting && !inspected.length;
-  if (panel.hidden) return [];
-  const selection=inspected.map(id=>byId.get(id));
-  const squad=selection.length===1 ? selection[0] : null;
-  const own=squad?.team===team;
+  selectedSquads=selectedSquads.filter(id=>byId.has(id));
+  const selection=selectedSquads.map(id=>byId.get(id));
   const allOwn=selection.every(group=>group.team===team);
   const linked=allOwn ? selection.map(group=>movementSquads(game,team,group.id)) : [];
   const sameBattalion=Boolean(linked[0]?.length && selection.every(group=>linked[0].includes(group.id)));
+  const enabled=canDeploy();
+  mergeAll.hidden=selection.length<2;
+  mergeAll.disabled=!enabled || Boolean(mergeSelectionIssue(game,team,selection));
+  linkSelected.hidden=!allOwn || selection.length<2 || sameBattalion;
+  unlinkSelected.hidden=!linked.some(ids=>ids.length);
+  linkSelected.disabled=unlinkSelected.disabled=!enabled;
+  if (!managingSquads) return selection;
+  const squad=selection.length===1 ? selection[0] : null;
+  const own=squad?.team===team;
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
   const list=game.squads.map(group=>[group.id,squadLabel(group)]);
   const state=squad && (squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
     : squad.formation==='free' ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
-  const key=JSON.stringify([list,inspected,state,matches,squad?.hold,squad?.cohesive,squad?.reforming,linked]);
-  if (key!==inspectionKey) {
-    inspectionKey=key;
+  const key=JSON.stringify([list,selectedSquads,state,matches,squad?.hold,squad?.cohesive,squad?.reforming,linked]);
+  if (key!==squadOrdersKey) {
+    squadOrdersKey=key;
     setOptions(squadList,list,'Select a squad',squad?.id??'');
-    let detail=state??'Select a squad to inspect its formation.';
+    let detail=state??'Select a squad to view its formation.';
     if (selection.length>1) detail=`${selection.length} squads selected`;
     if (sameBattalion) detail+=` · Battalion of ${linked[0].length} squads`;
     if (squad?.hold) detail+=' · Holding';
@@ -681,23 +693,22 @@ function updateInspection() {
     el('squad-actions').hidden=!own;
     if (own) setOptions(mergeChoice,list.filter(([id])=>matches.includes(id)),'No compatible squad');
   }
-  mergeAll.hidden=selection.length<2;
-  mergeAll.disabled=!canDeploy() || Boolean(mergeSelectionIssue(game,team,selection));
-  linkSelected.hidden=!allOwn || selection.length<2 || sameBattalion;
-  unlinkSelected.hidden=!linked.some(ids=>ids.length);
-  linkSelected.disabled=unlinkSelected.disabled=!canDeploy();
-  el('merge').disabled=!own || !mergeChoice.value;
+  el('merge').disabled=!enabled || !own || !mergeChoice.value;
   return selection;
 }
-function enterInspection() {
-  inspecting=true;
+function toggleSquadMode() {
+  if (!canDeploy()) return;
+  managingSquads=!managingSquads;
   selected=null;
   clearAim();
+  suppressClick=Boolean(gesture);
+  endGesture();
   cancelFieldOrder();
   noteUntil=0;
 }
-squadList.onchange=()=>{inspected=[Number(squadList.value)];};
-el('merge').onclick=()=>issue('merge',{first:inspected[0],second:Number(mergeChoice.value)},'Squads merged.');
+squadMode.onclick=toggleSquadMode;
+squadList.onchange=()=>{selectedSquads=[Number(squadList.value)];};
+el('merge').onclick=()=>issue('merge',{first:selectedSquads[0],second:Number(mergeChoice.value)},'Squads merged.');
 mergeAll.onclick=()=>issue('merge',{squads:selectedAllies()},'Squads merged.');
 linkSelected.onclick=()=>issue('link',{squads:selectedAllies()},'Squads linked. Rally any linked squad to move the battalion.');
 unlinkSelected.onclick=()=>issue('unlink',{squads:selectedAllies()},'Selected squads unlinked.');
@@ -815,10 +826,9 @@ board.onpointerdown=e=>{
     boardPointerType=e.pointerType;
     suppressClick=false;
     if (squadSelection) return;
-    if (canDeploy() && e.shiftKey && !inspecting) enterInspection();
   }
   const unit=!middle && canDeploy() && pickTroop(e,view.units.filter(unit=>unit.team===team));
-  const box=!middle && canDeploy() && (inspecting || (!unit && e.pointerType==='mouse'));
+  const box=!middle && canDeploy() && (managingSquads || e.shiftKey || (!unit && e.pointerType==='mouse'));
   if (!unit && !box && zoom===1) return;
   const panning=middle || (!box && !unit && e.pointerType==='touch');
   gesture={id:e.pointerId,pointerType:e.pointerType,x:e.clientX,y:e.clientY,button:e.button,unit:box ? null : unit,box,panning,waypoints:[]};
@@ -885,7 +895,7 @@ function selectInBox(e) {
     clearAim();
     noteUntil=0;
   }
-  inspected=[...ids];
+  selectedSquads=[...ids];
 }
 function endGesture(e) {
   if (e && gesture?.id!==e.pointerId) return;
@@ -906,7 +916,7 @@ function finishGesture(e) {
   if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints}=gesture;
     const point=unit ? pointAt(e) : null;
-    suppressClick=Boolean(moved || (unit && !inspecting && (!point || deploymentAt(point).spawn==='home')));
+    suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
     if (moved && box) selectInBox(e);
     else if (moved && unit) moveSquad(unit,e,waypoints);
   } else if (gesture.turn && e.button===2 && canDeploy()) {
@@ -956,7 +966,7 @@ board.oncontextmenu=e=>{
   const unit=friendlySquadAt(e,squadHoverPadding);
   if (unit) openSquadWheel(unit);
   else if (squadSelection) cancelFieldOrder();
-  else if (e.button===2 && !inspecting && selected==='archer' && !renderer.troopAt(e,board.getBoundingClientRect(),view.units)) {
+  else if (e.button===2 && !managingSquads && selected==='archer' && !renderer.troopAt(e,board.getBoundingClientRect(),view.units)) {
     deployAt(e,selected,undefined,true);
   }
 };
@@ -975,18 +985,23 @@ window.addEventListener('keydown',e=>{
     endGesture();
     cancelFieldOrder();
     clearAim();
-    inspecting=false;
-    inspected=[];
+    managingSquads=false;
+    selectedSquads=[];
     selected=null;
   }
   if (!canDeploy() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
     || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (e.key==='Tab' && (e.target===board || !e.target.matches?.(':focus-visible'))) {
+    e.preventDefault();
+    if (!e.repeat) toggleSquadMode();
+    return;
+  }
   if (!e.repeat && e.key.toLowerCase()==='r' && squadSelection?.action==='barricade') {
     e.preventDefault();
     rotatePlacement();
     return;
   }
-  if (e.target===board && selected && !inspecting && !squadSelection) {
+  if (e.target===board && selected && !managingSquads && !squadSelection) {
     const keys={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
     if (e.key==='Enter') {
       e.preventDefault();
@@ -1016,7 +1031,6 @@ el('options').onclick = () => {
   action('Resume duel', () => menu.close());
   action('Leave duel', () => location.assign(location.pathname));
 };
-document.body.classList.toggle('red-player', team === 1);
 let ticks = 0;
 setInterval(() => {
   if (!playing() || team !== 0 || (opponent && menu.open)) return;
@@ -1024,7 +1038,7 @@ setInterval(() => {
   step(game, .05);
   if (ready && ++ticks % 2 === 0) sendState();
 }, 50);
-function positionTowerControl(marker,x,z,y) {
+function positionFieldMarker(marker,x,z,y) {
   const point=renderer.project(x,z,y);
   marker.hidden=!point;
   if (!point) return;
@@ -1035,8 +1049,15 @@ function setLabel(node,text) {
   if (node.textContent!==text) node.textContent=text;
 }
 function updateField() {
-  const enabled=canDeploy() && Boolean(renderer);
   if (!renderer) return;
+  const enabled=canDeploy();
+  for (const [i,bar] of castleHealth.entries()) {
+    positionFieldMarker(bar,0,i===0 ? CASTLE_Z : -CASTLE_Z,5.6);
+    const hp=Math.max(0,Math.min(CASTLE_HP,game.hp[i]));
+    const value=String(Math.ceil(hp));
+    if (bar.getAttribute('aria-valuenow')!==value) bar.setAttribute('aria-valuenow',value);
+    bar.firstElementChild.style.width=(100*hp/CASTLE_HP)+'%';
+  }
   const wave=Number.isFinite(game.nextWaveAt) ? Math.max(0,Math.ceil(game.nextWaveAt-game.time-1e-8)) : null;
   setLabel(waveClock,wave===null ? 'Wave paused' : `Wave ${wave}s`);
   for (const tower of game.towers) {
@@ -1049,7 +1070,7 @@ function updateField() {
     const detail=[name,owner,tower.contested ? 'Contested' : '',capture,readiness].filter(Boolean).join(' · ');
     button.disabled=!enabled;
     if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
-    positionTowerControl(button,tower.x+Math.sign(tower.x)*2.8,tower.z,1.8);
+    positionFieldMarker(button,tower.x+Math.sign(tower.x)*2.8,tower.z,1.8);
   }
 }
 function frame(now) {
@@ -1063,16 +1084,17 @@ function frame(now) {
   }
   const preview=fieldPreview();
   updateDeployment(preview);
-  const inspection=updateInspection();
-  renderer?.draw(view,team,preview,inspection);
-  updateFieldSquadActions(inspection);
+  squadMode.hidden=!playing();
+  squadMode.disabled=!canDeploy();
+  const modePressed=String(managingSquads);
+  if (squadMode.getAttribute('aria-pressed')!==modePressed) squadMode.setAttribute('aria-pressed',modePressed);
+  setLabel(squadMode,managingSquads ? 'Squad Management' : 'Normal Mode');
+  const selection=updateSquadOrders();
+  renderer?.draw(view,team,preview,selection);
+  updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
   updateField();
   if (renderer) updateTroopTooltip();
-  for (const [i,id] of ['blue','red'].entries()) {
-    el(id).firstChild.nodeValue = Math.ceil(game.hp[i]) + ' ';
-    el(id+'bar').style.width = (100*game.hp[i]/CASTLE_HP) + '%';
-  }
   updateVillage(houses,game,team,selected,playing() && game.winner===null);
   const seconds = Math.floor(game.time);
   el('clock').textContent = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');

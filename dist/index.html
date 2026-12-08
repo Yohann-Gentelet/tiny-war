@@ -1,8 +1,8 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=battalion-reform1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=battalion-management1"></head><body>
 <header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div><i></i><span class="mode">Castle duel</span><button id="options">Match menu <b>☰</b></button></header>
 <main><div class="topline"><div class="arena-label"><span class="dot"></span> BATTLEFIELD</div><div class="battle-time"><span id="wave-clock" aria-label="Next castle wave"></span><span class="clock" id="clock">00:00</span></div></div>
 <div class="field">
-  <canvas id="board" aria-label="Battlefield. Drag from open ground to select squads. Right-drag a friendly squad to turn it." tabindex="0"></canvas>
+  <canvas id="board" aria-label="Battlefield. Press Tab for Squad Management. Shift-click or drag a box to select squads. Right-click or touch and hold a friendly squad for its actions. Right-drag to turn it." tabindex="0"></canvas>
   <div id="selection-box" hidden aria-hidden="true"></div>
   <div id="field-squad-actions" role="group" aria-label="Selected squad actions" hidden>
     <button id="merge-field" class="tactical-button" type="button" aria-label="Merge selected squads" hidden>Merge</button>
@@ -30,12 +30,13 @@
   <button id="zoom-reset" type="button" aria-label="Reset zoom" title="Reset zoom" disabled>↺</button>
 </div>
 <button id="confirm-deploy" class="tactical-button" type="button" hidden>Deploy squad</button>
-<section class="score red"><small><span class="shield"></span> RED CASTLE</small><strong id="red">1000 <em>/ 1000</em></strong><div class="meter"><i id="redbar"></i></div></section>
-<section class="score blue"><small><span class="shield"></span> BLUE CASTLE</small><strong id="blue">1000 <em>/ 1000</em></strong><div class="meter"><i id="bluebar"></i></div></section>
+  <div id="red-castle-health" class="castle-health red" role="meter" aria-label="Red castle health" aria-valuemin="0" hidden><span></span></div>
+  <div id="blue-castle-health" class="castle-health blue" role="meter" aria-label="Blue castle health" aria-valuemin="0" hidden><span></span></div>
   <div id="squad-wheel" role="group" aria-label="Squad actions" hidden></div>
   <button id="rotate-barricade" type="button" title="Rotate barricade (R)" aria-keyshortcuts="R" hidden>↻ Rotate barricade</button>
 </div>
 <div id="tactics">
+  <button id="squad-mode" class="tactical-button" type="button" aria-label="Squad Management" aria-pressed="false" aria-keyshortcuts="Tab" title="Toggle Squad Management (Tab)" hidden>Normal Mode</button>
   <div id="hint" role="status">Waiting for a duel.</div>
 </div></main>
 <aside id="village" aria-label="Your village">
@@ -46,7 +47,7 @@
     <button class="tactical-button" id="advance-archers" type="button" aria-pressed="false">Advance</button>
     <button class="tactical-button" id="hold-archers" type="button" aria-pressed="true">Hold</button>
   </div>
-  <section id="squad-orders" aria-label="Squad orders" hidden>
+  <section id="squad-orders" aria-label="Squad Management" hidden>
     <label for="squad-list">Battlefield squad</label>
     <select id="squad-list"></select>
     <p id="squad-details"></p>
@@ -61,7 +62,7 @@
   </section>
 </div>
 <div id="houses"></div>
-<p class="orders">Drop reserves on home ground or choose an owned tower. Squads hold where they deploy. Drag a troop to order its squad, and right-click while dragging to add waypoints or target enemies. Drag from open ground to select squads. Right-click or touch and hold a squad for its actions. Right-drag a squad to turn it. Middle-drag to pan when zoomed in. On the focused battlefield, use arrows to aim and Enter to deploy.</p>
+<p class="orders">Drop reserves on home ground or choose an owned tower. Squads hold where they deploy. Drag a troop to order its squad, and right-click while dragging to add waypoints or target enemies. Shift-click or drag from open ground to select squads. Press Tab on the battlefield to toggle Squad Management. Right-click or touch and hold a squad for its actions. Right-drag a squad to turn it. Middle-drag to pan when zoomed in. On the focused battlefield, use arrows to aim and Enter to deploy.</p>
 </aside>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third and set rally points to move your squads.</p><div id="actions"></div></dialog>
-<script type="module" src="app.js?v=battalion-reform1"></script></body></html>
+<script type="module" src="app.js?v=battalion-management1"></script></body></html>
