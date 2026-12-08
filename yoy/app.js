@@ -1025,10 +1025,9 @@ function updateField() {
     const detail=towersLocked ? name+' · Unlocks in '+unlockTime
       : [name,owner,tower.contested ? 'Contested' : '',capture,readiness].filter(Boolean).join(' · ');
     button.disabled=!enabled || towersLocked;
-    button.classList.toggle('locked',towersLocked);
-    setLabel(button,towersLocked ? 'Locked '+unlockTime : '');
+    button.classList.toggle('unlocked',!towersLocked);
     if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
-    positionFieldMarker(button,tower.x+Math.sign(tower.x)*2.8,tower.z,1.8);
+    positionFieldMarker(button,tower.x+Math.sign(tower.x)*2.8,tower.z,3.5);
   }
 }
 function frame(now) {

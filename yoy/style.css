@@ -87,7 +87,33 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 .troop-stats dd{margin:0;text-align:right}
 #tower-controls{position:absolute;inset:0;pointer-events:none}
 .tower-control{position:absolute;width:25px;height:25px;transform:translate(-50%,-50%);padding:0;border:0;border-radius:4px;background:transparent;pointer-events:none}
-.tower-control.locked{width:max-content;height:auto;transform:translate(-50%,-115%);padding:3px 5px;border:1px solid #87977a;background:#263429;color:#e8e4d3;font:600 10px/1.2 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+.tower-lock{
+  position:absolute;bottom:calc(50% + 4px);left:50%;translate:-50% 0;width:24px;height:24px;
+  border:1px solid #ab9c70;border-radius:5px;background:#28352b;color:#f5dc9a;box-shadow:0 2px 4px #17221f66
+}
+.tower-lock::before,.tower-lock::after{content:"";position:absolute}
+.tower-lock::before{
+  top:4px;left:7px;width:8px;height:9px;border:2px solid currentColor;border-radius:6px 6px 2px 2px;
+  transform-origin:right bottom
+}
+.tower-lock::after{
+  top:11px;left:5px;width:12px;height:8px;border-radius:2px;
+  background:radial-gradient(circle,#554a32 1px,transparent 1.5px),currentColor
+}
+.tower-control.unlocked .tower-lock{animation:tower-lock-release 700ms ease-out both}
+.tower-control.unlocked .tower-lock::before{animation:tower-lock-shackle 700ms ease-out both}
+@keyframes tower-lock-release{
+  0%,45%{opacity:1;transform:translateY(0)}
+  to{opacity:0;transform:translateY(-6px)}
+}
+@keyframes tower-lock-shackle{
+  0%,8%{transform:none}
+  38%,100%{transform:translateY(-2px) rotate(34deg)}
+}
+@media(prefers-reduced-motion:reduce){
+  .tower-control.unlocked .tower-lock{visibility:hidden}
+  .tower-control.unlocked .tower-lock,.tower-control.unlocked .tower-lock::before{animation:none}
+}
 #squad-wheel{position:absolute;z-index:3;pointer-events:none}
 #squad-wheel::before{content:"";position:absolute;inset:calc(-1 * var(--wheel-radius));border:1px solid #ffefb288;border-radius:50%;box-shadow:0 0 0 1px #17221f99}
 .squad-action{position:absolute;width:44px;height:44px;padding:0;transform:translate(-50%,-50%);display:grid;place-items:center;pointer-events:auto;border:2px solid #a9ddd0;border-radius:50%;background:#264c43;color:#f5f8df;box-shadow:0 2px 6px #101a14b3}
