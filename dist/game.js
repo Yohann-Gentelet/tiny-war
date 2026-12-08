@@ -14,12 +14,12 @@ export const W = 180, H = 120, CASTLE_Z = H/2-4;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
 export const DEPLOY_LINE = H/6;
 export const LANE_EDGE = W/6;
-export const WAVE_INTERVAL = 10, WAVE_SIZE = 6;
+export const WAVE_INTERVAL = 20, WAVE_SIZE = 6;
 export const TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
 export const MAX_RALLY_WAYPOINTS = 12;
-export const soldier = {hp:20, attack:4, speed:2.1, range:1.05, interval:.85, training:15, batch:4, radius:.52};
-export const archer = {hp:12, attack:3, speed:1.9, range:10, holdRange:16, interval:1.2, training:18, batch:2, radius:.50};
-export const cavalry = {hp:26, attack:4, archerBonus:2, speed:4.2, range:1.35, interval:.9, training:23, batch:1, radius:.74};
+export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, training:30, batch:4, radius:.52};
+export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, training:36, batch:2, radius:.50};
+export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, training:46, batch:1, radius:.74};
 export const troops = {soldier, archer, cavalry};
 
 const castleHalfWidth = CASTLE_WIDTH/2, castleHalfDepth = CASTLE_DEPTH/2;
@@ -46,9 +46,9 @@ export const MAX_LEVEL = 10;
 export const UPGRADE_LIMIT = Math.floor(Object.keys(troops).length*MAX_LEVEL*2/3);
 
 const upgrades = {
-  soldier: {training:.25, attack:.1, resistance:.027},
-  archer: {training:.6, attack:.28, resistance:.018, range:.3},
-  cavalry: {training:.8, attack:.5, resistance:.024}
+  soldier: {training:.5, attack:.1, resistance:.027},
+  archer: {training:1.2, attack:.28, resistance:.018, range:.3},
+  cavalry: {training:1.6, attack:.5, resistance:.024}
 };
 
 const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=>{

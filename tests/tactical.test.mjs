@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, mergeSelectedSquads, mergeSquads, previewDeploy,
-  rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, upgrade, W} from '../dist/game.js';
+  rallySquads, redirect, reform, setPikes, snapshot, step, trainingTime, troopStats, upgrade, W, WAVE_INTERVAL} from '../dist/game.js';
 import {hostOrders} from '../dist/duel-orders.js';
 import {freeSpacing, rankStep} from '../dist/formations.js';
 
@@ -361,11 +361,11 @@ test('allied units at rest retain their full collision radii outside a passage',
 
 test('a Line passes holding archers without restarting when castle militia enter its ranks',()=>{
   const game=createMatch();
-  tick(game,220);
+  tick(game,(WAVE_INTERVAL+1)*20);
   const archers=sendSquad(game,{z:34,formation:'free',type:'archer',hold:true});
   const line=sendSquad(game,{z:44});
   let deepest=line.z, largestReversal=0;
-  for (let i=0;i<260;i++) {
+  for (let i=0;i<300;i++) {
     step(game,.05);
     deepest=Math.min(deepest,line.z);
     largestReversal=Math.max(largestReversal,line.z-deepest);
@@ -406,7 +406,7 @@ test('Free soldiers use a narrow opening or go around its walls and regroup with
   }
   assert.ok(rallySquads(game,0,[crowd.id],0,22));
   const paths=new Set(), radius=troopStats('soldier').radius;
-  for (let i=0;i<560;i++) {
+  for (let i=0;i<640;i++) {
     step(game,.05);
     for (const unit of units) {
       if (Math.abs(unit.z-34)>.55) continue;
@@ -530,14 +530,15 @@ test('economy preserves old and trained stock, placement, house level and upgrad
   assert.ok(upgrade(game,0,'soldier'));
   assert.ok(upgrade(game,1,'soldier'));
   assert.equal(upgrade(game,0,'archer'),false);
-  step(game,16);
+  const duration=trainingTime('soldier',game.villages[0].soldier);
+  step(game,duration+1);
   for (const team of [0,1]) {
     const sign=team ? -1 : 1, house=game.villages[team].soldier;
     const [starter,trained]=house.stock;
     house.stock.unshift(3);
     game.upgradeCharge[team]=650;
     assert.ok(upgrade(game,team,'soldier'));
-    assert.ok(Math.abs(house.progress-14.75/15)<1e-8);
+    assert.ok(Math.abs(house.progress-trainingTime('soldier',house)/duration)<1e-8);
     assert.equal(deploy(game,team,0,sign*56),false);
     assert.deepEqual(house.stock,[3,starter,trained]);
     const preview=previewDeploy(game,team,32,sign*20);
@@ -579,7 +580,7 @@ for (const team of [0,1]) {
       assert.equal(enemy.hp,96);
       assert.deepEqual(game.units.filter(unit=>unit.team===team && unit.hit>0).map(unit=>unit.id),[edge.id]);
       for (const {unit,startZ} of marching) {
-        assert.ok(Math.abs((unit.z-startZ)/(team ? 1 : -1)-.105)<1e-8);
+        assert.ok(Math.abs((unit.z-startZ)/(team ? 1 : -1)-troopStats('soldier').speed*.05)<1e-8);
       }
       tick(game,4);
       game.units=game.units.filter(unit=>unit!==enemy);
@@ -738,7 +739,7 @@ for (const team of [0,1]) {
     for (const unit of squadUnits(game,block)) unit.hp=100;
     const [left,right]=[squadUnits(game,line).find(unit=>unit.x<-4.6),squadUnits(game,line).find(unit=>unit.x>4.6)];
     let leftFought=false, rightFought=false;
-    for (let i=0;i<70;i++) {
+    for (let i=0;i<80;i++) {
       tick(game,1);
       leftFought ||= left.hit>0;
       rightFought ||= right.hit>0;
@@ -780,7 +781,7 @@ test('an infantry squad leaves its station together to retaliate against ranged 
   const shooter=enemyArcher(game,1,0,7);
   shooter.hit=0;
   tick(game,25);
-  assert.ok(squadUnits(game,line).some(unit=>unit.hp<20));
+  assert.ok(squadUnits(game,line).some(unit=>unit.hp<troopStats('soldier').hp));
   assert.ok(squadUnits(game,line).every(unit=>unit.z<21));
   tick(game,150);
   assert.ok(shooter.hp<100);
@@ -915,7 +916,7 @@ test('advancing archer squads can merge and continue moving',()=>{
 test('walk speed, range and cavalry preference keep their tactical differences',()=>{
   const blockGame=create(), block=sendSquad(blockGame,{formation:'block',count:1});
   tick(blockGame,20);
-  assert.ok(Math.abs(block.z-(25-2.1*.88))<1e-8);
+  assert.ok(Math.abs(block.z-(25-troopStats('soldier').speed*.88))<1e-8);
 
   const game=create();
   sendSquad(game,{type:'archer',hold:true,count:1,x:-9});
@@ -970,14 +971,16 @@ test('Block applies protection to melee once, leaves arrows alone, and earns eff
   game.upgradeCharge[1]=0;
   game.arrows.push({target:victim.id,team:1,damage:4,end:.05});
   tick(game,1);
-  const loss=(4*.90+4)*(1-troopStats('soldier',10).resistance);
-  assert.ok(Math.abs(victim.hp-(20-loss))<1e-8,JSON.stringify(victim));
+  const {hp,resistance}=troopStats('soldier',10);
+  const loss=(4*.90+4)*(1-resistance);
+  assert.ok(Math.abs(victim.hp-(hp-loss))<1e-8,JSON.stringify(victim));
   assert.ok(Math.abs(game.upgradeCharge[1]-loss)<1e-8);
 });
 
 test('a Block holds its ranks under sustained melee and survives the fifth blow',()=>{
   const game=create(), block=sendSquad(game,{formation:'block',count:3});
   const victim=game.units[0];
+  victim.hp=20;
   const attacker=enemyArcher(game,1,victim.x-1.1,victim.z);
   Object.assign(attacker,{type:'soldier',hold:false,hit:0});
   let hits=0;
@@ -1034,7 +1037,7 @@ test('reformation preserves positions, held stance, cooldown and a projectile th
   const foe=enemyArcher(game,1,a.x,15);
   tick(game,2);
   assert.equal(a.reforming,true);
-  assert.equal(victim.hp,8);
+  assert.equal(victim.hp,before[0].hp-4);
   assert.ok(Math.abs(victim.hit-.9)<1e-8);
   assert.deepEqual({x:victim.x,z:victim.z},{x:before[0].x,z:before[0].z});
   game.units=game.units.filter(unit=>unit!==foe);

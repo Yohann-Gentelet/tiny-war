@@ -186,7 +186,8 @@ test('militia pause freezes both wave timers and resumes without spawning missed
   setMilitiaPaused(true);
   setMilitiaPaused(true);
   assert.equal(JSON.parse(JSON.stringify(snapshot(game))).nextWaveAt,null);
-  for (let i=0;i<500;i++) step(game,.05);
+  const training=trainingTime('soldier',game.villages[0].soldier);
+  for (let i=0;i<Math.ceil(training/.05);i++) step(game,.05);
   assert.ok(game.units.every(unit=>initialUnits.includes(unit)));
   assert.notEqual(initialUnits[0].z,previousZ);
   assert.ok(game.villages[0].soldier.stock.length);

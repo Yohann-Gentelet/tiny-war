@@ -25,6 +25,7 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 
 - Blue is team 0 at positive z. Red is team 1 at negative z. Both see their own castle at the bottom. The 180 × 120 field has castles centered at z = ±56 and towers at x = ±60. Deploy on open ground in your home third, from z = 20 to 60 for blue or −60 to −20 for red. Troops cross the neutral middle in combat.
 - Each castle starts at 1,000 HP. Its bow targets the nearest enemy troop within 7 tiles of its center and fires a 4-damage arrow every 1.5 seconds. Castle HP reaching zero ends the match. Both castles falling in the same tick is a draw.
+- Each castle also sends six militia at the start of the match and every 20 seconds. Militia share level-one soldier stats.
 - All houses start locked at level 0. Each team starts with one ready upgrade and can spend it on any house. Unlocking a house brings it to level 1, gives one ready squad, and starts the next squad at zero progress. Unlocked houses train continuously in match time and can accumulate unlimited squads. A deployment consumes the oldest squad only when its whole formation fits. Queued squads retain their trained headcount. Deployed troops take their house level at deployment and retain it in battle.
 - Effective damage to enemy troops or their castle fills one shared meter per team. The starting charge covers the first 600-damage upgrade. Every purchase adds 50 damage to the team's next upgrade cost across all houses. Damage banks toward several upgrades, and a purchase deducts only its cost. The village shows the number ready and progress toward the next charge. Each team can spend 20 upgrades per duel, including the starting upgrade, under the two-thirds cap for 30 purchasable levels. Each level above 1 adds one unit to newly trained squads, shortens training time, and raises damage and resistance. Archers also gain range. In-progress training preserves its completion percentage. Exact gains are in `upgrades` and `troopStats()`.
 - Drag from a troop card, or select a reserve with **1**, **2**, or **3** and tap home ground or a ready tower you own. Player squads hold at their spawn positions by default and attack enemies within reach. Drag a friendly troop to rally its squad, or target an enemy squad by dropping on it. Right-click during a drag to add ground or attack waypoints. Unit separation, castle footprints and detours apply to both players.
@@ -33,9 +34,9 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 
 | House and troop | Squad | Training | HP per unit | Damage per hit | Speed (tiles/s) | Range (tiles) | Attack interval |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Barracks · soldier | 20 | 15 s | 20 | 4 | 2.1 | 1.05 | 0.85 s |
-| Archery lodge · archer | 10 | 18 s | 12 | 3 | 1.9 | 10 advancing, 16 holding | 1.2 s |
-| Stables · cavalry | 5 | 23 s | 26 | 4, plus 2 vs archers | 4.2 | 1.35 | 0.9 s |
+| Barracks · soldier | 20 | 30 s | 60 | 4 | 1.9 | 1.05 | 0.85 s |
+| Archery lodge · archer | 10 | 36 s | 36 | 3 | 1.7 | 10 advancing, 16 holding | 1.2 s |
+| Stables · cavalry | 5 | 46 s | 78 | 4, plus 2 vs archers | 3.8 | 1.35 | 0.9 s |
 
 ### Scaling from level 1 to level 10
 
@@ -43,11 +44,11 @@ Apply each increment once per level above 1. Squad size increases by one for eve
 
 | Troop | Training time per level | Damage per level | Resistance per level | Range per level | Collision radius |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Soldier | −0.25 s | +0.10 | +2.7 percentage points | 0 | 0.52 |
-| Archer | −0.60 s | +0.28 | +1.8 percentage points | +0.30 tiles in either stance | 0.50 |
-| Cavalry | −0.80 s | +0.50 | +2.4 percentage points | 0 | 0.74 |
+| Soldier | −0.50 s | +0.10 | +2.7 percentage points | 0 | 0.52 |
+| Archer | −1.20 s | +0.28 | +1.8 percentage points | +0.30 tiles in either stance | 0.50 |
+| Cavalry | −1.60 s | +0.50 | +2.4 percentage points | 0 | 0.74 |
 
-At level 10 this produces 29 soldiers in 12.75 s, 19 archers in 12.6 s, or 14 riders in 15.8 s. Use `troopStats(type, level)` for the effective stats. The raw `batch` value feeds the formula `size = 5 × batch + level − 1`.
+At level 10 this produces 29 soldiers in 25.5 s, 19 archers in 25.2 s, or 14 riders in 31.6 s. Use `troopStats(type, level)` for the effective stats. The raw `batch` value feeds the formula `size = 5 × batch + level − 1`.
 
 ### Combat and placement details
 

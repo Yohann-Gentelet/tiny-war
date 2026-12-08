@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
   orderEscort, placeBarricade, rallySquadKey, redirect, reform, rushTraining, setPikes, setRally, step, troopStats,
-  upgrade, upgradeCost, upgradeProgress, upgradesRemaining
+  upgrade, upgradeCost, upgradeProgress, upgradesRemaining, WAVE_INTERVAL
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
 import {executeOrder} from '../dist/duel-orders.js';
@@ -59,14 +59,14 @@ test('castle militia follow both match clocks with every house locked', () => {
     assert.equal(wave.length, 6);
     assert.ok(wave.every(unit => unit.militia && unit.level === 1 && unit.type === 'soldier'));
   }
-  assert.equal(game.nextWaveAt, 10);
-  advance(game, 9.95);
+  assert.equal(game.nextWaveAt, WAVE_INTERVAL);
+  advance(game, WAVE_INTERVAL - .05);
   assert.equal(game.units.length, 12);
   advance(game, .05);
   assert.equal(game.units.length, 24);
-  assert.equal(game.nextWaveAt, 20);
+  assert.equal(game.nextWaveAt, 2 * WAVE_INTERVAL);
   assert.ok(game.villages.every(village => Object.values(village).every(house => !house.level && !house.stock.length)));
-  assert.equal(create().nextWaveAt, 10);
+  assert.equal(create().nextWaveAt, WAVE_INTERVAL);
 });
 
 test('militia damage earns no charge, even when trained troops hit the same target', () => {
@@ -74,18 +74,19 @@ test('militia damage earns no charge, even when trained troops hit the same targ
   game.upgradeCharge[0] = 0;
   const militia = game.units.find(unit => unit.team === 0);
   const target = game.units.find(unit => unit.team === 1);
+  const startingHp = target.hp;
   game.units = [militia, target];
   Object.assign(militia, {x: 0, z: 0, hit: 0});
   Object.assign(target, {x: 0, z: -1.08, hit: 90});
   step(game, .05);
-  assert.equal(target.hp, 16);
+  assert.equal(target.hp, startingHp - 4);
   assert.equal(game.upgradeCharge[0], 0);
 
   const trained = {...militia, id: ++game.serial, militia: false, x: 0, z: -2.16, hit: 0};
   game.units.push(trained);
   militia.hit = 0;
   step(game, .05);
-  assert.equal(target.hp, 8);
+  assert.equal(target.hp, startingHp - 12);
   assert.equal(game.upgradeCharge[0], 4);
 });
 
@@ -189,12 +190,12 @@ test('one March order releases archers behind a passing wave while riders take t
   reserve(game, 0, 'cavalry');
   assert.ok(setRally(game, 0, -5, 33));
   assert.ok(deploy(game, 0, -5, 34, 'archer', false, {rally: true}));
-  advance(game, 20);
+  advance(game, WAVE_INTERVAL + 12);
   const archers = game.units.filter(unit => unit.team === 0 && unit.type === 'archer');
   assert.equal(archers.length, 10);
   assert.ok(archers.every(unit => unit.order === 'waiting'));
-  assert.equal(game.nextWaveAt, 30);
-  const secondWave = game.units.filter(unit => unit.team === 0 && unit.militia && unit.id > 12 && unit.z < game.rallies[0].z);
+  assert.equal(game.nextWaveAt, 2 * WAVE_INTERVAL);
+  const secondWave = game.units.filter(unit => unit.team === 0 && unit.militia && unit.wave === WAVE_INTERVAL && unit.z < game.rallies[0].z);
   assert.equal(secondWave.length, 6);
   assert.ok(march(game, 0, 'castle'));
   assert.ok(archers.every(unit => unit.order === 'march'));
@@ -291,17 +292,18 @@ test('holding soldiers defend within reach and holding archers use their longer 
   assert.ok(deploy(game, 0, 14, 34, 'archer', true));
   assert.ok(deploy(game, 1, 0, -28, 'soldier', true));
   const [soldier, , meleeTarget, rangedTarget] = game.units;
+  const startingHp = meleeTarget.hp;
   Object.assign(meleeTarget, {x: 0, z: 24});
   Object.assign(rangedTarget, {x: 14, z: 22});
   step(game, .05);
   assert.equal(soldier.z, 28);
-  assert.equal(meleeTarget.hp, 20);
+  assert.equal(meleeTarget.hp, startingHp);
   assert.ok(game.arrows.some(arrow => arrow.target === rangedTarget.id));
 
   meleeTarget.z = 26.9;
   step(game, .05);
   assert.equal(soldier.z, 28);
-  assert.equal(meleeTarget.hp, 16);
+  assert.equal(meleeTarget.hp, startingHp - 4);
 });
 
 test('a rally dropped on a squad chases its survivors and then holds', () => {
@@ -356,7 +358,7 @@ test('an attack checkpoint waits for every enemy and skips an already eliminated
   assert.ok(Math.hypot(attacker.x - first.x, attacker.z - first.z) < 1.2);
 
   first.hp = 0;
-  advance(game, 3.5);
+  advance(game, 4);
   assert.equal(attacker.order, 'focus');
   assert.ok(Math.hypot(attacker.x - survivor.x, attacker.z - survivor.z) < 1.2);
 
@@ -447,9 +449,10 @@ test('redirecting one militia soldier moves its entire friendly wave', () => {
   assert.ok(redirect(game, 0, first.id, 15, 41));
   assert.ok(wave.every(unit => unit.order === 'rally' && unit.rallyX === 15 && unit.rallyZ === 41));
   assert.ok(game.units.filter(unit => unit.team === 1).every(unit => unit.order === 'march'));
-  advance(game, 10);
-  assert.equal(game.nextWaveAt, 20);
-  assert.ok(game.units.filter(unit => unit.wave === 10).every(unit => unit.order === 'march'));
+  advance(game, WAVE_INTERVAL);
+  assert.equal(game.nextWaveAt, 2 * WAVE_INTERVAL);
+  const nextWave = game.units.filter(unit => unit.wave === WAVE_INTERVAL);
+  assert.ok(nextWave.length && nextWave.every(unit => unit.order === 'march'));
 });
 
 test('choosing a role applies to queued squads and leaves existing troops alone', () => {
@@ -489,7 +492,7 @@ test('planted pikes punish oncoming cavalry', () => {
   Object.assign(rider, {x: 0, z: -2.4});
   advance(game, .05);
   assert.ok(rider.stagger > 0);
-  assert.ok(rider.hp < 20);
+  assert.ok(rider.hp < troopStats('cavalry').hp - 6);
 });
 
 test('engineers get one barricade that allies detour around and enemies can destroy', () => {
