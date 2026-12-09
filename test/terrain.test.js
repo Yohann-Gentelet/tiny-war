@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   CASTLE_DEPTH, CASTLE_HP, CASTLE_WIDTH, H, TOWER_UNLOCK_TIME, W, castleZ, create, deploy, deploymentLine,
-  openGround, rallyGoal, rallySquads, rallyWaypoint, snapshot, step, troops
+  openGround, orderTrajectories, rallyGoal, rallySquads, rallyWaypoint, snapshot, step, troops
 } from '../dist/game.js';
 import {
   battlefieldElevation, battlefieldOutline, battlefieldSegmentFits, castleScale, clampToBattlefield, elevationPace,
@@ -128,6 +128,15 @@ test('free and formed squads reroute a rally around an impassable ridge',()=>{
     assert.equal(rallyWaypoint(game,face.x,face.z,0),null);
     assert.ok(deploy(game,0,start.x,start.z,'soldier',true,{formation}));
     assert.ok(rallySquads(game,0,[game.squads[0].id],goal.x,goal.z));
+    step(game,.05);
+    const guest=JSON.parse(JSON.stringify(snapshot(game)));
+    const [route]=orderTrajectories(game,0);
+    assert.deepEqual(orderTrajectories(guest,0),[route]);
+    assert.ok(route.length>2);
+    const [firstBend]=guest.detours[game.squads[0].id].points;
+    assert.deepEqual(route[1],{...firstBend,kind:'move'});
+    assert.deepEqual(route.at(-1),{...goal,kind:'move'});
+    assert.ok(route.slice(1).every((point,i)=>elevationPace(game.map,route[i],point,radius)>0));
     for (let i=0;i<1500 && game.units.some(unit=>unit.order!=='waiting');i++) {
       const previous=game.units.map(({x,z})=>({x,z}));
       step(game,.05);
@@ -276,6 +285,13 @@ test('a squad can rally past an inlet on the larger map',()=>{
   assert.equal(battlefieldSegmentFits(game.map,from,to,troops.soldier.radius),false);
   assert.ok(deploy(game,0,from.x,from.z,'soldier',true));
   assert.ok(rallySquads(game,0,[game.squads[0].id],to.x,to.z));
+  for (const ticks of [0,1,100]) {
+    for (let i=0;i<ticks;i++) step(game,.05);
+    const [route]=orderTrajectories(game,0);
+    assert.ok(route.length>2);
+    assert.deepEqual(route.at(-1),{...to,kind:'move'});
+    assert.ok(route.slice(1).every((point,i)=>battlefieldSegmentFits(game.map,route[i],point,troops.soldier.radius)));
+  }
   for (let i=0;i<2400 && game.units.some(unit=>unit.order!=='waiting');i++) {
     step(game,.05);
     assert.ok(game.units.every(unit=>onBattlefield(game.map,unit.x,unit.z,troops.soldier.radius)));
