@@ -1,6 +1,6 @@
 # Tiny War — Plan de consolidation du moteur de déplacement
 
-**9 décembre 2026 · Plan validé par Bryan · Phase 0 validée par Bryan · Caractérisation de phase 1 vérifiée.**
+**9 décembre 2026 · Phases 0 et 1 validées par Bryan · Phase 2 vérifiée et soumise à validation.**
 
 Le chantier vise à faire suivre au cavalier une consigne de déplacement commune, avec son accélération et son braquage propres, puis à vérifier ce qu’il reste des défauts de formation, de traversée et d’arrêt. Ce document porte les décisions, la matrice et les validations du chantier. L’audit conserve les reproductions détaillées. [Audit cavalerie, §§ 2 à 6](cavalry-implementation-audit.md) · [Plan initial](cavalry-implementation-plan.md) · [Conception fonctionnelle](tiny-war-cavalry-design.md) · [Architecture tactique](../tactical-system/06-architecture-technique.md)
 
@@ -156,6 +156,60 @@ Les arbitrages ouverts portent sur le critère à `z=49` après réévaluation, 
 **Tests ciblés.** Tester direction indépendante de la distance, accélération/freinage, demi-tour, cap seul et contact à 25/50/100 ms. Compléter les tests directs par des parcours via `deploy`, ordre public et `step`, y compris un grand pas qui déclenche le balayage, un arc partiellement refusé, deux rangs en mouvement relatif et une réouverture. Couvrir nouvelle cible, escorte, mêlée, absence d’intention et étourdissement avec poussée. Rejouer passages, Turn, témoins sans cavalerie, cycle de charge et isolation de la console. [Tests montés](../../tests/cavalry.test.mjs) · [Tests tactiques](../../tests/tactical.test.mjs)
 
 **Acceptation et réévaluation obligatoire.** Démontrer les invariants A et B, la faisabilité des mouvements acceptés de C et la conservation des témoins d’infanterie. Comparer à la sauvegarde les symptômes D–I sur le trajet entier et après l’arrivée. Pour chaque ligne, inscrire mesures, cause encore observable, résolution complète ou partielle, persistance, défaut nouveau ou report hors périmètre. Une régression nouvellement introduite dans le contrat empêche sa validation. Présenter le commit architectural, la matrice réévaluée et la liste fermée des résidus éligibles à la phase 3. **La phase s’arrête à cette réévaluation.**
+
+### Clôture de la phase 2 — 9 décembre 2026
+
+Bryan a autorisé l’intégration A–C à partir de `4de1b6d5d909fe3e0d7afc000d39e1c8632582cc`. Le commit architectural est `51e11af9b24b937f252169fefea6255f981d47a4` sur `codex/consolidation-deplacement`. La comparaison utilise le moteur sauvegardé à `6356216ab68a7db030f3b483468c42a26ccdd35c` et les sondes du commit de phase 1. Les essais ont été exécutés sous Node 24.22.3.
+
+**Contrat livré.** Dans `moveTroop`, le vecteur après guidage fournit le cap local en radians et la longueur guidée sur le pas. Le budget exprime la consigne de vitesse en tuiles pour le `dt` courant. La distance restante est mesurée jusqu’au détour ou à la portée réelle de la cible. Une correction latérale peut encore occuper son pas local à l’intérieur de la zone d’arrivée. `mountedStep` échantillonne la consigne au début de chaque `fight`, puis consomme la longueur parcourue par sous-pas d’au plus 50 ms. Le freinage vers une place mobile tient compte de la vitesse terminale issue de l’ancre. La poursuite conserve `through`. Le cap seul commande la rotation sur place. La perte d’intention avec vitesse résiduelle commande un freinage dans le cap courant. [Composition du mouvement](../../dist/game.js) · [Intégrateur monté](../../dist/mounted-motion.js)
+
+**Décision sur les refus.** Un segment refusé conserve la pose et le cap du dernier segment admis et annule la vitesse de sortie. Le contrôle relatif des rangs conserve son droit de refuser la proposition collective. Le cas au grand pas de la ligne C a justifié de comparer les segments montés aux positions des voisins durs au même instant. Une unité en déplacement direct est interpolée sur le pas. Un corps qui se rapproche au point de créer un contact garde son préfixe sûr. Les contacts voisins sont revérifiés lorsqu’un préfixe est raccourci. Cette validation utilise `pathsCollide` et les données transitoires du `fight` courant. Elle est conservatrice à la résolution de l’intervalle contrôlé.
+
+**Consommateurs.** La pose acceptée précède les dégâts et la séparation. Pour chaque mouvement accepté d’un survivant, la projection de la correction finale sur la corde admise donne une fraction bornée entre 0 et 1. Elle plafonne la vitesse et la longueur propulsée retenues. `recordChargeMotion` consomme ces valeurs pour le pas suivant. Les appels directs, les sondes du banc, l’adaptation du moteur de développement et les couches de dessin utilisent le nouveau contrat. La console montre le vecteur guidé sur un pas et la vitesse motrice dans le cap final. Les poses et caps gardent leur format d’instantané. [Console de développement](../../dev/admin/README.md) · [Tests du contrat](../../tests/mounted-contract.test.mjs)
+
+#### Matrice réévaluée
+
+Les flèches indiquent la sauvegarde puis le commit architectural. La comparaison appariée relie les mêmes cavaliers à chaque pas, du déploiement jusqu’à la fin de chaque scène. Un écart de pose est une distance en tuiles entre les deux versions au même instant.
+
+| Réf. | Verdict de phase 2 | Mesure, attribution et limite |
+|---|---|---|
+| A | **Résolu** | La conversion `ahead/length` a été supprimée. Les traces vérifient que le cap et la longueur transmis reconstruisent le vecteur après guidage et que la distance de freinage correspond à la navigation. À 25/50/100 ms, passer de 4 à 40 tuiles à guidage identique et hors zone de freinage donne la même proposition. Au saut historique de 1,92346 tuile de la cible prolongée, le cavalier 21 à 11,60 s présente un changement de vecteur sur un pas de 0,04275 → 0,04311 tuile, un écart signé au cap de −0,22546 → −0,22738 rad, un déplacement physique de 0,17235 → 0,17376 tuile et une variation de place de 0,12350 → 0,12350 tuile. |
+| B | **Résolu sur le bilan de propulsion** | Le bilan `Δpose = Δaccepté + Δcontact + Δterrain` et la borne de longueur retenue sont vérifiés par cavalier observé. La poussée latérale isolée déplace le corps de 0,43000 tuile avec zéro propulsion dans les deux versions. Au bord, la projection terrain intervient aussi. Les témoins spécifiques couvrent contacts avant, latéral et arrière, interruption d’un cavalier armé avec poussée, cap seul, freinage sans objectif, changement de cible, mêlée et plafond d’escorte à 1,4 tuile/s. |
+| C | **Résolu sur le défaut reproduit** | Deux Lignes adverses avancent face à face, à 4,685 tuiles l’une de l’autre au début d’un pas public de 1 s. La distance **signée** après ce pas passe de −1,480 à +1,645 tuile. Chaque cavalier conserve 1,520 tuile de progression, s’arrête avant le contact et peut repartir sur un nouvel ordre. Deux voisins avançant parallèlement gardent leur espacement et leur propulsion. La barricade fermée pendant 200 pas puis retirée donne des poses identiques sur les 800 pas du témoin et une erreur finale de rang de 0,00600 tuile. La préservation géométrique porte sur les segments et les scènes vérifiés. |
+| D | **Non résolu** | Libre → Ligne compte 323 → 323 observations de faible déplacement avec fort changement de cap pendant la reformation, puis 0 → 0. Fin à 5,40 s, rangs stables et erreur maximale finale de 0,05968 tuile dans les deux versions. L’écart de pose entre versions atteint 0,20871 tuile pendant le trajet. Le suivi ponctuel de la place et la vitesse terminale de l’ancre subsistent. La différence de comptage avec les 311 + 8 de l’audit conserve la qualification de phase 1. |
+| E | **Partiellement résolu** | Le vecteur local n’est plus prolongé. Le maximum de variation de ce vecteur sur un pas vaut 0,20439 → 0,20437 tuile. Les inversions signées en croisement passent de 38 à 37. Parmi les 37, 17 coïncident avec un changement d’offset, 18 avec une correction de contact et 9 avec une transition de guidage. Ces ensembles se recouvrent. Écart maximal de pose de 0,17969 tuile, puis 0,00710 en fin de scène. Le banc à deux flancs passe de 20,65 à 20,00 s, avec 36 survivants, zéro contact persistant mesuré et une erreur finale de rang de 0,006 tuile. Il reste 8,25 s d’écart avec les 11,75 s historiques. |
+| F | **Non résolu en Ligne** | Sur les 120 pas au repos, la Ligne conserve 0,06178 tuile cumulée pour le cavalier le plus mobile, 0,00106 tuile au maximum par pas, 0,15 rad par pas et 0,02244 tuile/s de vitesse retenue. La place proche continue à produire une intention après l’arrivée. Libre et Colonne gardent zéro sur les quatre mesures. En Libre, la trajectoire individuelle diffère jusqu’à 0,64985 tuile, deux observations cavalier-pas changent d’état d’ordre, et le banc de marche arrive en 9,60 → 9,65 s. La pose finale diffère jusqu’à 0,44991 tuile dans la zone de repos libre. |
+| G | **Reporté pour la règle d’étape** | Sur le S à étapes rapprochées, l’écart maximal de pose reste inférieur à 0,000001 tuile. Au changement de but à 10,60 s, la queue se trouve toujours à (9,57, 26,13) pour l’étape quittée à (12, 24). Un seul amorçage de trace dans chaque version. Cette scène conserve la continuité physique et reproduit la validation collective en avance sur la queue. |
+| H | **Non résolu à z=49** | Le départ à 49 dépasse à 8,35 s avec l’infanterie à 19,06600 dans les deux versions. Le départ à 45 satisfait le critère à 6,40 s et 22,73775. Le progrès minimum reste de 0,61750 tuile par demi-seconde, les arrivées cohésives ont lieu à 10,95 et 10,90 s. Le retard historique à 49 est de 0,85 s, dont 0,55 s avant l’entrée à moins de 4 tuiles et 0,30 s entre cette entrée et le dépassement. Ces intervalles localisent le retard sans en attribuer toute la cause. |
+| I | **Droits d’impact préservés, front et approche reportés** | Le duel droit conserve la trajectoire commune attaque/charge jusqu’au premier coup au pas 63, avec 96/92 PV restants. À 3 s en charge arrière, l’écart au front collectif reste de 3,13427 rad en Ligne et 3,05438 à 3,13427 rad en Colonne. La cible a 100 PV. Sur la poursuite oblique jusqu’à la mêlée, l’écart maximal de pose entre versions est inférieur à 0,000001 tuile. La poursuite et le pivot collectif conservent leurs règles. |
+| J | **Vérifications de phase 2 satisfaites** | 217 tests réussis, dont 14 nouveaux tests de contrat. Sur neuf scènes et 4 844 pas à graine 42, les états, poses et instantanés concordent sonde active ou désactivée. Les douze empreintes de simulation sans cavalerie correspondent à la sauvegarde dans les scènes tenues et en marche, en Libre et Ligne, à 100/300/600 unités. Les dix scènes du banc monté aboutissent dans les deux camps. Les temps d’arrivée sont exprimés en temps simulé. La recette de performance, de rendu sur appareil et de perception reste celle de phase 4. |
+
+#### Reproduction
+
+Depuis la racine du chantier, les commandes suivantes extraient le moteur de sauvegarde avec ses témoins de phase 1. Le banc de trajectoires utilise l’adaptateur propre à chaque version. Le banc tactique garde ses graines, sa chauffe et ses cinq répétitions. Pour les temps d’arrivée du banc monté, une répétition mesurée après chauffe couvre les deux camps.
+
+```powershell
+$base = Join-Path ([System.IO.Path]::GetTempPath()) ('tiny-war-phase1-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $base | Out-Null
+$zip = Join-Path $base 'reference.zip'
+git archive --format=zip --output=$zip 4de1b6d5d909fe3e0d7afc000d39e1c8632582cc dist tests package.json
+Expand-Archive -LiteralPath $zip -DestinationPath $base
+$engine = ([uri](Join-Path $base 'dist/game.js')).AbsoluteUri
+node --test
+node tests/movement-characterization.mjs
+node tests/movement-comparison.mjs $base
+node tests/tactical-benchmark.mjs $engine free 11 --extended --without-cavalry --compare ../dist/game.js
+node tests/tactical-benchmark.mjs $engine line 11 --extended --without-cavalry --compare ../dist/game.js
+node tests/cavalry-benchmark.mjs $engine 1 --compare ../dist/game.js
+```
+
+#### Résidus éligibles à la phase 3, soumis à Bryan
+
+1. **D — Reformation montée.** Isoler les changements de cap sans progrès vers la place, conserver le pivot commandé et l’erreur de rang finale de 0,06 tuile.
+2. **E et H — Traversée et dépassement.** Attribuer les inversions restantes et le temps perdu entre approche, passage et retour aux rangs. Garder les deux départs historiques, les ordres, la cohésion et la tenue du groupe traversé. L’acceptation d’un retard résiduel à `z=49` relève de Bryan.
+3. **F — Arrêt en Ligne.** Obtenir le repos de la pose, du cap et de la propulsion sur la fenêtre calme, puis vérifier la réponse à un dernier arrivant, une poussée et un nouvel ordre.
+
+Les témoins C et G conservent leur rôle de non-régression. Un changement de la règle collective des étapes ou du front de charge reste un arbitrage distinct. La phase 2 s’arrête à cette réévaluation.
 
 ## Phase 3 — Corriger les comportements résiduels démontrés
 
