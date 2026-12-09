@@ -1285,7 +1285,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation), depthProjection=Math.cos(elevation);
  const focusPoint=new T.Vector2();
  const meadowFocus=new T.Vector3(), meadowFrustum=new T.Frustum(), meadowClip=new T.Matrix4();
- const plantBounds=new T.Sphere(new T.Vector3(),3);
+ const plantBounds=new T.Sphere(new T.Vector3(),4);
  let meadowViewDirty=true;
  let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY, focusY, focusRange;
  function updateMeadow() {
@@ -1303,7 +1303,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        if (!meadowFrustum.intersectsSphere(plantBounds)) continue;
        dummy.position.set(x,y,z);
        dummy.rotation.set(0,heading,0);
-       dummy.scale.setScalar(scale*(1+.65*lod));
+       dummy.scale.setScalar(scale*(1+1.2*lod));
        dummy.updateMatrix();
        mesh.setMatrixAt(count,dummy.matrix);
        mesh.setColorAt(count,color);

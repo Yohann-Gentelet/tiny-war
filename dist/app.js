@@ -5,7 +5,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-composition1';
-import {battlefield} from './art.js?v=vegetation-lod1';
+import {battlefield} from './art.js?v=vegetation-lod2';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {village, updateVillage, squadKeys, squadNames} from './village.js?v=squad-composition1';
 import {connect, request} from './peer.js?v=rooms1';
