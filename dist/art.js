@@ -490,6 +490,35 @@ function wildflowerGeometry() {
 
 const wildflowerShape=wildflowerGeometry();
 
+function meadowMaterial(groundLight=false) {
+ const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+ material.customProgramCacheKey=()=>groundLight ? 'meadow-dither-ground-light' : 'meadow-dither';
+ material.onBeforeCompile=shader=>{
+   shader.vertexShader=`attribute float meadowOpacity;
+     varying float vMeadowOpacity;
+     ${shader.vertexShader.replace('#include <begin_vertex>',
+       '#include <begin_vertex>\nvMeadowOpacity = meadowOpacity;')}`;
+   shader.fragmentShader=`varying float vMeadowOpacity;
+     float meadowDither(vec2 pixel) {
+       // Build a 4×4 Bayer matrix at the battlefield render target's pixel scale.
+       vec2 cell = floor(pixel);
+       vec2 low = mod(cell, 2.0);
+       vec2 high = mod(floor(cell * 0.5), 2.0);
+       float lowIndex = 2.0 * abs(low.x - low.y) + low.y;
+       float highIndex = 2.0 * abs(high.x - high.y) + high.y;
+       return (4.0 * lowIndex + highIndex + 0.5) / 16.0;
+     }
+     ${shader.fragmentShader.replace('#include <alphatest_fragment>',
+       '#include <alphatest_fragment>\nif (vMeadowOpacity <= meadowDither(gl_FragCoord.xy)) discard;')}`;
+   if (groundLight) {
+     // Both sides of a blade receive the same light and shadows as flat ground.
+     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+       '#include <normal_fragment_begin>\nnormal = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);');
+   }
+ };
+ return material;
+}
+
 function meadowPatch(seed,x,z) {
  const moisture=.78*perlin(seed^0x26bf3177,x,z,59)+.22*perlin(seed^0x882c58bf,x,z,21);
  return T.MathUtils.smoothstep(moisture,.019,.24);
@@ -619,7 +648,9 @@ const leaves=[
  }
  const meadowBatches=[];
  function addMeadowPlants(name,geometry,material,plants,colorAt) {
-   const mesh=new T.InstancedMesh(geometry,material,plants.length);
+   const mesh=new T.InstancedMesh(geometry.clone(),material,plants.length);
+   const opacity=new T.InstancedBufferAttribute(new Float32Array(plants.length),1).setUsage(T.DynamicDrawUsage);
+   mesh.geometry.setAttribute('meadowOpacity',opacity);
    mesh.name=name;
    mesh.receiveShadow=true;
    mesh.frustumCulled=false;
@@ -634,7 +665,7 @@ const leaves=[
      plant.y=(surface?.heightAt(plant.x,plant.z)??0)+.025;
      plant.color=colorAt(plant);
    }
-   meadowBatches.push({mesh,plants});
+   meadowBatches.push({mesh,plants,opacity});
    scenery.add(mesh);
  }
  function innerVegetation(s,halfWidth,halfDepth) {
@@ -712,14 +743,8 @@ const leaves=[
      tufts.push({x,z,patch,scale:.77+.43*rand()+.39*patch,heading:rand()*Math.PI*2});
    });
    if (!tufts.length) return;
-   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-   material.onBeforeCompile=shader=>{
-     // Both sides of a blade receive the same light and shadows as flat ground.
-     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
-       '#include <normal_fragment_begin>\nnormal = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);');
-   };
    const dry=new T.Color('#f5edcd'), lush=new T.Color('#e3f7c7');
-   addMeadowPlants('Grass tufts',grassBlades,material,tufts,({patch})=>dry.clone().lerp(lush,patch));
+   addMeadowPlants('Grass tufts',grassBlades,meadowMaterial(true),tufts,({patch})=>dry.clone().lerp(lush,patch));
    scatterWildflowers(map,tufts,noiseSeed);
  }
  function scatterWildflowers(map,tufts,noiseSeed) {
@@ -733,8 +758,7 @@ const leaves=[
      blooms.push({x,z,heading:rand()*Math.PI*2,scale:.82+.4*rand()});
    }
    if (!blooms.length) return;
-   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-   addMeadowPlants('Wildflowers',wildflowerShape,material,blooms,({x,z})=>{
+   addMeadowPlants('Wildflowers',wildflowerShape,meadowMaterial(),blooms,({x,z})=>{
      // Keep a regional color bias while giving each bloom its own color.
      const warmth=.25*T.MathUtils.clamp(perlin(flowerSeed^0x692df118,x,z,59),-.5,.5);
      const pick=rand()+warmth;
@@ -1075,6 +1099,7 @@ const leaves=[
      for (let i=0;i<vertices.count;i++) uv.setXY(i,vertices.getX(i)/layoutWidth+.5,.5-vertices.getZ(i)/layoutDepth);
    }
    drawRelief(s.map);
+   for (const {mesh} of meadowBatches) mesh.geometry.dispose();
    meadowBatches.length=0;
    for (const parent of [scenery,structures]) {
      for (const mesh of parent.children) {
@@ -1292,13 +1317,15 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    meadowViewDirty=false;
    meadowFrustum.setFromProjectionMatrix(meadowClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
    const sideSign=facing===1 ? -1 : 1;
-   for (const {mesh,plants} of meadowBatches) {
+   for (const {mesh,plants,opacity} of meadowBatches) {
      let count=0;
      for (const {x,y,z,heading,scale,rank,color} of plants) {
        // Orthographic zoom changes apparent distance without moving the camera.
        const depth=sideSign*(meadowFocus.z-z)+(meadowFocus.y-y)*groundProjection/depthProjection;
        const lod=T.MathUtils.smoothstep(1/zoom+depth/layoutDepth,.35,1.45);
-       if (rank>=1-.72*lod) continue;
+       const density=1-.72*lod, fadeWidth=Math.min(.09,1-density);
+       const coverage=T.MathUtils.smoothstep(density-rank,-fadeWidth,fadeWidth);
+       if (coverage===0) continue;
        plantBounds.center.set(x,y,z);
        if (!meadowFrustum.intersectsSphere(plantBounds)) continue;
        dummy.position.set(x,y,z);
@@ -1307,11 +1334,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        dummy.updateMatrix();
        mesh.setMatrixAt(count,dummy.matrix);
        mesh.setColorAt(count,color);
+       opacity.setX(count,coverage);
        count++;
      }
      mesh.count=count;
      if (count) {
-       for (const attribute of [mesh.instanceMatrix,mesh.instanceColor]) {
+       for (const attribute of [mesh.instanceMatrix,mesh.instanceColor,opacity]) {
          attribute.clearUpdateRanges();
          attribute.addUpdateRange(0,count*attribute.itemSize);
          attribute.needsUpdate=true;
