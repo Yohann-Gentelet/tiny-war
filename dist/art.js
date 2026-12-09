@@ -617,6 +617,26 @@ const leaves=[
      tile(cx,y+height,cz,width*.67,height*.27,width*.73,shades[2]);
    }
  }
+ const meadowBatches=[];
+ function addMeadowPlants(name,geometry,material,plants,colorAt) {
+   const mesh=new T.InstancedMesh(geometry,material,plants.length);
+   mesh.name=name;
+   mesh.receiveShadow=true;
+   mesh.frustumCulled=false;
+   mesh.count=0;
+   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(3*plants.length),3).setUsage(T.DynamicDrawUsage);
+   // Give every plant a stable rank without changing the map's scatter sequence.
+   let rankSeed=0;
+   for (const plant of plants) {
+     rankSeed=(Math.imul(rankSeed,1664525)+1013904223)>>>0;
+     plant.rank=rankSeed/4294967296;
+     plant.y=(surface?.heightAt(plant.x,plant.z)??0)+.025;
+     plant.color=colorAt(plant);
+   }
+   meadowBatches.push({mesh,plants});
+   scenery.add(mesh);
+ }
  function innerVegetation(s,halfWidth,halfDepth) {
    const map=s.map, angle=map?.angle??0, cellSize=4;
    const noiseSeed=(map?.seed??367)^0x7d42ee6b;
@@ -698,20 +718,8 @@ const leaves=[
      shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
        '#include <normal_fragment_begin>\nnormal = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);');
    };
-   const grass=new T.InstancedMesh(grassBlades,material,tufts.length);
-   grass.name='Grass tufts';
-   grass.receiveShadow=true;
-   const dry=new T.Color('#f5edcd'), lush=new T.Color('#e3f7c7'), tint=new T.Color();
-   tufts.forEach(({x,z,patch,scale,heading},i)=>{
-     const y=surface?.heightAt(x,z)??0;
-     dummy.position.set(x,y+.025,z);
-     dummy.rotation.set(0,heading,0);
-     dummy.scale.setScalar(scale);
-     dummy.updateMatrix();
-     grass.setMatrixAt(i,dummy.matrix);
-     grass.setColorAt(i,tint.copy(dry).lerp(lush,patch));
-   });
-   scenery.add(grass);
+   const dry=new T.Color('#f5edcd'), lush=new T.Color('#e3f7c7');
+   addMeadowPlants('Grass tufts',grassBlades,material,tufts,({patch})=>dry.clone().lerp(lush,patch));
    scatterWildflowers(map,tufts,noiseSeed);
  }
  function scatterWildflowers(map,tufts,noiseSeed) {
@@ -726,24 +734,12 @@ const leaves=[
    }
    if (!blooms.length) return;
    const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-   const flowers=new T.InstancedMesh(wildflowerShape,material,blooms.length);
-   flowers.name='Wildflowers';
-   flowers.receiveShadow=true;
-   const tint=new T.Color();
-   blooms.forEach(({x,z,heading,scale},i)=>{
+   addMeadowPlants('Wildflowers',wildflowerShape,material,blooms,({x,z})=>{
      // Keep a regional color bias while giving each bloom its own color.
      const warmth=.25*T.MathUtils.clamp(perlin(flowerSeed^0x692df118,x,z,59),-.5,.5);
      const pick=rand()+warmth;
-     const color=pick<1/3 ? '#d2afd8' : pick<2/3 ? '#f4edce' : '#f6ce65';
-     const y=surface?.heightAt(x,z)??0;
-     dummy.position.set(x,y+.025,z);
-     dummy.rotation.set(0,heading,0);
-     dummy.scale.setScalar(scale);
-     dummy.updateMatrix();
-     flowers.setMatrixAt(i,dummy.matrix);
-     flowers.setColorAt(i,tint.set(color));
+     return new T.Color(pick<1/3 ? '#d2afd8' : pick<2/3 ? '#f4edce' : '#f6ce65');
    });
-   scenery.add(flowers);
  }
  function borderDetail(x,z) {
    const size=.45+rand()*.95, detail=rand();
@@ -1079,6 +1075,7 @@ const leaves=[
      for (let i=0;i<vertices.count;i++) uv.setXY(i,vertices.getX(i)/layoutWidth+.5,.5-vertices.getZ(i)/layoutDepth);
    }
    drawRelief(s.map);
+   meadowBatches.length=0;
    for (const parent of [scenery,structures]) {
      for (const mesh of parent.children) {
        mesh.material.dispose();
@@ -1285,9 +1282,43 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {arena.remove(mesh);arrowMeshes.delete(id);}
  }
  // Store the view center relative to the full battlefield view so it survives resizing.
- const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation);
+ const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation), depthProjection=Math.cos(elevation);
  const focusPoint=new T.Vector2();
+ const meadowFocus=new T.Vector3(), meadowFrustum=new T.Frustum(), meadowClip=new T.Matrix4();
+ const plantBounds=new T.Sphere(new T.Vector3(),3);
+ let meadowViewDirty=true;
  let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY, focusY, focusRange;
+ function updateMeadow() {
+   meadowViewDirty=false;
+   meadowFrustum.setFromProjectionMatrix(meadowClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   const sideSign=facing===1 ? -1 : 1;
+   for (const {mesh,plants} of meadowBatches) {
+     let count=0;
+     for (const {x,y,z,heading,scale,rank,color} of plants) {
+       // Orthographic zoom changes apparent distance without moving the camera.
+       const depth=sideSign*(meadowFocus.z-z)+(meadowFocus.y-y)*groundProjection/depthProjection;
+       const lod=T.MathUtils.smoothstep(1/zoom+depth/layoutDepth,.35,1.45);
+       if (rank>=1-.72*lod) continue;
+       plantBounds.center.set(x,y,z);
+       if (!meadowFrustum.intersectsSphere(plantBounds)) continue;
+       dummy.position.set(x,y,z);
+       dummy.rotation.set(0,heading,0);
+       dummy.scale.setScalar(scale*(1+.65*lod));
+       dummy.updateMatrix();
+       mesh.setMatrixAt(count,dummy.matrix);
+       mesh.setColorAt(count,color);
+       count++;
+     }
+     mesh.count=count;
+     if (count) {
+       for (const attribute of [mesh.instanceMatrix,mesh.instanceColor]) {
+         attribute.clearUpdateRanges();
+         attribute.addUpdateRange(0,count*attribute.itemSize);
+         attribute.needsUpdate=true;
+       }
+     }
+   }
+ }
  function updateProjection(){
    const margin=1-1/zoom;
    centerX=T.MathUtils.clamp(centerX,-margin,margin);
@@ -1300,7 +1331,11 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    // Focus on the terrain under the center, so troops crossing it cannot shift focus.
    ray.setFromCamera(focusPoint.set(0,focusY),camera);
    const ground=pickGround();
-   if (ground) effects.setFocusPlane(ground,facing===1 ? -1 : 1,focusRange/zoom);
+   if (ground) {
+     effects.setFocusPlane(ground,facing===1 ? -1 : 1,focusRange/zoom);
+     meadowFocus.copy(ground);
+   }
+   meadowViewDirty=true;
  }
  function screenPoint(e,r=canvas.getBoundingClientRect()){
    return {x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2};
@@ -1321,7 +1356,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const terrainDepth=2*(halfHeight+Math.abs(framingY))/groundProjection+24;
    sizeGrass(outside,naturalOutside.map,2*halfWidth+24,terrainDepth);
    const distance=terrainDepth+10;
-   camera.position.set(0,distance*groundProjection,(side===1?-1:1)*distance*Math.cos(elevation));
+   camera.position.set(0,distance*groundProjection,(side===1?-1:1)*distance*depthProjection);
    camera.lookAt(0,0,0);
    camera.far=distance*2;
    camera.updateMatrixWorld();
@@ -1368,6 +1403,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      resize(side);
      updateLaneGuides(s,side);
    }
+   if (meadowViewDirty && !showElevation) updateMeadow();
    drawTowers(s,side,changed);
    drawBarricades(s);
    drawPreview(preview);
