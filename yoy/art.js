@@ -1,6 +1,8 @@
 import * as T from './three.module.min.js';
+import {MINUTES_PER_DAY,timeOfDay} from './day-night.js?v=day-night3';
+import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
-import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=field-growth1';
+import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,rallySquadKey,sameTroopGroup,troops} from './game.js?v=squad-composition1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,MAX_TERRAIN_HEIGHT,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
@@ -90,16 +92,45 @@ function soldierModel(team, type='soldier', hold=false, role, planted=false) {
   }
   return figure;
 }
-function light(scene) {
+function battlefieldLighting(scene) {
  const sky=new T.HemisphereLight(0xfff8db,0x85917b,1.8);
  const sun=new T.DirectionalLight(0xffefd2,2.35);
- sun.position.set(-195,315,175);
- sun.castShadow=true;
  sun.shadow.mapSize.set(2048,2048);
  sun.shadow.bias=-.0006;
  sun.shadow.normalBias=.16;
+ const daySky=sky.color.clone(), dayGround=sky.groundColor.clone(), daySun=sun.color.clone();
+ const nightSky=new T.Color(0xafc5ff), nightGround=new T.Color(0x626e93);
+ const nightBackdrop=new T.Color(0x303b55), dayBackdrop=new T.Color(0x728b54);
+ const dawn={
+   sky:new T.Color(0xb7ccef),ground:new T.Color(0x7585a2),sun:new T.Color(0xffe1b8),
+   backdrop:new T.Color(0x43536e),fog:new T.Color(0x1a2832)
+ };
+ const dusk={
+   sky:new T.Color(0xf1b6a2),ground:new T.Color(0x97756d),sun:new T.Color(0xf49b78),
+   backdrop:new T.Color(0x59443e),fog:new T.Color(0x2d2325)
+ };
+ const backdrop=new T.Color();
+ const neutralFog=new T.Color(0x172327), fog=neutralFog.clone();
  scene.add(sky,sun);
- return sun;
+ return {sun,backdrop,fog,update(s) {
+   const angle=2*Math.PI*(timeOfDay(s)/MINUTES_PER_DAY-.25);
+   const arc=Math.sin(angle), east=Math.cos(angle), height=.8*arc;
+   const daylight=T.MathUtils.smoothstep(height,-.19,.44);
+   const sunStrength=T.MathUtils.smoothstep(height,0,.55);
+   // The ambient tint peaks near the horizon and fades into the day and night palettes.
+   const twilight=T.MathUtils.smoothstep(height,-.24,-.04)*(1-T.MathUtils.smoothstep(height,.08,.46));
+   const palette=east>=0 ? dawn : dusk;
+   // The sun rises at +X (east) and sets at -X (west).
+   sun.position.set(east,height,.6*arc).multiplyScalar(420);
+   sun.color.copy(palette.sun).lerp(daySun,sunStrength);
+   sun.intensity=2.35*sunStrength;
+   sun.castShadow=sunStrength>0;
+   sky.color.copy(nightSky).lerp(daySky,daylight).lerp(palette.sky,twilight);
+   sky.groundColor.copy(nightGround).lerp(dayGround,daylight).lerp(palette.ground,twilight);
+   sky.intensity=T.MathUtils.lerp(1.05,1.8,daylight);
+   backdrop.copy(nightBackdrop).lerp(dayBackdrop,daylight).lerp(palette.backdrop,twilight);
+   fog.copy(neutralFog).lerp(palette.fog,twilight);
+ }};
 }
 
 function fitSunShadow(sun,halfWidth,halfDepth) {
@@ -166,19 +197,21 @@ function perimeterDistances(map,outline,halfWidth,halfDepth) {
  return {texture,width,depth};
 }
 
-function battlefieldEffects(renderer,enemyColor) {
+function battlefieldEffects(renderer,enemyColor,fogColor) {
  const mask=new T.Scene(), composite=new T.Scene();
- const makeTarget=()=>new T.WebGLRenderTarget(1,1,{
-   minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthTexture:new T.DepthTexture(1,1)
+ const makeTarget=filter=>new T.WebGLRenderTarget(1,1,{
+   minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
  });
- const field=makeTarget(), marks=makeTarget(), pixel=new T.Vector2();
+ const field=makeTarget(T.LinearFilter), marks=makeTarget(T.NearestFilter), pixel=new T.Vector2();
  const material=new T.ShaderMaterial({
    uniforms:{
      fieldColor:{value:field.texture},fieldDepth:{value:field.depthTexture},
      markColor:{value:marks.texture},markDepth:{value:marks.depthTexture},
      pixel:{value:pixel},enemyColor:{value:enemyColor},
+     focusPlane:{value:new T.Vector4()},
+     tiltShiftStrength:{value:.35},
      showMarks:{value:false},perimeterMap:{value:null},perimeterSize:{value:new T.Vector2()},
-     worldFromClip:{value:new T.Matrix4()},fogTime:{value:0},fogColor:{value:new T.Color('#172327')}
+     worldFromClip:{value:new T.Matrix4()},fogTime:{value:0},fogColor:{value:fogColor}
    },
    vertexShader:`
      varying vec2 screenUv;
@@ -192,11 +225,38 @@ function battlefieldEffects(renderer,enemyColor) {
      uniform sampler2D perimeterMap;
      uniform vec2 pixel, perimeterSize;
      uniform vec3 enemyColor, fogColor;
+     uniform vec4 focusPlane;
      uniform mat4 worldFromClip;
-     uniform float fogTime;
+     uniform float fogTime, tiltShiftStrength;
      uniform bool showMarks;
      varying vec2 screenUv;
      ${groundNoiseGLSL}
+
+     vec4 softField(vec2 uv, float distanceFromFocus) {
+       vec4 color=texture2D(fieldColor,uv);
+       // Keep tilt-shift in the outer 12% of the board at the top and bottom.
+       float edgeFade=smoothstep(0.38,0.48,abs(uv.y-0.5));
+       float blur=0.75*tiltShiftStrength*edgeFade*smoothstep(0.32,1.0,distanceFromFocus);
+       if (blur<=0.0) return color;
+
+       // Keep the blur circular in framebuffer pixels at any aspect ratio.
+       vec2 offset=4.5*blur*pixel;
+       vec2 inner=offset*0.36;
+       vec2 diagonal=offset*0.7071;
+       color*=4.0;
+       color+=3.0*(texture2D(fieldColor,uv+vec2(inner.x,0.0))
+                  +texture2D(fieldColor,uv-vec2(inner.x,0.0))
+                  +texture2D(fieldColor,uv+vec2(0.0,inner.y))
+                  +texture2D(fieldColor,uv-vec2(0.0,inner.y)));
+       color+=texture2D(fieldColor,uv+vec2(offset.x,0.0))
+             +texture2D(fieldColor,uv-vec2(offset.x,0.0))
+             +texture2D(fieldColor,uv+vec2(0.0,offset.y))
+             +texture2D(fieldColor,uv-vec2(0.0,offset.y));
+       color+=2.0*(texture2D(fieldColor,uv+diagonal)+texture2D(fieldColor,uv-diagonal)
+                  +texture2D(fieldColor,uv+vec2(diagonal.x,-diagonal.y))
+                  +texture2D(fieldColor,uv+vec2(-diagonal.x,diagonal.y)));
+       return color/28.0;
+     }
 
      vec2 visibleMark(vec2 uv, float limit) {
        float depth=texture2D(markDepth,uv).r;
@@ -205,8 +265,10 @@ function battlefieldEffects(renderer,enemyColor) {
      }
 
      void main() {
-       gl_FragColor=texture2D(fieldColor,screenUv);
        float depth=texture2D(fieldDepth,screenUv).r;
+       vec4 world=worldFromClip*vec4(screenUv*2.0-1.0,depth*2.0-1.0,1.0);
+       float distanceFromFocus=abs(dot(focusPlane,world)/world.w);
+       gl_FragColor=softField(screenUv,distanceFromFocus);
        // Only expand the visible silhouette into neighboring pixels.
        if (showMarks && dot(visibleMark(screenUv,depth),vec2(1.0))==0.0) {
          vec2 edge=max(visibleMark(screenUv+vec2(pixel.x,0.0),depth),visibleMark(screenUv-vec2(pixel.x,0.0),depth));
@@ -215,7 +277,6 @@ function battlefieldEffects(renderer,enemyColor) {
          if (edge.g>0.0) gl_FragColor=vec4(enemyColor,1.0);
          else if (edge.r>0.0) gl_FragColor=vec4(1.0);
        }
-       vec4 world=worldFromClip*vec4(screenUv*2.0-1.0,depth*2.0-1.0,1.0);
        vec2 ground=world.xz/world.w;
        float perimeter=texture2D(perimeterMap,ground/perimeterSize+0.5).r;
        if (perimeter>0.06) {
@@ -237,18 +298,25 @@ function battlefieldEffects(renderer,enemyColor) {
  const screenCamera=new T.Camera();
  const uniforms=material.uniforms;
  return {mask,
+   setFocusPlane(ground,sideSign,range) {
+     // Tilt toward the camera and express distance in units of the focus range.
+     const tilt=.35;
+     const offset=tilt*ground.y+sideSign*ground.z;
+     uniforms.focusPlane.value.set(0,tilt/range,sideSign/range,-offset/range);
+   },
    setPerimeter(map,outline,halfWidth,halfDepth) {
      uniforms.perimeterMap.value?.dispose();
      const perimeter=perimeterDistances(map,outline,halfWidth,halfDepth);
      uniforms.perimeterMap.value=perimeter.texture;
      uniforms.perimeterSize.value.set(perimeter.width,perimeter.depth);
    },
-   draw(scene,camera,outlined,time) {
+   draw(scene,camera,outlined,time,zoom,showElevation) {
      const {width,height}=renderer.domElement;
      field.setSize(width,height);
      pixel.set(1/width,1/height);
      uniforms.showMarks.value=outlined;
      uniforms.fogTime.value=time;
+     uniforms.tiltShiftStrength.value=showElevation ? 0 : 1-.65/(zoom*zoom);
      uniforms.worldFromClip.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
      renderer.setRenderTarget(field);
      renderer.render(scene,camera);
@@ -319,11 +387,51 @@ function terrainMaterial(grass,random) {
  return material;
 }
 
+const lowElevationColor=elevationRamp[0];
+
+function elevationMaterial(blockedTerrain) {
+ return new T.ShaderMaterial({
+   uniforms:{
+     elevationColors:{value:elevationRamp.map(color=>new T.Color(color))},
+     blockedColor:{value:new T.Color(impassableColor)}, blockedTerrain:{value:blockedTerrain},
+     terrainSize:{value:new T.Vector2()}, maxHeight:{value:MAX_TERRAIN_HEIGHT}
+   },
+   vertexShader:`
+     varying vec3 terrainPosition;
+     void main() {
+       terrainPosition=position;
+       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+     }
+   `,
+   fragmentShader:`
+     uniform vec3 elevationColors[${elevationRamp.length}], blockedColor;
+     uniform sampler2D blockedTerrain;
+     uniform vec2 terrainSize;
+     uniform float maxHeight;
+     varying vec3 terrainPosition;
+     void main() {
+       float height=terrainPosition.y;
+       float level=clamp(height/maxHeight,0.0,1.0)*${elevationRamp.length-1}.0;
+       int lower=min(int(level),${elevationRamp.length-2});
+       vec3 color=mix(elevationColors[lower],elevationColors[lower+1],level-float(lower));
+       float band=height/5.0;
+       float width=clamp(fwidth(band),0.001,0.2);
+       float distance=abs(band-floor(band+0.5));
+       float contour=(1.0-smoothstep(0.0,width,distance))*step(0.5,band)*step(0.001,fwidth(band));
+       float coverage=texture2D(blockedTerrain,terrainPosition.xz/terrainSize+0.5).r;
+       float blocked=0.78*smoothstep(0.5,0.82,coverage);
+       gl_FragColor=vec4(mix(color,blockedColor,blocked)*(1.0-0.42*contour),1.0);
+       #include <colorspace_fragment>
+     }
+   `
+ });
+}
+
 function grassTuftGeometry() {
  const positions=[], colors=[], indices=[];
  const root=new T.Color('#648144'), leaf=new T.Color('#91aa54'), tip=new T.Color('#b0c468');
  for (const [heading,height,lean,width] of [
-   [0,.62,.32,.17],[1.26,.49,.43,.15],[2.51,.76,.35,.17],[3.77,.57,.40,.16],[5.03,.69,.34,.15]
+   [0,.62,.32,.17],[1.52,.49,.43,.15],[3.38,.76,.35,.17],[4.81,.69,.34,.15]
  ]) {
    const dx=Math.cos(heading), dz=Math.sin(heading), first=positions.length/3;
    positions.push(dx*.04-dz*width,0,dz*.04+dx*width,dx*.04+dz*width,0,dz*.04-dx*width,
@@ -342,9 +450,49 @@ function grassTuftGeometry() {
 
 const grassBlades=grassTuftGeometry();
 
+function wildflowerGeometry() {
+ const positions=[], colors=[], indices=[];
+ const stem=new T.Color('#708d47'), petal=new T.Color('#ffffff'), center=new T.Color('#f3c769');
+ function vertex(x,y,z,shade) {
+   positions.push(x,y,z);
+   colors.push(shade.r,shade.g,shade.b);
+ }
+ for (const [x,z] of [[.055,0],[0,.055]]) {
+   const first=positions.length/3;
+   vertex(-x,0,-z,stem);
+   vertex(x,0,z,stem);
+   vertex(x,.86,z,stem);
+   vertex(-x,.86,-z,stem);
+   indices.push(first,first+1,first+2,first,first+2,first+3);
+ }
+ const petals=[
+   [-.10,-.31],[.10,-.31],[.14,-.12],[.31,-.10],[.31,.10],[.14,.12],
+   [.10,.31],[-.10,.31],[-.14,.12],[-.31,.10],[-.31,-.10],[-.14,-.12]
+ ];
+ const top=positions.length/3, headScale=.68;
+ vertex(0,.84,0,petal);
+ petals.forEach(([x,z],i)=>{
+   vertex(x*headScale,.90,z*headScale,petal);
+   indices.push(top,top+1+(i+1)%petals.length,top+1+i);
+ });
+ const disk=positions.length/3;
+ for (const [x,z] of [[-.105,-.105],[-.105,.105],[.105,.105],[.105,-.105]]) {
+   vertex(x*headScale,.921,z*headScale,center);
+ }
+ indices.push(disk,disk+1,disk+2,disk,disk+2,disk+3);
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+ geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ geometry.setIndex(indices);
+ geometry.computeVertexNormals();
+ return geometry;
+}
+
+const wildflowerShape=wildflowerGeometry();
+
 function meadowPatch(seed,x,z) {
- const moisture=.76*perlin(seed^0x26bf3177,x,z,37)+.24*perlin(seed^0x882c58bf,x,z,13);
- return T.MathUtils.smoothstep(moisture,.045,.24);
+ const moisture=.78*perlin(seed^0x26bf3177,x,z,59)+.22*perlin(seed^0x882c58bf,x,z,21);
+ return T.MathUtils.smoothstep(moisture,.019,.24);
 }
 
 export function battlefield(canvas,{header,reserves}){
@@ -353,7 +501,8 @@ export function battlefield(canvas,{header,reserves}){
  renderer.shadowMap.enabled=true;
  renderer.shadowMap.type=T.PCFSoftShadowMap;
  renderer.shadowMap.autoUpdate=false;
- const scene=new T.Scene(), sun=light(scene);
+ const scene=new T.Scene(), lighting=battlefieldLighting(scene);
+ const {sun}=lighting;
  const arena=new T.Group();
  scene.add(arena);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
@@ -375,12 +524,19 @@ export function battlefield(canvas,{header,reserves}){
  scene.add(clearing,scenery);
  arena.add(structures);
  const grass=clearing.material.map;
- const flatBackdrop=outside.material.map, forestBackdrop=grass.clone();
+ const naturalOutside=outside.material;
+ const flatBackdrop=naturalOutside.map, forestBackdrop=grass.clone();
  const forestTint=new T.Color('#d4dbdf');
- const relief=new T.Mesh(new T.BufferGeometry(),terrainMaterial(grass,rand));
+ const naturalTerrain=terrainMaterial(grass,rand);
+ const blockedTerrain=new T.DataTexture(null,1,1,T.RedFormat);
+ blockedTerrain.minFilter=blockedTerrain.magFilter=T.LinearFilter;
+ const elevationColors=elevationMaterial(blockedTerrain);
+ const elevationBackdrop=new T.MeshBasicMaterial({color:lowElevationColor});
+ const naturalClearing=clearing.material;
+ const relief=new T.Mesh(new T.BufferGeometry(),naturalTerrain);
  outside.receiveShadow=clearing.receiveShadow=true;
  relief.castShadow=relief.receiveShadow=true;
- relief.material.shadowSide=T.FrontSide;
+ naturalTerrain.shadowSide=elevationColors.shadowSide=T.FrontSide;
  scene.add(relief);
  let surface, cosine=1, sine=0;
  function groundY(x,z) {
@@ -391,7 +547,11 @@ export function battlefield(canvas,{header,reserves}){
    relief.geometry=new T.BufferGeometry();
    relief.visible=Boolean(surface);
    if (!surface) return;
-   const {heights,columns,rows,spacing,halfWidth,halfDepth}=surface;
+   const {heights,pace,columns,rows,spacing,halfWidth,halfDepth}=surface;
+   // Each texel records one movement cell. The shader softens the mask at cell boundaries.
+   blockedTerrain.image={data:Uint8Array.from(pace,speed=>speed===0 ? 255 : 0),width:columns-1,height:rows-1};
+   blockedTerrain.needsUpdate=true;
+   elevationColors.uniforms.terrainSize.value.set(2*halfWidth,2*halfDepth);
    const positions=[], uvs=[], shades=[], indices=[];
    const low=new T.Color('#ffffff'), high=new T.Color('#dad4a7'), shade=new T.Color(), tint=new T.Color();
    const meadowTint=new T.Color('#cceabe'), noiseSeed=map.seed^0x7d42ee6b;
@@ -421,9 +581,8 @@ export function battlefield(canvas,{header,reserves}){
  }
  grass.repeat.set(W/24,H/24);
  grass.offset.set((1-grass.repeat.x)/2,(1-grass.repeat.y)/2);
- function sizeGrass(mesh,width,depth) {
+ function sizeGrass(mesh,map,width,depth) {
    mesh.scale.set(width,1,depth);
-   const map=mesh.material.map;
    map.repeat.set(width/24,depth/24);
    map.offset.set((1-map.repeat.x)/2,(1-map.repeat.y)/2);
  }
@@ -459,7 +618,7 @@ const leaves=[
    }
  }
  function innerVegetation(s,halfWidth,halfDepth) {
-   const map=s.map, angle=map?.angle??0, limit=deploymentLine(s), cellSize=4;
+   const map=s.map, angle=map?.angle??0, cellSize=4;
    const noiseSeed=(map?.seed??367)^0x7d42ee6b;
    const castles=[0,1].map(team=>({x:0,z:castleZ(s,team),radius:3.6*castleScale(map)}));
    const footprints=castles.concat(s.towers.map(tower=>({
@@ -484,8 +643,8 @@ const leaves=[
    function cover(x,z) {
      const stretch=map ? 1 : .75;
      const drift=13*perlin(noiseSeed^0xd08ca2e7,x,z,55*stretch);
-     const woodland=.74*perlin(noiseSeed,x+drift,z-drift,38*stretch)
-       +.26*perlin(noiseSeed^0x609a7def,x,z,14*stretch);
+     const woodland=.78*perlin(noiseSeed,x+drift,z-drift,58*stretch)
+       +.22*perlin(noiseSeed^0x609a7def,x,z,20*stretch);
      const scrub=.67*perlin(noiseSeed^0x1350d37b,x,z,27*stretch)
        +.33*perlin(noiseSeed^0x53cfe53b,x+drift,z,11*stretch);
      return {woodland,scrub};
@@ -499,48 +658,45 @@ const leaves=[
        }
      }
    }
-   function clearOf(site,areas,markerGap,padding) {
-     return Math.abs(Math.abs(site.z)-limit)>markerGap
-       && !areas.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<area.radius**2)
+   function clearOf(site,areas,padding) {
+     return !areas.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<area.radius**2)
        && elevationPace(map,site,site,padding)>0;
    }
    seed=noiseSeed;
    // Use closer spacing in dense stands and sharply reduce growth across their edges.
    scatter(3,4,(x,z,site)=>{
      const {woodland}=cover(x,z), openLane=T.MathUtils.smoothstep(Math.abs(site.x),9,23);
-     const canopy=T.MathUtils.smoothstep(woodland,.14,.28);
-     if (rand()>=canopy**2*openLane || occupiedNear(x,z,2.3) || !clearOf(site,clearings,2.7,1.4)) return;
+     const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
+     if (rand()>=canopy**2*openLane || occupiedNear(x,z,2.3) || !clearOf(site,clearings,1.4)) return;
      markPlant(x,z);
      tree(x,z,.72+rand()*.62);
    });
    scatter(2.4,3,(x,z,site)=>{
      const {woodland,scrub}=cover(x,z);
-     const canopy=T.MathUtils.smoothstep(woodland,.14,.28);
+     const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
      const brush=T.MathUtils.smoothstep(scrub,.15,.28);
      const amount=brush**2*(1-.5*canopy);
-     if (rand()>=amount || occupiedNear(x,z,1.65) || !clearOf(site,clearings,1.9,1)) return;
+     if (rand()>=amount || occupiedNear(x,z,1.65) || !clearOf(site,clearings,1)) return;
      markPlant(x,z);
      bush(x,z,.73+rand()*.64);
    });
    const tufts=[];
-   scatter(1.16,-12,(x,z,site)=>{
+   scatter(.83,-12,(x,z,site)=>{
      const {woodland,scrub}=cover(x,z);
      const canopy=T.MathUtils.smoothstep(woodland,.085,.32);
      const brush=T.MathUtils.smoothstep(scrub,.09,.31);
      const meadow=T.MathUtils.smoothstep(perlin(noiseSeed^0xb2ba67e1,x,z,22),-.12,.27);
      const patch=meadowPatch(noiseSeed,x,z);
-     const amount=.15+.16*meadow+.17*canopy+.07*brush+.67*patch;
-     if (rand()>=amount || occupiedNear(x,z,.8) || !clearOf(site,footprints,1.1,.3)) return;
+     const amount=.17+.16*meadow+.17*canopy+.07*brush+.72*patch;
+     if (rand()>=amount || occupiedNear(x,z,.8) || !clearOf(site,footprints,.3)) return;
      tufts.push({x,z,patch,scale:.77+.43*rand()+.39*patch,heading:rand()*Math.PI*2});
    });
    if (!tufts.length) return;
    const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
    material.onBeforeCompile=shader=>{
-     // Keep the grass palette independent of the direction each narrow blade faces.
-     shader.fragmentShader=shader.fragmentShader
-       .replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
-       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
-         'vec3 outgoingLight = diffuseColor.rgb * mix(0.55,1.0,getShadowMask());');
+     // Both sides of a blade receive the same light and shadows as flat ground.
+     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+       '#include <normal_fragment_begin>\nnormal = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);');
    };
    const grass=new T.InstancedMesh(grassBlades,material,tufts.length);
    grass.name='Grass tufts';
@@ -556,6 +712,38 @@ const leaves=[
      grass.setColorAt(i,tint.copy(dry).lerp(lush,patch));
    });
    scenery.add(grass);
+   scatterWildflowers(map,tufts,noiseSeed);
+ }
+ function scatterWildflowers(map,tufts,noiseSeed) {
+   const flowerSeed=noiseSeed^0xe975a4c5;
+   const blooms=[];
+   seed=flowerSeed;
+   for (const {x,z,patch} of tufts) {
+     const bloom=.79*perlin(flowerSeed,x,z,48)+.21*perlin(flowerSeed^0x821f789b,x,z,15);
+     const density=T.MathUtils.smoothstep(bloom,.085,.27);
+     if (rand()>=density**1.5*(.66+.34*patch) || !onBattlefieldWorld(map,x,z,2)) continue;
+     blooms.push({x,z,heading:rand()*Math.PI*2,scale:.82+.4*rand()});
+   }
+   if (!blooms.length) return;
+   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+   const flowers=new T.InstancedMesh(wildflowerShape,material,blooms.length);
+   flowers.name='Wildflowers';
+   flowers.receiveShadow=true;
+   const tint=new T.Color();
+   blooms.forEach(({x,z,heading,scale},i)=>{
+     // Keep a regional color bias while giving each bloom its own color.
+     const warmth=.25*T.MathUtils.clamp(perlin(flowerSeed^0x692df118,x,z,59),-.5,.5);
+     const pick=rand()+warmth;
+     const color=pick<1/3 ? '#d2afd8' : pick<2/3 ? '#f4edce' : '#f6ce65';
+     const y=surface?.heightAt(x,z)??0;
+     dummy.position.set(x,y+.025,z);
+     dummy.rotation.set(0,heading,0);
+     dummy.scale.setScalar(scale);
+     dummy.updateMatrix();
+     flowers.setMatrixAt(i,dummy.matrix);
+     flowers.setColorAt(i,tint.set(color));
+   });
+   scenery.add(flowers);
  }
  function borderDetail(x,z) {
    const size=.45+rand()*.95, detail=rand();
@@ -628,7 +816,7 @@ const leaves=[
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
  const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
  const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
- const effects=battlefieldEffects(renderer,targetPaint.color);
+ const effects=battlefieldEffects(renderer,targetPaint.color,lighting.fog);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
  function troopPart(geometry,material,parent=arena) {
@@ -869,7 +1057,6 @@ const leaves=[
    sine=Math.sin(arena.rotation.y);
    surface=battlefieldElevation(s.map);
    const {halfWidth,halfDepth}=battlefieldSize(s.map);
-   fitSunShadow(sun,halfWidth,halfDepth);
    layoutWidth=2*halfWidth;
    layoutDepth=2*halfDepth;
    layoutScale=castleScale(s.map);
@@ -878,9 +1065,9 @@ const leaves=[
    const localOutline=outline.map(({x,z})=>rotateBattlefieldPoint(x,z,-arena.rotation.y));
    layoutOutline=localOutline;
    clearing.visible=!s.map?.relief;
-   outside.material.map=clearing.visible ? flatBackdrop : forestBackdrop;
-   if (clearing.visible) outside.material.color.set('#ffffff');
-   else outside.material.color.copy(forestTint);
+   naturalOutside.map=clearing.visible ? flatBackdrop : forestBackdrop;
+   if (clearing.visible) naturalOutside.color.set('#ffffff');
+   else naturalOutside.color.copy(forestTint);
    grass.repeat.set(layoutWidth/24,layoutDepth/24);
    grass.offset.set((1-grass.repeat.x)/2,(1-grass.repeat.y)/2);
    if (clearing.visible) {
@@ -1099,7 +1286,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  // Store the view center relative to the full battlefield view so it survives resizing.
  const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation);
- let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY;
+ const focusPoint=new T.Vector2();
+ let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY, focusY, focusRange;
  function updateProjection(){
    const margin=1-1/zoom;
    centerX=T.MathUtils.clamp(centerX,-margin,margin);
@@ -1109,6 +1297,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    camera.top=framingY+(centerY+1/zoom)*halfHeight;
    camera.bottom=framingY+(centerY-1/zoom)*halfHeight;
    camera.updateProjectionMatrix();
+   // Focus on the terrain under the center, so troops crossing it cannot shift focus.
+   ray.setFromCamera(focusPoint.set(0,focusY),camera);
+   const ground=pickGround();
+   if (ground) effects.setFocusPlane(ground,facing===1 ? -1 : 1,focusRange/zoom);
  }
  function screenPoint(e,r=canvas.getBoundingClientRect()){
    return {x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2};
@@ -1119,25 +1311,26 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const topInset=Math.max(0,header.getBoundingClientRect().bottom-bounds.top)+12;
    const bottomInset=Math.max(0,bounds.bottom-reserves.getBoundingClientRect().top)+8;
    const usableHeight=Math.max(h*.3,h-topInset-bottomInset);
-   const span=Math.max((layoutDepth*groundProjection+8+4*(layoutScale-1)+(surface ? MAX_TERRAIN_HEIGHT : 0))*h/usableHeight,
-     (layoutWidth+13)/ratio);
+   const fieldHeight=layoutDepth*groundProjection+8+4*(layoutScale-1)+(surface ? MAX_TERRAIN_HEIGHT : 0);
+   const span=Math.max(fieldHeight*h/usableHeight,(layoutWidth+13)/ratio);
    halfWidth=span*ratio/2;
    halfHeight=span/2;
    framingY=(topInset-bottomInset)*halfHeight/h;
+   focusY=-framingY/halfHeight;
+   focusRange=fieldHeight/(2*groundProjection);
    const terrainDepth=2*(halfHeight+Math.abs(framingY))/groundProjection+24;
-   sizeGrass(outside,2*halfWidth+24,terrainDepth);
+   sizeGrass(outside,naturalOutside.map,2*halfWidth+24,terrainDepth);
    const distance=terrainDepth+10;
    camera.position.set(0,distance*groundProjection,(side===1?-1:1)*distance*Math.cos(elevation));
    camera.lookAt(0,0,0);
    camera.far=distance*2;
-   updateProjection();
    camera.updateMatrixWorld();
+   updateProjection();
    renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
  }
  let facing=0;
  const observer=new ResizeObserver(()=>resize(facing));
  for (const element of [canvas,header,reserves]) observer.observe(element);
- resize(0);
  const screenVector=new T.Vector3(), troopPoint=new T.Vector3();
  const terrainCorners=Array.from({length:4},()=>new T.Vector3());
  const terrainHit=new T.Vector3();
@@ -1164,7 +1357,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
    return hit;
  }
+ resize(0);
  let shadowTime=-Infinity, shadowUnits=-1, shadowWalls=-1;
+ let lightTime, lightSeed, lightStart;
+ let showElevation=false;
  return {draw(s,side,preview={},selection){
    const changed=drawLayout(s);
    if (side!==facing || changed) {
@@ -1180,13 +1376,32 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    drawArrows(s);
    drawInspection(selection,s.units);
    const walls=s.barricades?.length??0;
-   if (changed || s.time<shadowTime || s.time-shadowTime>=1/30 || s.units.length!==shadowUnits || walls!==shadowWalls) {
+   const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
+   const timeRewound=s.time<shadowTime;
+   if (s.time!==lightTime || newLightStart) {
+     lighting.update(s);
+     lightTime=s.time;
+     lightSeed=s.map?.seed;
+     lightStart=s.dayStart;
+   }
+   if (sun.castShadow && (changed || newLightStart || timeRewound || s.time-shadowTime>=1/30
+     || s.units.length!==shadowUnits || walls!==shadowWalls)) {
+     fitSunShadow(sun,layoutWidth/2,layoutDepth/2);
      renderer.shadowMap.needsUpdate=true;
      shadowTime=s.time;
      shadowUnits=s.units.length;
      shadowWalls=walls;
    }
-   effects.draw(scene,camera,outlined,s.time);
+   renderer.setClearColor(showElevation ? lowElevationColor : lighting.backdrop);
+   effects.draw(scene,camera,outlined,s.time,zoom,showElevation);
+ },
+ setElevationVisible(visible){
+   showElevation=visible;
+   relief.material=visible ? elevationColors : naturalTerrain;
+   clearing.material=visible ? elevationBackdrop : naturalClearing;
+   outside.material=visible ? elevationBackdrop : naturalOutside;
+   scenery.visible=!visible;
+   renderer.shadowMap.needsUpdate=true;
  },
  zoomTo(level,e){
    if(e){

@@ -1,4 +1,4 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=field-growth1';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=squad-composition1';
 import {SPECIALIZATIONS} from './specializations.js?v=field-growth1';
 
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
