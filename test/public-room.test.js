@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import test from 'node:test';
 import {hostOrders} from '../dist/duel-orders.js';
-import {CASTLE_Z, create, deploy, rallySquadKey, upgrade} from '../dist/game.js';
+import {CASTLE_Z, create, deploy, rallySquadKey, snapshot, step, upgrade} from '../dist/game.js?v=cavalry1';
 
 globalThis.window = {};
 const {publicRoom} = await import('../dist/public-room.js');
@@ -31,6 +31,31 @@ test('public guest drag orders accept rally destinations and enemy targets after
     assert.equal(unit.destination, destination);
     if (order === 'rally') assert.deepEqual([unit.rallyX, unit.rallyZ], [x, z]);
   }
+});
+
+test('public guest charge survives PeerJS encoding, deduplication and a new round', async () => {
+  const game=create();
+  assert.ok(deploy(game,1,18,-32,'cavalry',true,'column'));
+  assert.ok(deploy(game,0,18,32,'soldier',true,'block'));
+  const [cavalry,enemy]=game.squads;
+  const {pack,unpack}=window.peerjs.util;
+  const round=3, accept=hostOrders(1,round);
+  const send=async order=>accept(game,unpack(await pack({type:'order',round,...order})));
+  const order={id:1,action:'charge',squad:cavalry.id,target:enemy.ids[0]};
+  const accepted=await send(order);
+  assert.equal(accepted.ok,true);
+  for (let i=0;i<30;i++) step(game,.05);
+  assert.equal(cavalry.chargePhase,'charging');
+  const before=JSON.stringify(snapshot(game));
+  assert.deepEqual(await send(order),accepted);
+  assert.equal(JSON.stringify(snapshot(game)),before);
+  assert.equal((await send({...order,id:2,squad:enemy.id,target:cavalry.ids[0]})).ok,false);
+  assert.equal(JSON.stringify(snapshot(game)),before);
+  assert.equal((await send({id:3,action:'rally',squads:[cavalry.id],x:28,z:-23})).ok,true);
+  assert.equal(cavalry.chargePhase,'recovering');
+  const rematch=create();
+  assert.equal(hostOrders(1,round+1)(rematch,unpack(await pack({type:'order',round,...order}))),null);
+  assert.deepEqual(rematch.squads,[]);
 });
 
 function hostRoom(t) {

@@ -1,5 +1,5 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=formation-cohesion2';
-import {SPECIALIZATIONS} from './specializations.js?v=recruit-points1';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=cavalry1';
+import {SPECIALIZATIONS} from './specializations.js?v=cavalry1';
 
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 export const squadNames = {soldier:'Soldiers',archer:'Archers',cavalry:'Cavalry'};
