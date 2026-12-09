@@ -1376,6 +1376,7 @@ function splitWing(s,squad,members,state,began) {
     if (wing.some(i=>members.some((unit,j)=>!began.has(unit.id) && close(i,j)))) continue;
     const anchor=centroid(wing.map(i=>members[i]));
     const group=createSquad(s,squad.team,squad.type,squad.hold,squad.formation,anchor,ids,center(wing).slots);
+    if (squad.fromMerge) group.fromMerge=true;
     if (squad.moveGroup!==undefined) group.moveGroup=squad.moveGroup;
     if (s.rallyRoutes?.[squad.id]) s.rallyRoutes[group.id]=s.rallyRoutes[squad.id];
     group.angle=squad.angle;
@@ -1660,6 +1661,7 @@ function combineSquads(s,groups,memberLists,keepFirst=false) {
     anchor={x:clamp(anchor.x,-halfWidth+marginX,halfWidth-marginX),z:clamp(anchor.z,-halfDepth+marginZ,halfDepth-marginZ)};
   }
   const merged=keepFirst ? Object.assign(first,anchor) : createSquad(s,first.team,first.type,first.hold,first.formation,anchor,[],slots);
+  merged.fromMerge=true;
   merged.angle=first.angle;
   if (first.formationWidths) merged.formationWidths={...first.formationWidths};
   const moveGroup=groups.find(group=>group.moveGroup!==undefined)?.moveGroup;

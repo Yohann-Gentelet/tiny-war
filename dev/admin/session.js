@@ -1,4 +1,5 @@
 import {squadSize} from '../../dist/game.js';
+import {DAY_MINUTES_PER_SECOND,MINUTES_PER_DAY} from '../../dist/day-night.js';
 
 let current;
 let controlChanged=()=>{};
@@ -26,6 +27,13 @@ export function setTimeScale(scale) {
   if (!current || ![0,.25,.5,1,2,3,4,5].includes(scale)) return false;
   current.timeScale=scale;
   current.game.devTimeScale=scale;
+  return true;
+}
+
+export function setTimeOfDay(minute) {
+  if (!current || !Number.isInteger(minute) || minute<0 || minute>=MINUTES_PER_DAY) return false;
+  const {game}=current;
+  game.dayStart=minute-game.time*DAY_MINUTES_PER_SECOND;
   return true;
 }
 
