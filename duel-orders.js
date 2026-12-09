@@ -2,7 +2,7 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=field-growth1';
+} from './game.js?v=squad-composition1';
 
 export const RULES_VERSION = 27;
 

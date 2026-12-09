@@ -1,31 +1,35 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=field-growth1';
+  previewFormationResize} from './game.js?v=squad-composition1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=field-growth1';
-import {battlefield} from './art.js?v=sunlight-shadows1';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=field-growth1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-composition1';
+import {battlefield} from './art.js?v=day-night5-squad-composition1';
+import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=squad-composition1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=field-growth1';
+import {createOpponent} from './opponent.js?v=squad-composition1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
-import {castleScale,clampToBattlefield,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
+import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
 const zoomIn = el('zoom-in'), zoomOut = el('zoom-out'), zoomReset = el('zoom-reset');
+const elevationToggle = el('show-elevation'), elevationLegend = el('elevation-legend');
 const tooltip = el('troop-stats');
 const squadWheel = el('squad-wheel'), rotateBarricade = el('rotate-barricade');
 const squadMode = el('squad-mode'), squadOrders = el('squad-orders');
 const castleHealth = ['blue-castle-health','red-castle-health'].map(el);
 for (const bar of castleHealth) bar.setAttribute('aria-valuemax',CASTLE_HP);
 const towerButtons = Object.fromEntries(['west','east'].map(id=>[id,el(id+'-tower')]));
-const troopTitle = tooltip.querySelector('strong'), troopTeam = tooltip.querySelector('.troop-team');
+const squadTitle = tooltip.querySelector('strong'), squadTeam = tooltip.querySelector('.troop-team');
+const squadComposition = tooltip.querySelector('.squad-composition');
 const statFields = tooltip.querySelectorAll('[data-stat]');
-const maxZoom = 3, zoomStep = 1.25;
+const maxZoom = 8, zoomStep = 1.25;
 const squadHoverPadding = 1.25;
 let zoom = 1, gesture = null, suppressClick = false, hoverPointer = null;
+let squadMotion = null;
 let waypointContextMenu = false;
 let turnContextMenu = false;
 const inviteId = new URLSearchParams(location.search).get('room');
@@ -115,7 +119,11 @@ const houses = village(el('houses'),{
 try {
   renderer = battlefield(board,{header:document.querySelector('.match-hud'),reserves:el('village')});
 } catch { /* Display a rendering error in the lobby. */ }
-el('map-zoom').hidden = !renderer;
+el('map-controls').hidden = !renderer;
+elevationLegend.style.setProperty('--elevation-colors',elevationRamp.join(','));
+elevationLegend.style.setProperty('--impassable-color',impassableColor);
+el('elevation-mid').textContent = MAX_TERRAIN_HEIGHT/2;
+el('elevation-max').textContent = `${MAX_TERRAIN_HEIGHT} tiles`;
 
 function selectSquad(type) {
   if (game.villages[team][type].level===0) return note('Unlock '+squadNames[type].toLowerCase()+' from the troop cards.');
@@ -211,6 +219,7 @@ function hideBarricadeRotation() {
 }
 function resetControls() {
   selected=dragPointer=null;
+  squadMotion=null;
   clearAim();
   managingSquads=false;
   selectedSquads=[];
@@ -767,44 +776,92 @@ function trackHover(e) {
   hoverPointer=e.buttons ? null : {clientX:e.clientX,clientY:e.clientY};
   if (e.type==='pointermove' && !e.buttons && !touchAim) aim=null;
 }
-function updateTroopTooltip() {
+function measureSquadSpeed(key,members) {
+  const previous=squadMotion?.key===key && squadMotion.time<=view.time ? squadMotion : null;
+  const elapsed=previous ? view.time-previous.time : 0;
+  if (previous && elapsed<.1-1e-8) return previous.speed;
+
+  const positions=new Map();
+  let dx=0, dz=0, count=0;
+  // Match survivors by ID so a casualty doesn't shift the measured center.
+  for (const {id,x,z} of members) {
+    positions.set(id,{x,z});
+    const start=previous?.positions.get(id);
+    if (!start) continue;
+    dx+=x-start.x;
+    dz+=z-start.z;
+    count++;
+  }
+  const speed=count ? Math.hypot(dx,dz)/(count*elapsed) : null;
+  squadMotion={key,time:view.time,positions,speed};
+  return speed;
+}
+function troopRoleName(type,role) {
+  return role==='engineer' ? 'Engineers' : SPECIALIZATIONS[type]?.[role]?.name ?? squadNames[type];
+}
+function updateSquadTooltip() {
   if (!hoverPointer || menu.open || squadSelection || !view.units.length) {
     tooltip.hidden=true;
+    squadMotion=null;
     return;
   }
   const bounds=board.getBoundingClientRect();
   const x=hoverPointer.clientX-bounds.left, y=hoverPointer.clientY-bounds.top;
-  const unit=x>=0 && y>=0 && x<bounds.width && y<bounds.height
+  const hovered=x>=0 && y>=0 && x<bounds.width && y<bounds.height
     ? renderer.troopAt(hoverPointer,bounds,view.units) : null;
-  tooltip.hidden=!unit;
-  if (!unit) return;
+  tooltip.hidden=!(hovered?.hp>0);
+  if (tooltip.hidden) {
+    squadMotion=null;
+    return;
+  }
 
-  const type=unit.type??'soldier', level=unit.level??1;
-  const stats=specializedTroopStats(unit,troopStats(type,level));
-  const holding=unit.hold===true && unit.escort===undefined;
-  const holdRange=type==='archer' && (holding || ['waiting','guard'].includes(unit.order));
-  const group=game.squads.find(squad=>squad.id===unit.squad);
-  const value=n=>Number(n.toFixed(2));
+  const members=view.units.filter(unit=>unit.hp>0 && sameTroopGroup(hovered,unit));
+  const type=hovered.type??'soldier', isArcher=type==='archer';
+  const squad=view.squads.find(squad=>squad.id===hovered.squad);
+  const formation=formations[squad?.formation];
+  const composition=new Map();
+  let marchSpeed=Infinity, minRange=Infinity, maxRange=0;
+  for (const unit of members) {
+    const level=unit.level??1;
+    const stats=specializedTroopStats(unit,troopStats(type,level));
+    marchSpeed=Math.min(marchSpeed,stats.speed);
+    const key=`${unit.role??''}/${level}`;
+    const group=composition.get(key);
+    if (group) group.count++;
+    else composition.set(key,{name:troopRoleName(type,unit.role),level,count:1});
+    if (isArcher) {
+      const holding=unit.hold===true || unit.order==='waiting' || unit.order==='guard';
+      const range=holding ? stats.holdRange : stats.range;
+      minRange=Math.min(minRange,range);
+      maxRange=Math.max(maxRange,range);
+    }
+  }
+  const span=(min,max)=>min===max ? min : `${min}–${max}`;
+  const speedStat=speed=>`${Number(speed.toFixed(2))} tiles/s`;
+  const actualSpeed=measureSquadSpeed(rallySquadKey(hovered),members);
   const values={
-    health:`${value(unit.hp)} / ${stats.hp}`,
-    damage:`${value(stats.attack)}${stats.archerBonus ? ` (+${stats.archerBonus} vs archers)` : ''}`,
-    resistance:`${value(stats.resistance*100)}%`,
-    range:`${value(holdRange ? stats.holdRange : stats.range)} tiles`,
-    speed:`${value(stats.speed*(group ? formations[group.formation].speed : 1))} tiles/s`,
-    interval:`${value(stats.interval)} s`
+    count:String(members.length),
+    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles` : undefined,
+    maxSpeed:speedStat(marchSpeed*(formation?.speed??1)),
+    actualSpeed:actualSpeed===null ? '—' : speedStat(actualSpeed)
   };
-  const role=unit.militia ? 'Militia' : unit.role==='engineer' ? 'Engineer'
-    : SPECIALIZATIONS[type]?.[unit.role]?.name ?? type[0].toUpperCase()+type.slice(1);
-  const title=`${role} · Lv ${level}`;
-  const posture=unit.planted ? 'Pikes planted' : unit.planting ? 'Planting pikes' : unit.order==='waiting' ? 'At rally'
-    : unit.order==='guard' ? 'Guarding' : holding ? 'Holding' : '';
-  const side=names[unit.team]+(posture ? ' · '+posture : '')+(group ? ' · '+formations[group.formation].label : '');
-  if (troopTitle.textContent!==title) troopTitle.textContent=title;
-  if (troopTeam.textContent!==side) troopTeam.textContent=side;
-  if (tooltip.dataset.team!==String(unit.team)) tooltip.dataset.team=unit.team;
+  const role=members.every(unit=>unit.role===hovered.role) ? hovered.role : undefined;
+  const title=hovered.militia ? 'Militia wave' : troopRoleName(type,role);
+  const showComposition=Boolean(squad?.fromMerge || composition.size>1);
+  squadComposition.hidden=!showComposition;
+  if (showComposition) {
+    const groups=[...composition.values()].sort((a,b)=>a.name.localeCompare(b.name) || a.level-b.level);
+    setLabel(squadComposition,groups.map(({name,level,count})=>`${count} ${name} · Lv ${level}`).join('\n'));
+  }
+  setLabel(squadTitle,title);
+  const levelLabel=showComposition ? null : `Lv ${members[0].level??1}`;
+  setLabel(squadTeam,[names[hovered.team],formation?.label,levelLabel].filter(Boolean).join(' · '));
+  if (tooltip.dataset.team!==String(hovered.team)) tooltip.dataset.team=hovered.team;
   for (const field of statFields) {
-    const text=values[field.dataset.stat];
-    if (field.textContent!==text) field.textContent=text;
+    const value=values[field.dataset.stat];
+    const hidden=value===undefined;
+    if (field.hidden!==hidden) field.previousElementSibling.hidden=field.hidden=hidden;
+    setLabel(field,value??'');
   }
   const width=tooltip.offsetWidth, height=tooltip.offsetHeight, gap=12;
   const left=x+gap+width<=bounds.width ? x+gap : x-gap-width;
@@ -823,6 +880,12 @@ function setZoom(level,e) {
 zoomIn.onclick=()=>setZoom(zoom*zoomStep);
 zoomOut.onclick=()=>setZoom(zoom/zoomStep);
 zoomReset.onclick=()=>setZoom(1);
+elevationToggle.onclick=()=>{
+  const visible=elevationLegend.hidden;
+  renderer.setElevationVisible(visible);
+  elevationToggle.setAttribute('aria-pressed',String(visible));
+  elevationLegend.hidden=!visible;
+};
 board.addEventListener('wheel',e=>{
   if (!renderer || menu.open || e.ctrlKey || e.metaKey || !e.deltaY) return;
   e.preventDefault();
@@ -1135,7 +1198,7 @@ function frame(now) {
   updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
   updateField();
-  if (renderer) updateTroopTooltip();
+  if (renderer) updateSquadTooltip();
   updateVillage(houses,game,team,selected,playing() && game.winner===null);
   setLabel(el('clock'),formatTime(Math.floor(game.time+1e-8)));
   if (now > noteUntil) {
