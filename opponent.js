@@ -1,7 +1,7 @@
 import {
-  CASTLE_Z, DEPLOY_LINE, LANE_EDGE, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
+  castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=recruitment-battalions1';
+} from './game.js?v=field-growth1';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
@@ -45,12 +45,14 @@ function towerSituation(game, tower) {
 }
 
 function deployAtHome(game, type, destination, threat, rally = false) {
-  const x = destination === 'castle' ? Math.min(LANE_EDGE,Math.max(-LANE_EDGE,threat?.x ?? 0)) : destination.x;
-  const front = threat?.z ?? -DEPLOY_LINE;
-  const z = Math.max(-CASTLE_Z + 3, Math.min(-DEPLOY_LINE, front - (type === 'archer' ? 4 : 1)));
+  const edge=laneEdge(game);
+  const x = destination === 'castle' ? Math.min(edge,Math.max(-edge,threat?.x ?? 0)) : destination.x;
+  const line=deploymentLine(game);
+  const front = threat?.z ?? -line;
+  const z = Math.max(castleZ(game,TEAM) + 3, Math.min(-line, front - (type === 'archer' ? 4 : 1)));
   const order = {rally};
   return deployWithFormation(game,type,x,z,order)
-    || deployWithFormation(game,type,x,-DEPLOY_LINE-6,order);
+    || deployWithFormation(game,type,x,-line-6,order);
 }
 
 function commandSpecialists(game) {
@@ -97,7 +99,7 @@ export function createOpponent() {
     if (game.time < nextOrder) return;
     nextOrder = game.time + 3;
     for (const squad of game.squads) {
-      if (squad.team!==TEAM || squad.engaged || squad.reforming || squad.z>-DEPLOY_LINE) continue;
+      if (squad.team!==TEAM || squad.engaged || squad.reforming || squad.z>-deploymentLine(game)) continue;
       const formation=formationFor(game,squad.type);
       if (formation!=='free' && formation!==squad.formation && reform(game,TEAM,squad.id,formation).ok) break;
     }
@@ -122,7 +124,7 @@ export function createOpponent() {
       ? game.towers.map(tower => towerSituation(game, tower)).sort((a, b) => b.score - a.score)
       : [];
     const flank = situations.find(({score}) => score > 0);
-    const castleUnderPressure = threat?.z < -CASTLE_Z + 16 || centralEnemies > centralAllies + 12;
+    const castleUnderPressure = threat?.z < castleZ(game,TEAM) + 16 || centralEnemies > centralAllies + 12;
     const useFlank = flank && !castleUnderPressure && (flank.threatened || lastStation === 'castle');
     const rotation = [...DEFAULT_ORDER.slice(nextCenter), ...DEFAULT_ORDER.slice(0,nextCenter)];
     const centerOrder = exposedArcher ? TOWER_ORDER : rotation;
