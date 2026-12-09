@@ -109,10 +109,10 @@ function battlefieldLighting(scene) {
    sky:new T.Color(0xf1b6a2),ground:new T.Color(0x97756d),sun:new T.Color(0xf49b78),
    backdrop:new T.Color(0x59443e),fog:new T.Color(0x2d2325)
  };
- const backdrop=new T.Color();
+ const backdrop=new T.Color(), flowerLight=new T.Color();
  const neutralFog=new T.Color(0x172327), fog=neutralFog.clone();
  scene.add(sky,sun);
- return {sun,backdrop,fog,update(s) {
+ return {sun,backdrop,fog,flowerLight,update(s) {
    const angle=2*Math.PI*(timeOfDay(s)/MINUTES_PER_DAY-.25);
    const arc=Math.sin(angle), east=Math.cos(angle), height=.8*arc;
    const daylight=T.MathUtils.smoothstep(height,-.19,.44);
@@ -128,6 +128,7 @@ function battlefieldLighting(scene) {
    sky.color.copy(nightSky).lerp(daySky,daylight).lerp(palette.sky,twilight);
    sky.groundColor.copy(nightGround).lerp(dayGround,daylight).lerp(palette.ground,twilight);
    sky.intensity=T.MathUtils.lerp(1.05,1.8,daylight);
+   flowerLight.copy(sky.color).multiplyScalar(T.MathUtils.lerp(.46,1,daylight));
    backdrop.copy(nightBackdrop).lerp(dayBackdrop,daylight).lerp(palette.backdrop,twilight);
    fog.copy(neutralFog).lerp(palette.fog,twilight);
  }};
@@ -197,7 +198,7 @@ function perimeterDistances(map,outline,halfWidth,halfDepth) {
  return {texture,width,depth};
 }
 
-function battlefieldEffects(renderer,enemyColor,fogColor) {
+function battlefieldEffects(renderer,enemyColor,fogColor,flowerLight) {
  const mask=new T.Scene(), composite=new T.Scene();
  const makeTarget=filter=>new T.WebGLRenderTarget(1,1,{
    minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
@@ -295,9 +296,37 @@ function battlefieldEffects(renderer,enemyColor,fogColor) {
  const screen=new T.Mesh(new T.PlaneGeometry(2,2),material);
  screen.frustumCulled=false;
  composite.add(screen);
- const screenCamera=new T.Camera();
  const uniforms=material.uniforms;
- return {mask,
+ // Draw flower pixels after tilt-shift and use the field depth to keep them behind scenery.
+ const flowerPixels=new T.Points(new T.BufferGeometry(),new T.ShaderMaterial({
+   uniforms:{fieldDepth:uniforms.fieldDepth,pixel:uniforms.pixel,flowerLight:{value:flowerLight}},
+   vertexColors:true,
+   vertexShader:`
+     varying vec3 bloomColor;
+     void main() {
+       bloomColor=color;
+       gl_PointSize=1.0;
+       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+     }
+   `,
+   fragmentShader:`
+     uniform sampler2D fieldDepth;
+     uniform vec2 pixel;
+     uniform vec3 flowerLight;
+     varying vec3 bloomColor;
+     void main() {
+       if (gl_FragCoord.z>texture2D(fieldDepth,gl_FragCoord.xy*pixel).r+0.00001) discard;
+       gl_FragColor=vec4(bloomColor*flowerLight,1.0);
+       #include <colorspace_fragment>
+     }
+   `
+ }));
+ flowerPixels.name='Wildflower pixels';
+ flowerPixels.frustumCulled=false;
+ flowerPixels.renderOrder=1;
+ flowerPixels.geometry.setDrawRange(0,0);
+ composite.add(flowerPixels);
+ return {mask,flowerPixels,
    setFocusPlane(ground,sideSign,range) {
      // Tilt toward the camera and express distance in units of the focus range.
      const tilt=.35;
@@ -326,7 +355,8 @@ function battlefieldEffects(renderer,enemyColor,fogColor) {
        renderer.render(mask,camera);
      }
      renderer.setRenderTarget(null);
-     renderer.render(composite,screenCamera);
+     flowerPixels.visible=!showElevation && flowerPixels.geometry.drawRange.count>0;
+     renderer.render(composite,camera);
    }
  };
 }
@@ -449,6 +479,7 @@ function grassTuftGeometry() {
 }
 
 const grassBlades=grassTuftGeometry();
+const wildflowerHeadHeight=.9;
 
 function wildflowerGeometry() {
  const positions=[], colors=[], indices=[];
@@ -472,7 +503,7 @@ function wildflowerGeometry() {
  const top=positions.length/3, headScale=.68;
  vertex(0,.84,0,petal);
  petals.forEach(([x,z],i)=>{
-   vertex(x*headScale,.90,z*headScale,petal);
+   vertex(x*headScale,wildflowerHeadHeight,z*headScale,petal);
    indices.push(top,top+1+(i+1)%petals.length,top+1+i);
  });
  const disk=positions.length/3;
@@ -647,7 +678,7 @@ const leaves=[
    }
  }
  const meadowBatches=[];
- function addMeadowPlants(name,geometry,material,plants,colorAt) {
+ function addMeadowPlants(name,geometry,material,plants,colorAt,pixels) {
    const mesh=new T.InstancedMesh(geometry.clone(),material,plants.length);
    const opacity=new T.InstancedBufferAttribute(new Float32Array(plants.length),1).setUsage(T.DynamicDrawUsage);
    mesh.geometry.setAttribute('meadowOpacity',opacity);
@@ -665,7 +696,7 @@ const leaves=[
      plant.y=(surface?.heightAt(plant.x,plant.z)??0)+.025;
      plant.color=colorAt(plant);
    }
-   meadowBatches.push({mesh,plants,opacity});
+   meadowBatches.push({mesh,plants,opacity,pixels});
    scenery.add(mesh);
  }
  function innerVegetation(s,halfWidth,halfDepth) {
@@ -758,12 +789,16 @@ const leaves=[
      blooms.push({x,z,heading:rand()*Math.PI*2,scale:.82+.4*rand()});
    }
    if (!blooms.length) return;
+   const {geometry:pixels}=effects.flowerPixels;
+   for (const name of ['position','color']) {
+     pixels.setAttribute(name,new T.BufferAttribute(new Float32Array(3*blooms.length),3).setUsage(T.DynamicDrawUsage));
+   }
    addMeadowPlants('Wildflowers',wildflowerShape,meadowMaterial(),blooms,({x,z})=>{
      // Keep a regional color bias while giving each bloom its own color.
      const warmth=.25*T.MathUtils.clamp(perlin(flowerSeed^0x692df118,x,z,59),-.5,.5);
      const pick=rand()+warmth;
      return new T.Color(pick<1/3 ? '#d2afd8' : pick<2/3 ? '#f4edce' : '#f6ce65');
-   });
+   },pixels);
  }
  function borderDetail(x,z) {
    const size=.45+rand()*.95, detail=rand();
@@ -836,7 +871,7 @@ const leaves=[
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
  const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
  const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
- const effects=battlefieldEffects(renderer,targetPaint.color,lighting.fog);
+ const effects=battlefieldEffects(renderer,targetPaint.color,lighting.fog,lighting.flowerLight);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
  function troopPart(geometry,material,parent=arena) {
@@ -1101,6 +1136,9 @@ const leaves=[
    drawRelief(s.map);
    for (const {mesh} of meadowBatches) mesh.geometry.dispose();
    meadowBatches.length=0;
+   effects.flowerPixels.geometry.dispose();
+   effects.flowerPixels.geometry=new T.BufferGeometry();
+   effects.flowerPixels.geometry.setDrawRange(0,0);
    for (const parent of [scenery,structures]) {
      for (const mesh of parent.children) {
        mesh.material.dispose();
@@ -1313,12 +1351,18 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  const plantBounds=new T.Sphere(new T.Vector3(),4);
  let meadowViewDirty=true;
  let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY, focusY, focusRange;
+ function uploadPlantAttribute(attribute,count) {
+   attribute.clearUpdateRanges();
+   attribute.addUpdateRange(0,count*attribute.itemSize);
+   attribute.needsUpdate=true;
+ }
  function updateMeadow() {
    meadowViewDirty=false;
    meadowFrustum.setFromProjectionMatrix(meadowClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
    const sideSign=facing===1 ? -1 : 1;
-   for (const {mesh,plants,opacity} of meadowBatches) {
-     let count=0;
+   for (const {mesh,plants,opacity,pixels} of meadowBatches) {
+     const pixelPositions=pixels?.getAttribute('position'), pixelColors=pixels?.getAttribute('color');
+     let count=0, pixelCount=0;
      for (const {x,y,z,heading,scale,rank,color} of plants) {
        // Orthographic zoom changes apparent distance without moving the camera.
        const depth=sideSign*(meadowFocus.z-z)+(meadowFocus.y-y)*groundProjection/depthProjection;
@@ -1328,9 +1372,19 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        if (coverage===0) continue;
        plantBounds.center.set(x,y,z);
        if (!meadowFrustum.intersectsSphere(plantBounds)) continue;
+       const plantScale=scale*(1+1.2*lod);
+       // Stagger the switch across blooms to avoid a band of flowers changing at once.
+       if (pixels && lod>=.70+.17*heading/(2*Math.PI)) {
+         if (rank<density) {
+           pixelPositions.setXYZ(pixelCount,x,y+wildflowerHeadHeight*plantScale,z);
+           pixelColors.setXYZ(pixelCount,color.r,color.g,color.b);
+           pixelCount++;
+         }
+         continue;
+       }
        dummy.position.set(x,y,z);
        dummy.rotation.set(0,heading,0);
-       dummy.scale.setScalar(scale*(1+1.2*lod));
+       dummy.scale.setScalar(plantScale);
        dummy.updateMatrix();
        mesh.setMatrixAt(count,dummy.matrix);
        mesh.setColorAt(count,color);
@@ -1340,9 +1394,14 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      mesh.count=count;
      if (count) {
        for (const attribute of [mesh.instanceMatrix,mesh.instanceColor,opacity]) {
-         attribute.clearUpdateRanges();
-         attribute.addUpdateRange(0,count*attribute.itemSize);
-         attribute.needsUpdate=true;
+         uploadPlantAttribute(attribute,count);
+       }
+     }
+     if (pixels) {
+       pixels.setDrawRange(0,pixelCount);
+       if (pixelCount) {
+         uploadPlantAttribute(pixelPositions,pixelCount);
+         uploadPlantAttribute(pixelColors,pixelCount);
        }
      }
    }
