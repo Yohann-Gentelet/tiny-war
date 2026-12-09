@@ -15,8 +15,8 @@ const gameEntry=`
 export * from './__dev-game.js';
 import {create as createMatch} from './__dev-game.js';
 import {recordMatch} from '/dev/admin/session.js';
-export function create() {
-  const game=createMatch();
+export function create(options) {
+  const game=createMatch(options);
   recordMatch(game);
   return game;
 }
@@ -59,8 +59,8 @@ export function developmentGame(source) {
 
 function developmentArt(source) {
   source=source.replaceAll('\r\n','\n');
-  source=replaceRequired(source,'const unlocked=towersUnlocked(s);\n   for (const tower of s.towers) {',
-    'for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
+  source=replaceRequired(source,'const unlocked=towersUnlocked(s), scale=towerScale(s.map);\n   for (const tower of s.towers) {',
+    'const scale=towerScale(s.map);\n   for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
   source=replaceRequired(source,'model.progress.visible=tower.capturing!==null;', 'model.progress.visible=unlocked && tower.capturing!==null;');
   source=replaceRequired(source,'model.spawn.visible=tower.owner!==null;', 'model.spawn.visible=unlocked && tower.owner!==null;');
   return replaceRequired(source,'model.recharge.visible=tower.owner===side && cooling;', 'model.recharge.visible=unlocked && tower.owner===side && cooling;');

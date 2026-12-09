@@ -1,15 +1,16 @@
-import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
+import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=formation-cohesion2';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
+  previewFormationResize} from './game.js?v=field-growth1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=formation-cohesion2';
-import {battlefield} from './art.js?v=formation-cohesion2';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=formation-cohesion2';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=field-growth1';
+import {battlefield} from './art.js?v=sunlight-shadows1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=field-growth1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=formation-cohesion2';
+import {createOpponent} from './opponent.js?v=field-growth1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
+import {castleScale,clampToBattlefield,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
@@ -31,7 +32,8 @@ const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
 const names = ['Blue', 'Red'];
-let game = create(), send, inviteLink, disconnectReason, ended = false;
+const newMatch = () => team===0 ? create({mapSeed:Math.floor(Math.random()*2**32)}) : create();
+let game = newMatch(), send, inviteLink, disconnectReason, ended = false;
 let view = game;
 const guestPlayback = team===1 ? createGuestPlayback() : null;
 let myVote = false, theirVote = false, renderer;
@@ -191,7 +193,7 @@ function clearAim() {
   touchAim=false;
 }
 function defaultAim() {
-  return {x:0,z:(DEPLOY_LINE+5)*(team ? -1 : 1)};
+  return {x:0,z:(deploymentLine(game)+5)*(team ? -1 : 1)};
 }
 function cancelFieldOrder() {
   if (!squadSelection) return;
@@ -315,7 +317,7 @@ function versionMismatch() {
   disconnected('Both players need the same Tiny War version. Refresh and use a new invite.');
 }
 function reset() {
-  view = game = create();
+  view = game = newMatch();
   guestPlayback?.reset();
   resetControls();
   noteUntil = 0;
@@ -1042,7 +1044,8 @@ window.addEventListener('keydown',e=>{
     if (Object.hasOwn(keys,e.key)) {
       e.preventDefault();
       const [x,z]=keys[e.key], side=team ? -1 : 1, from=aim??defaultAim();
-      aim={x:Math.max(-W/2,Math.min(W/2,from.x+x*side)),z:Math.max(-H/2,Math.min(H/2,from.z+z*side))};
+      const offset=rotateBattlefieldPoint(x*side,z*side,-(game.map?.angle??0));
+      aim=clampToBattlefield(game.map,from.x+offset.x,from.z+offset.z);
       touchAim=false;
       return;
     }
@@ -1085,7 +1088,7 @@ function updateField() {
   if (!renderer) return;
   const enabled=canDeploy();
   for (const [i,bar] of castleHealth.entries()) {
-    positionFieldMarker(bar,0,i===0 ? CASTLE_Z : -CASTLE_Z,5.6);
+    positionFieldMarker(bar,0,castleZ(game,i),5.6*castleScale(game.map));
     const hp=Math.max(0,Math.min(CASTLE_HP,game.hp[i]));
     const value=String(Math.ceil(hp));
     if (bar.getAttribute('aria-valuenow')!==value) bar.setAttribute('aria-valuenow',value);
@@ -1107,7 +1110,8 @@ function updateField() {
     button.disabled=!enabled || towersLocked;
     button.classList.toggle('unlocked',!towersLocked);
     if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
-    positionFieldMarker(button,tower.x+Math.sign(tower.x)*2.8,tower.z,3.5);
+    const scale=towerScale(game.map);
+    positionFieldMarker(button,towerBuildingX(game.map,tower.x),tower.z,3.5*scale);
   }
 }
 function frame(now) {
