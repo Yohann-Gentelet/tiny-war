@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=cavalry1';
+import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=movement2';
 import {hostOrders} from '../dist/duel-orders.js';
-import {angleDifference,mountedStep} from '../dist/mounted-motion.js?v=cavalry1';
-import {advanceColumn,columnPath} from '../dist/column-path.js?v=cavalry1';
+import {angleDifference,mountedStep} from '../dist/mounted-motion.js?v=movement2';
+import {advanceColumn,columnPath} from '../dist/column-path.js?v=movement2';
 
 function battle() {
   const game=create();
@@ -42,7 +42,8 @@ for (const dt of [.025,.05,.1]) test('mounted speed, turns, braking and reversal
   let speed=0;
   const move=(x,z)=>{
     const old=speed, oldHeading=u.heading;
-    const next=mountedStep(u,speed,{x,z,limit},dt,()=>true);
+    const dx=x-u.x, dz=z-u.z;
+    const next=mountedStep(u,speed,{bearing:Math.atan2(dx,dz),remaining:Math.hypot(dx,dz),budget:limit*dt},dt,()=>true);
     Object.assign(u,next);
     speed=next.speed;
     assert.ok(speed<=old+7*dt+1e-8 && speed<=limit);
@@ -61,14 +62,14 @@ for (const dt of [.025,.05,.1]) test('mounted speed, turns, braking and reversal
 
 test('a large mounted step sweeps each segment and loses momentum at a rejected segment',()=>{
   const u={x:0,z:0,heading:0}, segments=[];
-  const result=mountedStep(u,3.8,{x:0,z:10,limit:3.8},.6,(from,to)=>{
+  const result=mountedStep(u,3.8,{bearing:0,remaining:10,budget:3.8*.6},.6,(from,to)=>{
     segments.push([from.z,to.z]);
     return to.z<=.41;
   });
   assert.equal(segments.length,3);
   assert.ok(result.z<=.41 && segments.at(-1)[1]>.41);
   assert.equal(result.speed,0);
-  const restarted=mountedStep(result,result.speed,{x:0,z:10,limit:3.8},.05,()=>true);
+  const restarted=mountedStep(result,result.speed,{bearing:0,remaining:10-result.z,budget:3.8*.05},.05,()=>true);
   assert.ok(Math.abs(restarted.speed-.35)<1e-8);
 });
 

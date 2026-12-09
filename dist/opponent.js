@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, DEPLOY_LINE, LANE_EDGE, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=cavalry1';
+} from './game.js?v=movement2';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];

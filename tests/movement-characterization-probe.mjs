@@ -12,11 +12,10 @@ function patch(code,before,after) {
 
 function instrumentMotion(code) {
   for (const [before,after] of [
-    ['mountedStep(unit,speed,intent,dt,fits)', 'mountedStep(unit,speed,intent,dt,fits,observe)'],
-    ['    heading=nextHeading;', `    const allowed=length<=1e-9 || fits({x,z},next);
+    ['mountedStep(unit,speed,intent,dt,fits,path)', 'mountedStep(unit,speed,intent,dt,fits,path,observe)'],
+    ['if (length>1e-9 && !fits({x,z},next))', `const allowed=length<=1e-9 || fits({x,z},next);
     observe?.({dt:h,distance,wanted,desired,length,from:{x,z,heading},to:{...next,heading:nextHeading},allowed});
-    heading=nextHeading;`],
-    ['if (length>1e-9 && !fits({x,z},next))', 'if (!allowed)']
+    if (!allowed)`]
   ]) code=patch(code,before,after);
   return code;
 }
@@ -119,20 +118,20 @@ function instrumentEngine(code) {
     ['      interruptMomentum(u,membership);\n      moves.delete(u);',`      probe?.unit(u,'refusal','role-stops');
       interruptMomentum(u,membership);
       moves.delete(u);`],
-    [`    const fits=(from,to)=>passageFits(s,from,to,cavalry.radius) && swept.every(other=>
-      !pathsCollide({...from,type:'cavalry'},to,other,other));
-    moves.set(u,mountedStep(u,speed,goal,dt,fits));`,
+    [`    const fits=(from,to)=>passageFits(s,from,to,cavalry.radius);
+    moves.set(u,mountedStep(u,speed,goal,dt,fits,path));`,
       `    const fits=(from,to)=>{
       const terrain=passageFits(s,from,to,cavalry.radius);
-      const blocker=terrain && swept.find(other=>pathsCollide({...from,type:'cavalry'},to,other,other));
-      if (!terrain || blocker) probe?.unit(u,'arcRefusal',terrain ? {sweep:blocker.id} : 'terrain');
-      return terrain && !blocker;
+      if (!terrain) probe?.unit(u,'arcRefusal','terrain');
+      return terrain;
     };
     const capture=probe?.tracks(u.id);
-    if (capture) probe.unit(u,'intent',{...goal,speed,kind:!intent ? 'brake' : intent.x===u.x && intent.z===u.z ? 'heading' : 'drive'});
-    const proposal=mountedStep(u,speed,goal,dt,fits,capture ? substep=>probe.substep(u,substep) : undefined);
+    if (capture) probe.unit(u,'intent',{...goal,speed,kind:!intent ? 'brake' : goal.bearing===undefined ? 'heading' : 'drive'});
+    const proposal=mountedStep(u,speed,goal,dt,fits,path,capture ? substep=>probe.substep(u,substep) : undefined);
     if (capture) probe.unit(u,'proposal',{...proposal});
     moves.set(u,proposal);`],
+    ['    b.stopped=true;',`    probe?.unit(b.unit,'arcRefusal',{sweep:other.unit.id,acceptedTravel:b.from.travelled??0});
+    b.stopped=true;`],
     ['      blocked.add(group);',`      probe?.group(group.squad.id,{reason:'relative-rank',unit:unit.id,other:other.id});
       blocked.add(group);`],
     ['      position.accepted=accepted;',`      probe?.unit(unit,'accepted',accepted ? point(position) : point(unit));
@@ -145,7 +144,7 @@ function instrumentEngine(code) {
           unit.x+=dx*correction*share;`],
     ['    if (!member?.group.merging && !member?.group.passageTargets && !member?.group.linkTarget',
       `    if (probe?.tracks(unit.id)) probe.unit(unit,'retained',{
-      speed:mountedSpeed.get(unit)??0,travelled:moves.get(unit)?.accepted ? moves.get(unit).travelled : 0,
+      speed:mountedSpeed.get(unit)??0,travelled:moves.get(unit)?.retainedTravel??0,
       rider:readCharge(member?.group.state.charge?.riders.get(unit.id))});
     if (!member?.group.merging && !member?.group.passageTargets && !member?.group.linkTarget`],
     ['}\n\nfunction updateTowers(s,dt) {','  probe?.finish(s);\n}\n\nfunction updateTowers(s,dt) {']
@@ -211,4 +210,63 @@ function resolveImports(code,modules=new Map(),allowLocal=true) {
     assert.ok(allowLocal || modules.has(name),`Dépendance historique non chargée : ${name}`);
     return `from '${modules.get(name)??new URL(name+query,dist).href}'`;
   });
+}
+
+export function createObserver(ids,onTick) {
+  const pose=({x,z,heading,order,hold,stagger,hp})=>({x,z,heading,order,hold,stagger,hp});
+  const tracked=new Set(ids);
+  let frame,rows;
+  return {
+    tracks:id=>tracked.has(id),
+    begin(game,dt) {
+      rows=new Map(game.units.filter(u=>tracked.has(u.id)).map(u=>[u.id,
+        {id:u.id,squad:u.squad,start:pose(u),substeps:[],contact:{x:0,z:0},terrain:{x:0,z:0},neighbors:[]}]));
+      frame={time:game.time,dt,passages:[],groups:[]};
+    },
+    unit(unit,key,value) {
+      const row=rows.get(unit.id);
+      if (row) row[key]=value;
+    },
+    substep(unit,substep) { rows.get(unit.id).substeps.push(substep); },
+    correction(unit,kind,x,z,other) {
+      const row=rows.get(unit.id);
+      if (!row) return;
+      row[kind].x+=x;
+      row[kind].z+=z;
+      if (other!==undefined && !row.neighbors.includes(other)) row.neighbors.push(other);
+    },
+    crossing(pair,event,reason) { frame.passages.push({pair,event,reason}); },
+    group(id,event) { frame.groups.push({id,...event}); },
+    finish(game) {
+      const squads=new Map(game.squads.map(squad=>[squad.id,squad]));
+      for (const unit of game.units) {
+        const row=rows.get(unit.id);
+        if (!row) continue;
+        row.final=pose(unit);
+        const squad=squads.get(unit.squad);
+        row.finalReforming=squad?.reforming;
+        row.finalCharge=squad?.chargePhase;
+        const accepted={x:(row.accepted??row.start).x-row.start.x,z:(row.accepted??row.start).z-row.start.z};
+        const physical={x:unit.x-row.start.x,z:unit.z-row.start.z};
+        row.acceptedDisplacement=accepted;
+        const arc=row.refusal ? 0 : row.arcRefusal?.acceptedTravel??row.proposal?.travelled??0;
+        if (row.intent?.kind==='drive') {
+          const guided=row.navigation.after;
+          assert.ok(Math.abs(row.intent.localStep*Math.sin(row.intent.bearing)-guided.x)<1e-8);
+          assert.ok(Math.abs(row.intent.localStep*Math.cos(row.intent.bearing)-guided.z)<1e-8);
+          assert.equal(row.intent.remaining,row.navigation.brakingDistance);
+        }
+        if (row.intent?.kind==='heading') {
+          assert.equal(row.retained.speed,0);
+          assert.equal(row.retained.travelled,0);
+        }
+        assert.ok(row.retained.speed>=0 && row.retained.speed<=(row.proposal?.speed??0)+1e-8);
+        assert.ok(row.retained.travelled>=0 && row.retained.travelled<=arc+1e-8);
+        const residual={x:physical.x-accepted.x-row.contact.x-row.terrain.x,
+          z:physical.z-accepted.z-row.contact.z-row.terrain.z};
+        assert.ok(Math.hypot(residual.x,residual.z)<1e-8,`Bilan vectoriel ${frame.time}, unité ${unit.id}`);
+      }
+      onTick({...frame,units:[...rows.values()]});
+    }
+  };
 }

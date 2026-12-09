@@ -1,4 +1,4 @@
-import {angleDifference} from './mounted-motion.js?v=cavalry1';
+import {angleDifference} from './mounted-motion.js?v=movement2';
 
 const pitch=.24;
 const wrap=(i,n)=>(i%n+n)%n;

@@ -1,8 +1,8 @@
 import {assignSlots, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
   rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
 import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage4';
-import {angleDifference, mountedStep} from './mounted-motion.js?v=cavalry1';
-import {advanceColumn,columnPath} from './column-path.js?v=cavalry1';
+import {angleDifference, mountedStep, mountedSubstep} from './mounted-motion.js?v=movement2';
+import {advanceColumn,columnPath} from './column-path.js?v=movement2';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -833,11 +833,11 @@ function recordChargeMotion(s,group,unit,next) {
   if (rider.spent) return;
   const angle=Math.atan2(objective.x-unit.x,objective.z-unit.z);
   const alignment=Math.cos(angleDifference(angle,next.heading));
-  rider.distance+=next.travelled*Math.max(0,alignment);
+  rider.distance+=next.retainedTravel*Math.max(0,alignment);
   const speed=specializedTroopStats(unit,troopStats(unit.type,unit.level)).speed;
-  rider.armed=alignment>.65 && rider.distance>=2 && next.speed>=.65*speed && next.travelled>0;
+  rider.armed=alignment>.65 && rider.distance>=2 && next.retainedSpeed>=.65*speed && next.retainedTravel>0;
   if (rider.armed && action.closeAt===undefined) group.squad.chargePhase='charging';
-  else if (next.travelled>0 && group.squad.chargePhase==='preparing') group.squad.chargePhase='accelerating';
+  else if (next.retainedTravel>0 && group.squad.chargePhase==='preparing') group.squad.chargePhase='accelerating';
 }
 
 function linkedAttackObjective(s,team,key) {
@@ -2391,14 +2391,12 @@ function moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,keepTogethe
     }
   }
   if (vx*vx+vz*vz>timeTolerance**2) {
-    const heading=target.heading??(move ? Math.atan2(vx,vz) : u.heading);
+    const bearing=Math.atan2(vx,vz);
+    const heading=target.heading??(move ? bearing : u.heading);
     if (u.type==='cavalry') {
-      // Steering proposes a direction and a speed cap. Keep the remaining
-      // distance as well, so braking can start before the last tick.
       const length=Math.hypot(vx,vz);
-      const ahead=Math.max(length,distance-(waypoint ? 0 : reach));
-      const scale=Number.isFinite(ahead) ? ahead/length : 1;
-      moves.set(u,{x:u.x+vx*scale,z:u.z+vz*scale,heading,
+      // Inside the goal area crowd steering can still request a local separation step.
+      moves.set(u,{bearing,localStep:length,remaining:Math.max(0,distance-(waypoint ? 0 : reach)),heading,
         budget:Math.min(distanceLimit,move===travel ? length : travel),through:reach>0 && target.hp>0});
     } else moves.set(u,{x:u.x+vx,z:u.z+vz,heading});
   }
@@ -2418,13 +2416,84 @@ function crowdMarchAxis(group,target) {
   return {x,z,rear};
 }
 
-function pathsCollide(unit,target,other,destination) {
+function pathsCollide(unit,target,other,destination,clearance=radiusOf(unit)+radiusOf(other)) {
   const x=unit.x-other.x, z=unit.z-other.z;
   const dx=target.x-unit.x-(destination.x-other.x), dz=target.z-unit.z-(destination.z-other.z);
   const approaching=-(x*dx+z*dz);
   if (approaching<=0) return false;
   const closest=Math.min(1,approaching/(dx*dx+dz*dz));
-  return (x+dx*closest)**2+(z+dz*closest)**2<(radiusOf(unit)+radiusOf(other)-1e-6)**2;
+  return (x+dx*closest)**2+(z+dz*closest)**2<(clearance-1e-6)**2;
+}
+
+// For long public ticks, compare the actual mounted segments at the same time
+// as the other body's motion. The ordinary tick uses final separation.
+function sweepMountedContacts(units,dt,paths,moves,neighbors,membership,blockedRanks) {
+  const bodies=new Map(), pairs=[];
+  function body(unit) {
+    if (!bodies.has(unit)) {
+      const move=unit.stagger>0 || blockedRanks.has(membership.get(unit.id)?.group) ? undefined : moves.get(unit);
+      bodies.set(unit,{unit,move,path:paths.get(unit),from:unit,to:unit,stopped:!move});
+    }
+    return bodies.get(unit);
+  }
+  for (const unit of units) {
+    if (unit.type!=='cavalry') continue;
+    // Both bodies may travel during dt. Five tiles/s bounds the current role speeds.
+    for (const other of neighbors(unit,Math.min(W+H,10*dt+2))) {
+      if (other===unit || (other.type==='cavalry' && other.id<unit.id)) continue;
+      if (other.team===unit.team) {
+        if (other.squad===unit.squad) continue;
+        const ally=membership.get(other.id)?.group, own=membership.get(unit.id)?.group;
+        if (!(ally?.rigid || ally?.fighting || (other.type==='cavalry' && (own?.rigid || own?.fighting)))) continue;
+      }
+      if (!moves.has(unit) && !moves.has(other)) continue;
+      pairs.push([body(unit),body(other),radiusOf(unit)+radiusOf(other)]);
+    }
+  }
+  if (!pairs.length) return;
+  let samples=0, directTravel=0;
+  for (const b of bodies.values()) {
+    if (b.path) samples=Math.max(samples,b.path.length);
+    else if (!b.stopped) directTravel=Math.max(directTravel,Math.hypot(b.move.x-b.unit.x,b.move.z-b.unit.z));
+  }
+  // After the last mounted sample, a direct mover can still approach an idle
+  // rider. Retain its safe prefix too, with at most 0.25 tile per interval.
+  const tailStep=dt/Math.max(1,Math.ceil(directTravel/(5*mountedSubstep)));
+  function stopApproaching(b,other) {
+    const dx=b.to.x-b.from.x, dz=b.to.z-b.from.z;
+    if (dx*(other.from.x-b.from.x)+dz*(other.from.z-b.from.z)<=0) return false;
+    b.stopped=true;
+    b.to=b.from;
+    b.move.x=b.from.x;
+    b.move.z=b.from.z;
+    b.move.heading=b.from.heading;
+    if (b.path) {
+      b.move.heading=Math.atan2(Math.sin(b.from.heading),Math.cos(b.from.heading));
+      b.move.speed=0;
+      b.move.travelled=b.from.travelled??0;
+    }
+    return true;
+  }
+  let time=0;
+  for (let i=0;time<dt;i++) {
+    time=Math.min(dt,i<samples ? (i+1)*mountedSubstep : time+tailStep);
+    for (const b of bodies.values()) {
+      if (b.stopped) continue;
+      if (b.path) b.to=b.path[i]??b.move;
+      else b.to={x:b.unit.x+(b.move.x-b.unit.x)*time/dt,z:b.unit.z+(b.move.z-b.unit.z)*time/dt,heading:b.move.heading};
+    }
+    // Shortening one prefix can expose a contact with a third body in this interval.
+    let shortened;
+    do {
+      shortened=false;
+      for (const [a,b,clearance] of pairs) {
+        if (!pathsCollide(a.from,a.to,b.from,b.to,clearance)) continue;
+        if (stopApproaching(a,b)) shortened=true;
+        if (stopApproaching(b,a)) shortened=true;
+      }
+    } while (shortened);
+    for (const b of bodies.values()) b.from=b.to;
+  }
 }
 
 function stopBlockedRanks(moves,neighbors,membership,dt) {
@@ -2734,7 +2803,7 @@ function fight(s,dt) {
           const restingTurn=group.state.turning==='stationary' && group.state.physicalAngle===undefined;
           const settledColumn=group.atGoal && group.state.columnTrace?.done && !group.crossings;
           if ((restingTurn || settledColumn) && withinRadius(u.x,u.z,slot,restingTurn ? RANK_SETTLED : .006)) {
-            moves.set(u,{x:u.x,z:u.z,heading:(squad.team ? 0 : Math.PI)+(squad.angle??0),budget:0});
+            moves.set(u,{remaining:0,heading:(squad.team ? 0 : Math.PI)+(squad.angle??0),budget:0});
             continue;
           }
         }
@@ -2746,7 +2815,7 @@ function fight(s,dt) {
     if (combat && distance<=reach+1e-7) {
       if (distance>timeTolerance) {
         const heading=Math.atan2(target.x-u.x,target.z-u.z);
-        if (u.type==='cavalry') moves.set(u,{x:u.x,z:u.z,heading,budget:0});
+        if (u.type==='cavalry') moves.set(u,{remaining:0,heading,budget:0});
         else u.heading=heading;
       }
       const maneuver=canMove && !waiting && !wall && !rigidAttack ? roleMoveTarget(u,foe,range) : null;
@@ -2778,7 +2847,7 @@ function fight(s,dt) {
     } else if (crowd && canMove && waiting && anchor && !remainingRallyRoute(s,u)) {
       moveTroop(s,u,anchor,anchor.reach,distanceLimit,moves,group,nearby);
     } else if (target===escort && target.heading!==undefined) {
-      if (u.type==='cavalry') moves.set(u,{x:u.x,z:u.z,heading:target.heading,budget:0});
+      if (u.type==='cavalry') moves.set(u,{remaining:0,heading:target.heading,budget:0});
       else u.heading=target.heading;
     }
   }
@@ -2796,6 +2865,7 @@ function fight(s,dt) {
     const rider=membership.get(unit.id)?.group.state.charge?.riders.get(unit.id);
     if (rider) { rider.spent=true; rider.armed=false; }
   }
+  const paths=5*dt>cavalry.radius ? new Map() : undefined;
   for (const u of s.units) if (u.type==='cavalry') {
     if (roleStops(u)) {
       interruptMomentum(u,membership);
@@ -2804,27 +2874,20 @@ function fight(s,dt) {
     }
     const intent=moves.get(u), speed=mountedSpeed.get(u)??0;
     if (!intent && !speed) continue;
-    const stopping=speed*speed/20;
-    const goal=intent??{x:u.x+stopping*Math.sin(u.heading),z:u.z+stopping*Math.cos(u.heading),budget:0};
-    goal.limit=goal.budget/dt;
-    // At the normal tick a rider travels less than a radius. For large public
-    // step() calls also sweep hard contacts, which final separation cannot see.
-    const swept=dt*Math.max(speed,goal.limit)>cavalry.radius
-      ? neighbors(u,Math.min(W+H,dt*Math.max(speed,goal.limit)+2)).filter(other=>{
-        const ally=membership.get(other.id)?.group;
-        return other.team!==u.team || (other.squad!==u.squad && (ally?.rigid || ally?.fighting));
-      }) : [];
-    const fits=(from,to)=>passageFits(s,from,to,cavalry.radius) && swept.every(other=>
-      !pathsCollide({...from,type:'cavalry'},to,other,other));
-    moves.set(u,mountedStep(u,speed,goal,dt,fits));
+    const goal=intent??{bearing:u.heading,remaining:speed*speed/20,budget:0};
+    const path=paths && [];
+    if (path) paths.set(u,path);
+    const fits=(from,to)=>passageFits(s,from,to,cavalry.radius);
+    moves.set(u,mountedStep(u,speed,goal,dt,fits,path));
   }
   const blockedRanks=stopBlockedRanks(moves,neighbors,membership,dt);
+  if (paths) sweepMountedContacts(s.units,dt,paths,moves,neighbors,membership,blockedRanks);
   for (const [unit,position] of moves) {
     const accepted=!(unit.stagger>0) && !blockedRanks.has(membership.get(unit.id)?.group);
     if (unit.type==='cavalry') {
       position.accepted=accepted;
-      position.dx=position.x-unit.x;
-      position.dz=position.z-unit.z;
+      position.dx=accepted ? position.x-unit.x : 0;
+      position.dz=accepted ? position.z-unit.z : 0;
       if (!accepted) interruptMomentum(unit,membership);
     }
     if (accepted) {
@@ -2881,13 +2944,14 @@ function fight(s,dt) {
     if (unit.type==='cavalry') {
       const move=moves.get(unit);
       if (move?.accepted) {
-        // Separation can erase propulsion along the proposed path. It cannot add any.
-        const distance=Math.hypot(move.dx,move.dz);
-        const lost=distance>1e-8 ? ((move.x-unit.x)*move.dx+(move.z-unit.z)*move.dz)/distance : 0;
-        const fraction=distance>1e-8 ? clamp(1-lost/distance,0,1) : 0;
-        move.speed*=fraction;
-        move.travelled*=fraction;
-        mountedSpeed.set(unit,move.speed);
+        // Project only the correction opposing the accepted chord onto its arc.
+        const chordSquared=move.dx*move.dx+move.dz*move.dz;
+        const correctionX=unit.x-move.x, correctionZ=unit.z-move.z;
+        const retained=chordSquared>1e-16
+          ? clamp(1+(correctionX*move.dx+correctionZ*move.dz)/chordSquared,0,1) : 0;
+        move.retainedSpeed=move.speed*retained;
+        move.retainedTravel=move.travelled*retained;
+        mountedSpeed.set(unit,move.retainedSpeed);
         if (member?.group.state.charge) recordChargeMotion(s,member.group,unit,move);
       }
     }

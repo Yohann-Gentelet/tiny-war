@@ -207,13 +207,13 @@ test('deleting a linked squad removes its orders but preserves the other squad a
 });
 
 test('development steering exposes its own turn limit without altering mounted motion',async()=>{
-  const reply=await request(serveDevelopment,'/dist/mounted-motion.js?v=cavalry1');
+  const reply=await request(serveDevelopment,'/dist/mounted-motion.js?v=movement2');
   assert.equal(reply.status,200);
   const {mountedStep}=await import('data:text/javascript;base64,'+Buffer.from(reply.body).toString('base64'));
   const {mountedStep:original}=await import('../../dist/mounted-motion.js');
-  const args=[{x:0,z:0,heading:0},3,{x:10,z:0,limit:4},.05,()=>true];
+  const args=[{x:0,z:0,heading:0},3,{bearing:Math.PI/2,remaining:10,budget:.2},.05,()=>true];
   const observed=[];
-  assert.deepEqual(mountedStep(...args,(...data)=>observed.push(data)),original(...args));
+  assert.deepEqual(mountedStep(...args,undefined,(...data)=>observed.push(data)),original(...args));
   assert.deepEqual(observed,[[0,0,0,1.5,1]]);
   assert.equal((await request(serveGame,'/dev/admin/cavalry-debug.js')).status,404);
   const app=(await request(serveDevelopment,'/dist/app.js')).body;

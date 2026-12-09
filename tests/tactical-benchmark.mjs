@@ -59,6 +59,7 @@ const cases=process.argv.includes('--extended')
   ? ['holding','marching','mixed'].flatMap(mode=>[100,300,600].map(count=>[count,mode]))
   : [[100,'holding'],[300,'holding'],[600,'holding'],[300,'mixed']];
 for (const [count,mode] of cases) {
+  if (mode==='mixed' && process.argv.includes('--without-cavalry')) continue;
   const measures=engines.map(()=>({times:[],sizes:[],runP95:[],outcomes:createHash('sha256')}));
   for (let run = -1; run < 5; run++) {
     for (let i=0;i<engines.length;i++) {

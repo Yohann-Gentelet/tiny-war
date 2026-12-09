@@ -64,8 +64,8 @@ export function developmentGame(source) {
       'for (const tower of s.towers) {\n    if (!towersUnlocked(s,tower)) continue;\n    const present=[false,false], claiming=[[],[]];'],
     ['const captureTime=Math.max(0,Math.min(dt,time-TOWER_UNLOCK_TIME));', 'const captureTime=dt;']
   ]) source=replaceRequired(source,before,after);
-  source=replaceRequired(source,'moves.set(u,mountedStep(u,speed,goal,dt,fits));',
-    'moves.set(u,mountedStep(u,speed,goal,dt,fits, cavalryObserver?.steering(u,goal)));');
+  source=replaceRequired(source,'moves.set(u,mountedStep(u,speed,goal,dt,fits,path));',
+    'moves.set(u,mountedStep(u,speed,goal,dt,fits,path,cavalryObserver?.steering(u,goal)));');
   source=replaceRequired(source,'  finishLinkedLegs(s,linkedMovements);',
     '  cavalryObserver?.sample(s,mountedSpeed,moves);\n  finishLinkedLegs(s,linkedMovements);');
   return instrumentCombat(source,replaceRequired)+`
@@ -77,8 +77,8 @@ export function setCavalryObserver(observer) {
 }
 
 function developmentMountedMotion(source) {
-  source=replaceRequired(source,'mountedStep(unit,speed,intent,dt,fits)',
-    'mountedStep(unit,speed,intent,dt,fits,observeTurn)');
+  source=replaceRequired(source,'mountedStep(unit,speed,intent,dt,fits,path)',
+    'mountedStep(unit,speed,intent,dt,fits,path,observeTurn)');
   return replaceRequired(source,'    const delta=Math.max',
     '    observeTurn?.(x,z,heading,speed/angularLimit,Math.sign(turn));\n    const delta=Math.max');
 }

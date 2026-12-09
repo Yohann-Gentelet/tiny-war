@@ -1,14 +1,14 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=cavalry1';
+  previewFormationResize} from './game.js?v=movement2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=cavalry1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=cavalry1';
-import {battlefield} from './art.js?v=cavalry1';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=cavalry1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=movement2';
+import {battlefield} from './art.js?v=movement2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=movement2';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=cavalry1';
+import {createOpponent} from './opponent.js?v=movement2';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);

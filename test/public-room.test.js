@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import test from 'node:test';
 import {hostOrders} from '../dist/duel-orders.js';
-import {CASTLE_Z, create, deploy, rallySquadKey, snapshot, step, upgrade} from '../dist/game.js?v=cavalry1';
+import {CASTLE_Z, create, deploy, rallySquadKey, snapshot, step, upgrade} from '../dist/game.js?v=movement2';
 
 globalThis.window = {};
 const {publicRoom} = await import('../dist/public-room.js');

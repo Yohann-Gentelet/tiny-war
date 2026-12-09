@@ -2,8 +2,8 @@ import {setCavalryObserver} from '../../dist/game.js';
 
 export const cavalryIndicators=[
   ['trail','Historique des trajectoires','#49e9ff'],
-  ['target','Positions cibles','#f9d66b'],
-  ['velocity','Vecteurs de vitesse','#9afa91'],
+  ['target','Conduite sur un pas','#f9d66b'],
+  ['velocity','Vitesse motrice','#9afa91'],
   ['turn','Rayons de braquage','#fb93ef'],
   ['charge','États de charge','#ffad72']
 ];
@@ -31,7 +31,10 @@ export function setCavalryDebug(indicators) {
 const observer={
   steering(unit,goal) {
     if (!enabled.target && !enabled.turn) return;
-    const data={goal};
+    const data={};
+    if (enabled.target && goal.localStep>0) data.guide={
+      x:unit.x,z:unit.z,dx:Math.sin(goal.bearing)*goal.localStep,dz:Math.cos(goal.bearing)*goal.localStep
+    };
     intents.set(unit,data);
     if (enabled.turn) return (x,z,heading,radius,sign)=>{
       data.turn={x,z,heading,radius,sign};
@@ -48,12 +51,12 @@ const observer={
       if (!sample) samples.set(unit,sample={trail:[],last:-Infinity});
       const intent=intents.get(unit);
       intents.delete(unit);
-      sample.goal=intent?.goal;
+      sample.guide=intent?.guide;
       sample.turn=intent?.turn;
       if (enabled.velocity) {
         const move=moves.get(unit);
         sample.speed=move?.accepted ? speeds.get(unit)??0 : 0;
-        if (sample.speed) sample.bearing=Math.atan2(move.dx,move.dz);
+        if (sample.speed) sample.bearing=unit.heading;
       }
       if (enabled.trail && game.time-sample.last>=.15) {
         sample.trail.push({x:unit.x,z:unit.z,time:game.time});
@@ -79,9 +82,9 @@ function indicator(context,id,unit,sample) {
     for (const point of rest) context.lineTo(point.x,point.z);
     context.lineTo(x,z);
   }
-  if (id==='target' && sample.goal) {
-    const {x:gx,z:gz}=sample.goal;
-    line(context,x,z,gx,gz);
+  if (id==='target' && sample.guide) {
+    const guide=sample.guide, gx=guide.x+guide.dx, gz=guide.z+guide.dz;
+    line(context,guide.x,guide.z,gx,gz);
     line(context,gx-.5,gz,gx+.5,gz);
     line(context,gx,gz-.5,gx,gz+.5);
   }
