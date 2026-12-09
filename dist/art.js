@@ -301,8 +301,10 @@ function battlefieldEffects(renderer,enemyColor,fogColor,flowerLight) {
  const flowerPixels=new T.Points(new T.BufferGeometry(),new T.ShaderMaterial({
    uniforms:{fieldDepth:uniforms.fieldDepth,pixel:uniforms.pixel,flowerLight:{value:flowerLight}},
    vertexColors:true,
+   transparent:true,
+   depthWrite:false,
    vertexShader:`
-     varying vec3 bloomColor;
+     varying vec4 bloomColor;
      void main() {
        bloomColor=color;
        gl_PointSize=1.0;
@@ -313,10 +315,10 @@ function battlefieldEffects(renderer,enemyColor,fogColor,flowerLight) {
      uniform sampler2D fieldDepth;
      uniform vec2 pixel;
      uniform vec3 flowerLight;
-     varying vec3 bloomColor;
+     varying vec4 bloomColor;
      void main() {
        if (gl_FragCoord.z>texture2D(fieldDepth,gl_FragCoord.xy*pixel).r+0.00001) discard;
-       gl_FragColor=vec4(bloomColor*flowerLight,1.0);
+       gl_FragColor=vec4(bloomColor.rgb*flowerLight,bloomColor.a);
        #include <colorspace_fragment>
      }
    `
@@ -790,9 +792,8 @@ const leaves=[
    }
    if (!blooms.length) return;
    const {geometry:pixels}=effects.flowerPixels;
-   for (const name of ['position','color']) {
-     pixels.setAttribute(name,new T.BufferAttribute(new Float32Array(3*blooms.length),3).setUsage(T.DynamicDrawUsage));
-   }
+   pixels.setAttribute('position',new T.BufferAttribute(new Float32Array(3*blooms.length),3).setUsage(T.DynamicDrawUsage));
+   pixels.setAttribute('color',new T.BufferAttribute(new Float32Array(4*blooms.length),4).setUsage(T.DynamicDrawUsage));
    addMeadowPlants('Wildflowers',wildflowerShape,meadowMaterial(),blooms,({x,z})=>{
      // Keep a regional color bias while giving each bloom its own color.
      const warmth=.25*T.MathUtils.clamp(perlin(flowerSeed^0x692df118,x,z,59),-.5,.5);
@@ -1373,11 +1374,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        plantBounds.center.set(x,y,z);
        if (!meadowFrustum.intersectsSphere(plantBounds)) continue;
        const plantScale=scale*(1+1.2*lod);
+       const distanceOpacity=pixels ? 1-.7*lod : 1;
        // Stagger the switch across blooms to avoid a band of flowers changing at once.
        if (pixels && lod>=.70+.17*heading/(2*Math.PI)) {
          if (rank<density) {
            pixelPositions.setXYZ(pixelCount,x,y+wildflowerHeadHeight*plantScale,z);
-           pixelColors.setXYZ(pixelCount,color.r,color.g,color.b);
+           pixelColors.setXYZW(pixelCount,color.r,color.g,color.b,distanceOpacity);
            pixelCount++;
          }
          continue;
@@ -1388,7 +1390,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        dummy.updateMatrix();
        mesh.setMatrixAt(count,dummy.matrix);
        mesh.setColorAt(count,color);
-       opacity.setX(count,coverage);
+       opacity.setX(count,coverage*distanceOpacity);
        count++;
      }
      mesh.count=count;
