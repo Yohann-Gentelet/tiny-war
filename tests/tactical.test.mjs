@@ -3,7 +3,7 @@ import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=field-growth1';
+import {step as stepHostGame} from '../dist/game.js?v=squad-composition1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
@@ -1320,12 +1320,14 @@ for (const formation of ['free','line']) {
     assert.ok(result.ok);
     assert.equal(result.squadId,undefined);
     assert.equal(game.squads.length,2);
+    assert.ok(game.squads.every(squad=>!squad.fromMerge));
     for (let i=0;i<420 && game.squads.length===2;i++) {
       assert.deepEqual(aUnits.map(({x,z})=>({x,z})),positions);
       tick(game,1);
     }
     assert.equal(game.squads.length,1);
     assert.equal(game.squads[0].ids.length,20);
+    assert.equal(snapshot(game).squads[0].fromMerge,true);
     assert.ok(bUnits.every(unit=>unit.hold));
     assert.deepEqual(game.pendingMerges,[]);
   });

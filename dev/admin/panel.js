@@ -1,9 +1,10 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
 import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
+import {MINUTES_PER_DAY,timeOfDay} from '../../dist/day-night.js';
 import {battlefieldBounds} from '../../dist/terrain.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
-import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, takeManualControl} from './session.js';
+import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeOfDay, setTimeScale, takeManualControl} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
@@ -61,6 +62,17 @@ panel.innerHTML=`
         <option value="1">×1 · normale</option><option value="2">×2</option><option value="3">×3</option>
         <option value="4">×4</option><option value="5">×5</option>
       </select></label>
+      <label for="dev-day-time">Heure du jour</label>
+      <div class="dev-row dev-day-time">
+        <input id="dev-day-time" type="range" min="0" max="${MINUTES_PER_DAY-1}" step="1">
+        <span id="dev-day-clock"></span>
+      </div>
+      <div class="dev-row" role="group" aria-label="Heures prédéfinies">
+        <button type="button" data-day-minute="360">Aube</button>
+        <button type="button" data-day-minute="720">Midi</button>
+        <button type="button" data-day-minute="1080">Crépuscule</button>
+        <button type="button" data-day-minute="0">Minuit</button>
+      </div>
     </fieldset>
     <fieldset>
       <legend>Plateau</legend>
@@ -161,11 +173,21 @@ function updateManualOrders(game) {
   actionButtons.get('order').disabled=!selected || (!field('target-row').hidden && !targets.length);
 }
 
+function updateDayClock(game) {
+  const minute=Math.round(timeOfDay(game))%MINUTES_PER_DAY;
+  const time=[Math.floor(minute/60),minute%60].map(part=>String(part).padStart(2,'0')).join(':');
+  const slider=field('day-time');
+  slider.value=minute;
+  slider.setAttribute('aria-valuetext',time);
+  field('day-clock').textContent=time;
+}
+
 function refresh() {
   const session=developmentSession();
   if (!session) return;
   const {game,solo,manual,waveDelay}=session;
   field('time-scale').value=String(session.timeScale);
+  updateDayClock(game);
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
@@ -264,6 +286,13 @@ field('controlled').onchange=()=>{setControlledTeam(Number(value('controlled')))
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
 field('time-scale').onchange=()=>{setTimeScale(Number(value('time-scale'))); refresh();};
+function changeDayTime(minute) {
+  if (setTimeOfDay(minute)) updateDayClock(developmentSession().game);
+}
+field('day-time').oninput=()=>changeDayTime(number('day-time'));
+for (const button of panel.querySelectorAll('[data-day-minute]')) {
+  button.onclick=()=>changeDayTime(Number(button.dataset.dayMinute));
+}
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
 for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   const session=developmentSession();

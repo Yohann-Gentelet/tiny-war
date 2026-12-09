@@ -19,6 +19,9 @@
 .tiny-dev label { display: grid; gap: 3px; }
 .tiny-dev .dev-row { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
 .tiny-dev .dev-row > label { flex: 1 1 100px; min-width: 0; }
+.tiny-dev .dev-day-time { align-items: center; }
+.tiny-dev .dev-day-time input { flex: 1; accent-color: #d7edbd; }
+.tiny-dev .dev-day-time span { font-variant-numeric: tabular-nums; }
 .tiny-dev .dev-check { display: flex; align-items: center; gap: 6px; }
 .tiny-dev button, .tiny-dev input, .tiny-dev select {
   min-width: 0;

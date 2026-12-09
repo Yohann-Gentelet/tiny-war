@@ -4,12 +4,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
+import {timeOfDay} from '../../dist/day-night.js';
 import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
 import {hostOrders} from '../../dist/duel-orders.js';
 import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
-import {bindControlledTeam, controlOpponent, developmentSession, recordMatch, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, simulationSteps, takeManualControl} from './session.js';
+import {bindControlledTeam, controlOpponent, developmentSession, recordMatch, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeOfDay, setTimeScale, simulationSteps, takeManualControl} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -231,6 +232,37 @@ test('time controls pause, slow and accelerate fixed simulation steps without re
   recordMatch(create());
   assert.equal(developmentSession().timeScale,1);
   assert.equal(developmentSession().game.devTimeScale,1);
+});
+
+test('time-of-day controls update paused snapshots and advance with match time',async()=>{
+  const game=create({mapSeed:123});
+  recordMatch(game);
+  step(game,10);
+  assert.ok(setTimeScale(0));
+  const original=snapshot(game);
+  const response=await request(serveDevelopment,'/dist/guest-playback.js');
+  const {createGuestPlayback}=await import('data:text/javascript;base64,'+Buffer.from(response.body).toString('base64'));
+  const playback=createGuestPlayback();
+  playback.push(original);
+  playback.sample(0);
+
+  assert.ok(setTimeOfDay(1439));
+  const next=JSON.parse(JSON.stringify(snapshot(game)));
+  assert.equal(next.time,original.time);
+  assert.equal(next.map.seed,original.map.seed);
+  assert.equal(simulationSteps(game),0);
+  playback.push(next);
+  assert.equal(timeOfDay(playback.sample(100)),1439);
+  assert.equal(setTimeOfDay(1440),false);
+  assert.equal(timeOfDay(game),1439);
+
+  assert.ok(setTimeScale(1));
+  step(game,5);
+  assert.equal(timeOfDay(game),5);
+  const rematch=create({mapSeed:123});
+  recordMatch(rematch);
+  assert.equal(rematch.dayStart,undefined);
+  assert.equal(timeOfDay(rematch),timeOfDay(original)-12);
 });
 
 test('development guest playback handles pause and accelerated snapshots',async()=>{
