@@ -2,12 +2,14 @@ import {formations, supportsFormation} from '../../dist/formations.js';
 import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
 import {MINUTES_PER_DAY,timeOfDay} from '../../dist/day-night.js';
 import {battlefieldBounds} from '../../dist/terrain.js';
+import {setSnowCover,setWeather,snowCoverAt,weatherKinds} from '../../dist/weather.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeOfDay, setTimeScale, takeManualControl} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
+const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',snow:'Neige'};
 const panel=document.createElement('details');
 panel.className='tiny-dev';
 panel.innerHTML=`
@@ -63,7 +65,7 @@ panel.innerHTML=`
         <option value="4">×4</option><option value="5">×5</option>
       </select></label>
       <label for="dev-day-time">Heure du jour</label>
-      <div class="dev-row dev-day-time">
+      <div class="dev-row dev-slider">
         <input id="dev-day-time" type="range" min="0" max="${MINUTES_PER_DAY-1}" step="1">
         <span id="dev-day-clock"></span>
       </div>
@@ -72,6 +74,19 @@ panel.innerHTML=`
         <button type="button" data-day-minute="720">Midi</button>
         <button type="button" data-day-minute="1080">Crépuscule</button>
         <button type="button" data-day-minute="0">Minuit</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Météo</legend>
+      <label>Conditions<select id="dev-weather">
+        <option value="auto">Automatique</option>
+        ${weatherKinds.map(kind=>`<option value="${kind}">${weatherNames[kind]}</option>`).join('')}
+      </select></label>
+      <p>Température de la manche <span id="dev-temperature"></span></p>
+      <label for="dev-snow-cover">Enneigement</label>
+      <div class="dev-row dev-slider">
+        <input id="dev-snow-cover" type="range" min="0" max="100" step="1" value="0">
+        <span id="dev-snow-depth">0 %</span>
       </div>
     </fieldset>
     <fieldset>
@@ -182,12 +197,26 @@ function updateDayClock(game) {
   field('day-clock').textContent=time;
 }
 
+function updateWeather(game) {
+  const {kind,automatic,temperature}=game.weather;
+  const select=field('weather');
+  select.value=automatic ? 'auto' : kind;
+  select.options[0].textContent=automatic ? `Automatique · ${weatherNames[kind]}` : 'Automatique';
+  field('temperature').textContent=`${temperature} °C`;
+  const cover=Math.round(snowCoverAt(game)*100), percent=`${cover} %`;
+  const slider=field('snow-cover');
+  slider.value=cover;
+  slider.setAttribute('aria-valuetext',percent);
+  field('snow-depth').textContent=percent;
+}
+
 function refresh() {
   const session=developmentSession();
   if (!session) return;
   const {game,solo,manual,waveDelay}=session;
   field('time-scale').value=String(session.timeScale);
   updateDayClock(game);
+  updateWeather(game);
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
@@ -290,6 +319,14 @@ function changeDayTime(minute) {
   if (setTimeOfDay(minute)) updateDayClock(developmentSession().game);
 }
 field('day-time').oninput=()=>changeDayTime(number('day-time'));
+field('weather').onchange=()=>{
+  const game=developmentSession()?.game;
+  if (game && setWeather(game,value('weather'))) updateWeather(game);
+};
+field('snow-cover').oninput=()=>{
+  const game=developmentSession()?.game;
+  if (game && setSnowCover(game,number('snow-cover')/100)) updateWeather(game);
+};
 for (const button of panel.querySelectorAll('[data-day-minute]')) {
   button.onclick=()=>changeDayTime(Number(button.dataset.dayMinute));
 }

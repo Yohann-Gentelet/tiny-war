@@ -1,15 +1,15 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=squad-composition1';
+  previewFormationResize} from './game.js?v=weather-clear1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-composition1';
-import {battlefield} from './art.js?v=flower-fade1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=weather-clear1';
+import {battlefield} from './art.js?v=weather-clear1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=squad-composition1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=weather-clear1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=squad-composition1';
+import {createOpponent} from './opponent.js?v=weather-clear1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
 

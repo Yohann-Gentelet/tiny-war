@@ -2,6 +2,8 @@
 
 A pixelated Three.js castle duel. Choose **Play against AI** to command blue against a computer-controlled red castle. For multiplayer, create a room, send the invite to a friend and keep the host tab open during the match.
 
+[Weather and temperature guide](docs/weather.md) covers automatic forecasts, snow buildup, visual effects, and the development controls.
+
 ## Hosting
 
 Serve the contents of `dist/` over HTTPS for the public game. The public client uses PeerJS Cloud for signaling and WebRTC for gameplay. Both players need a network that allows a WebRTC connection. GitHub Pages can serve the contents of `dist/` from the root of a publishing branch.
