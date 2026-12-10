@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=troop-status1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=audio-settings1"></head><body>
 <main>
 <header class="match-hud">
   <div class="match-identity">
@@ -90,4 +90,18 @@
     <p>Right-click or touch and hold a squad for its actions. Right-drag to turn a squad. Ctrl + right-drag to resize a formation with ranks. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
   </details>
 </dialog>
-<script type="module" src="app.js?v=ai-teams1"></script></body></html>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
+  <h2 id="settings-title">Settings</h2>
+  <fieldset id="audio-settings">
+    <legend>Audio</legend>
+    <label class="audio-mute"><input name="muted" type="checkbox"> Mute all sound</label>
+    <label class="audio-level">Master volume <output aria-hidden="true">100%</output><input name="master" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Ambient wind <output aria-hidden="true">100%</output><input name="wind" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Rain <output aria-hidden="true">100%</output><input name="rain" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Thunder <output aria-hidden="true">100%</output><input name="thunder" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Wind in trees <output aria-hidden="true">100%</output><input name="trees" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
+  </fieldset>
+</dialog>
+<script type="module" src="app.js?v=wind-waves1-river-reflections1-channel-flow1-river-snow1-stereo-pan1-arrow-whistle2-unit-rings1-low-poly-troops1-cavalry-animation2-infantry-animation2-militia1-river-audio1"></script></body></html>

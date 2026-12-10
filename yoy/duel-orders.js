@@ -2,9 +2,9 @@ import {
   attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=storm-forecast1';
+} from './game.js?v=combat-audio1-river-reflections1';
 
-export const RULES_VERSION = 38;
+export const RULES_VERSION = 43;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),

@@ -1,6 +1,37 @@
 const transitionSeconds=6;
 const blendFields=['cloudCover','cloudShadow','overcast','rain','stormRain','snow'];
 
+const downwind=[.8,.6], crosswind=[-.6,.8], windSpeed=9;
+const gustFront={along:.085,bend:.9,bendAcross:.05,bendAlong:.027,low:-.4,high:.95};
+const gustStrength={base:.72,variation:.28,along:.031,across:.058};
+
+export function windGustAt(x,z,seconds) {
+ const travel=x*downwind[0]+z*downwind[1]-windSpeed*seconds;
+ const across=x*crosswind[0]+z*crosswind[1];
+ const front=Math.sin(gustFront.along*travel+gustFront.bend*Math.sin(gustFront.bendAcross*across+gustFront.bendAlong*travel));
+ const progress=Math.max(0,Math.min(1,(front-gustFront.low)/(gustFront.high-gustFront.low)));
+ const strength=gustStrength.base+gustStrength.variation*Math.sin(gustStrength.along*travel-gustStrength.across*across);
+ return progress*progress*(3-2*progress)*strength;
+}
+
+// Match windGustAt so the audio and vegetation use the same moving fronts.
+export const battlefieldWindGLSL=`
+ uniform float windTime;
+ const vec2 downwind=vec2(${downwind.join(',')}), crosswind=vec2(${crosswind.join(',')});
+
+ vec2 windAt(vec2 root) {
+   float travel=dot(root,downwind)-${windSpeed.toFixed(1)}*windTime;
+   float across=dot(root,crosswind);
+   // Curve the advancing gust fronts and break up their strength across the field.
+   float front=sin(${gustFront.along}*travel+${gustFront.bend}*sin(${gustFront.bendAcross}*across+${gustFront.bendAlong}*travel));
+   float gust=smoothstep(${gustFront.low},${gustFront.high},front);
+   float strength=${gustStrength.base}+${gustStrength.variation}*sin(${gustStrength.along}*travel-${gustStrength.across}*across);
+   float eddy=sin(0.32*travel+0.23*across);
+   return downwind*(0.12+0.76*gust*strength+eddy*(0.02+0.036*gust))
+     +crosswind*(0.09*gust*sin(0.12*travel-0.12*across));
+ }
+`;
+
 function lightningStrokeGap(random) {
  // Sample the measured lognormal spread, with a lower limit that keeps pulses visible between frames.
  const normal=Math.sqrt(-2*Math.log1p(-random()))*Math.cos(2*Math.PI*random());
@@ -15,7 +46,8 @@ export function createLightningTimeline(seed=0) {
  }
 
  let nextAt=3+6*random();
- return elapsed=>{
+ return (elapsed,onStrike)=>{
+   let startedAt;
    while (elapsed>=nextAt) {
      strike++;
      const bearing=2*Math.PI*random(), radius=.28+.94*Math.sqrt(random());
@@ -23,6 +55,7 @@ export function createLightningTimeline(seed=0) {
 
      const roll=random(), count=roll<.2 ? 1 : roll<.48 ? 2 : 3;
      let at=nextAt;
+     startedAt=at;
      strokes=[];
      for (let i=0;i<count;i++) {
        if (i>0) at+=lightningStrokeGap(random);
@@ -30,6 +63,8 @@ export function createLightningTimeline(seed=0) {
      }
      nextAt+=5+Math.min(20,-7*Math.log1p(-random()));
    }
+   // Report the onset even when a frame did not sample any of the visible pulses.
+   if (startedAt!==undefined) onStrike?.(source,elapsed-startedAt);
    const stroke=strokes.findLast(({at})=>at<=elapsed);
    if (!stroke) return null;
    const progress=(elapsed-stroke.at)/stroke.duration;

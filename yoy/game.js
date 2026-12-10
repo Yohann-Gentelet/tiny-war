@@ -1,7 +1,7 @@
 import {assignSlots, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
   rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
 import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage4';
-import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,generateMap,onBattlefield,towerScale} from './terrain.js?v=field-growth1';
+import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,generateMap,onBattlefield,towerScale} from './terrain.js?v=river-reflections1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
 
@@ -1896,19 +1896,21 @@ function separateUnits(s,membership) {
   const cellSize=3, columns=Math.ceil(2*halfWidth/cellSize)+1;
   const cellX=x=>Math.floor((x+halfWidth)/cellSize);
   const cellZ=z=>Math.floor((z+halfDepth)/cellSize);
-  let candidates=units;
+  const entries=units.map(unit=>({unit,radius:radiusOf(unit)}));
+  const cells=new Map();
+  let candidates=entries;
   for (let pass=0;pass<20;pass++) {
-    const cells=new Map();
     const tolerance=pass<6 ? 1e-6 : .0005;
     let overlap=false, closeContacts;
-    for (const unit of candidates) {
-      const column=cellX(unit.x), row=cellZ(unit.z), radius=radiusOf(unit);
+    for (const entry of candidates) {
+      const {unit,radius}=entry;
+      const column=cellX(unit.x), row=cellZ(unit.z);
       for (let r=row-1;r<=row+1;r++) for (let c=column-1;c<=column+1;c++) {
         const nearby=cells.get(r*columns+c);
-        if (!nearby) continue;
-        for (const other of nearby) {
+        if (!nearby?.length) continue;
+        for (const {unit:other,radius:otherRadius} of nearby) {
           let dx=unit.x-other.x, dz=unit.z-other.z;
-          let clearance=radius+radiusOf(other);
+          let clearance=radius+otherRadius;
           const distanceSq=dx*dx+dz*dz;
           if (distanceSq>=(clearance-tolerance)**2) continue;
           const allies=unit.team===other.team && unit.squad!==other.squad;
@@ -1951,7 +1953,7 @@ function separateUnits(s,membership) {
             Object.assign(unit,unitPush);
             overlap=true;
           }
-          if (share<1 && elevationPace(s.map,other,otherPush,radiusOf(other))) {
+          if (share<1 && elevationPace(s.map,other,otherPush,otherRadius)) {
             Object.assign(other,otherPush);
             overlap=true;
           }
@@ -1959,16 +1961,17 @@ function separateUnits(s,membership) {
       }
       const key=cellZ(unit.z)*columns+cellX(unit.x);
       const cell=cells.get(key);
-      if (cell) cell.push(unit);
-      else cells.set(key,[unit]);
+      if (cell) cell.push(entry);
+      else cells.set(key,[entry]);
     }
     if (!overlap) break;
-    for (const unit of candidates) keepOnGround(s,unit);
+    for (const {unit} of candidates) keepOnGround(s,unit);
     if (pass===5) {
       if (!closeContacts) break;
       // Only refine the crowded part of a crossing after the usual collision passes.
-      candidates=units.filter(unit=>closeContacts.has(cellZ(unit.z)*columns+cellX(unit.x)));
+      candidates=entries.filter(({unit})=>closeContacts.has(cellZ(unit.z)*columns+cellX(unit.x)));
     }
+    for (const cell of cells.values()) cell.length=0;
   }
 }
 
@@ -2661,6 +2664,19 @@ function opposingFormation(group,bySquad,neighbors) {
 function fight(s,dt) {
   const passive=s.passiveCombat===true;
   const mergePlans=planMerges(s);
+  const firstNewArrow=s.arrows.length;
+  let sounds;
+  function sound(kind,x,z,material) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    // Keep distinct locations audible without sending every contact in a crowded rank.
+    const key=`${kind}:${material}:${Math.floor(x/4)}:${Math.floor(z/4)}`;
+    sounds??=new Map();
+    if (!sounds.has(key)) sounds.set(key,{kind,x,z,material});
+  }
+  function armorSound(unit) {
+    if (carriesShield(unit)) return 'wood';
+    return unit.militia || unit.type==='archer' || unit.role==='engineer' ? 'cloth' : 'metal';
+  }
   if (!passive) defendCastles(s);
   const damage=new Map(), bases=[{total:0,qualified:0},{total:0,qualified:0}];
   const moves=new Map(), neighbors=unitNeighbors(s), unitsById=new Map(s.units.map(unit=>[unit.id,unit]));
@@ -2897,6 +2913,7 @@ function fight(s,dt) {
         } else {
           const bonus=u.type==='cavalry' && foe?.type==='archer' && !wall ? stats.archerBonus : 0;
           strike(target.id??null,1-u.team,stats.attack+bonus,!u.militia,true);
+          sound('melee',target.x,target.z,wall ? 'wood' : foe ? armorSound(foe) : 'stone');
           if (foe && !wall) roleHit(s,u,foe,nearby,(id,enemy,amount)=>strike(id,enemy,amount,!u.militia,true));
         }
       }
@@ -2913,16 +2930,33 @@ function fight(s,dt) {
   for (const [unit,position] of moves) {
     if (!(unit.stagger>0) && !blockedRanks.has(membership.get(unit.id)?.group)) Object.assign(unit,position);
   }
+  for (let index=firstNewArrow;index<s.arrows.length;index++) {
+    const arrow=s.arrows[index];
+    sound('arrowRelease',arrow.x,arrow.z);
+  }
   s.arrows=s.arrows.filter(arrow=>{
     if (s.time+timeTolerance<arrow.end) return true;
+    let material='earth';
     if (!arrow.missed) {
       const unit=unitsById.get(arrow.target);
-      const target=unit ? shieldTarget(arrow,unit,escorts).id : arrow.target;
+      const defender=unit && shieldTarget(arrow,unit,escorts);
+      const target=defender?.id??arrow.target;
+      if (defender) material=armorSound(defender);
+      else if (target===null) material='stone';
+      else if (s.barricades.some(wall=>wall.id===target)) material='wood';
       const source=arrow.source===undefined ? undefined : {id:arrow.source,squad:arrow.sourceSquad,team:arrow.team};
       strike(target,1-arrow.team,arrow.damage,arrow.qualified!==false,false,source);
     }
+    sound('arrowLanding',arrow.toX,arrow.toZ,material);
     return false;
   });
+  // Guests render behind the host. Carry recent contacts through the ordinary snapshots.
+  if (sounds || s.combatSounds) {
+    const history=(s.combatSounds??[]).filter(batch=>s.time-batch.time<.5);
+    if (sounds) history.push({time:s.time,events:[...sounds.values()]});
+    if (history.length) s.combatSounds=history;
+    else delete s.combatSounds;
+  }
   const dealt=[0,0];
   for (const u of s.units) {
     const impact=damage.get(u.id);
