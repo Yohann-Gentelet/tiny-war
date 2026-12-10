@@ -23,7 +23,7 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 
 ## Movement contract
 
-Before creating or modifying a unit type or formation, read and follow the [movement contract for future units and formations](docs/tactical-system/06-architecture-technique.md#contrat-de-déplacement-pour-les-futures-unités-et-formations).
+Before creating or modifying a unit type or formation, read and follow the [movement engine architecture and contract](docs/design/movement-engine-architecture.md).
 
 For changes that affect movement, verify the affected guarantees through public orders and host simulation. Reuse the existing witnesses where they cover the changed unit or formation and add focused coverage for any new behavior or movement envelope. See the [coverage limits](docs/design/movement-engine-consolidation-plan.md#couverture-des-extensions-du-contrat).
 
