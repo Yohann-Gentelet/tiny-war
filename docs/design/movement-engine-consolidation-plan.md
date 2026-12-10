@@ -1,6 +1,6 @@
 # Tiny War — Plan de consolidation du moteur de déplacement
 
-**10 décembre 2026 · Phases 0 et 1 validées par Bryan · Les deux écarts B et F ont été corrigés. Phase 2 soumise à sa validation.** [Bilan du freinage et de l’arrivée commune](#bilan-du-freinage-et-de-larrivée-commune)
+**Phases 0 à 2 validées par Bryan · Bilan de phase 3 soumis à validation.** [Matrice après phase 3](#matrice-après-phase-3)
 
 Le chantier vise à faire suivre au cavalier une consigne de déplacement commune, avec son accélération et son braquage propres, puis à vérifier ce qu’il reste des défauts de formation, de traversée et d’arrêt. Ce document porte les décisions, la matrice et les validations du chantier. L’audit conserve les reproductions détaillées. [Audit cavalerie, §§ 2 à 6](cavalry-implementation-audit.md) · [Plan initial](cavalry-implementation-plan.md) · [Conception fonctionnelle](tiny-war-cavalry-design.md) · [Architecture tactique](../tactical-system/06-architecture-technique.md)
 
@@ -316,6 +316,46 @@ Les témoins C et G conservent leur rôle de non-régression. Un changement de l
 | Conflit géométrique, queue ou reprise (C, G) | Identifier l’écart entre chemin virtuel accepté et positions physiques. Traiter une perte de continuité du trajet à règle d’étape constante. Un changement de la condition collective de ralliement relève de Bryan. | S à une et deux files, perte de tête, demi-tour, arrêt court, bord, étapes serrées et détour interrompu. Vérifier rangs arrière **dans** le virage, côté des files, absence de coupe d’obstacle, ordre conservé, anneau borné et retour au centre demandé. |
 
 **Clôture.** Pour chaque correction, fournir le scénario qui échouait **après** la phase 2, le résultat apparié du correctif et les témoins voisins. Conserver la séparation physique et le rendu ordinaire pendant les mesures. Une baisse du nombre d’inversions obtenue au prix d’un blocage, d’une perte de rang ou d’une moindre réactivité échoue à la recette. Inscrire les limites et les décisions de Bryan dans la matrice, présenter les commits par cause et s’arrêter.
+
+### Bilan de phase 3
+
+Bryan a validé la phase 2 et autorisé D, E, F et H sur `codex/consolidation-deplacement`. La comparaison part du commit validé `c523a15`. Le commit `3a1c1fa` traite les places en rotation et le repos de la Ligne. Le commit `1fc9a79` traite le guidage et le rythme des traversées montées et ajoute les témoins.
+
+#### Matrice après phase 3
+
+| Réf. | Verdict | Mesures et cause |
+|---|---|---|
+| D | **Partiellement résolu.** | En Libre → Ligne, les observations de faible déplacement avec fort changement de cap passent de **168 à 92** pendant la reformation et restent à zéro après. Elle finit à 5,20 s au lieu de 5,40 s au temps de match, avec zéro réaffectation après l’affectation initiale et une erreur maximale de rang de 0,05968 → 0,06000 tuile. Sur une place fixe, le cavalier freine pour entrer dans la tolérance de formation existante de 0,06 tuile. Sur un pivot, la vitesse de suivi vient du déplacement de la place sur le pas. La mesure exige le même membre, le même patron et la même trace. Le témoin de pivot sur place compare cette consigne à la vitesse mesurée sur les rangs extérieurs. Les changements de cap encore observés pendant la reformation restent visibles. |
+| E | **Partiellement résolu.** | Le signe latéral pouvait basculer au voisinage de l’axe d’un allié, et sa contribution disparaissait brusquement quand l’allié passait derrière. Le lissage de ces deux transitions fait passer les inversions de 35 à 25 lors du rejeu intermédiaire. Mesurer ensuite l’erreur face à la place du serpentin, avec son offset, évite qu’un écart demandé soit compté comme retard de rang. Le total final est de **17 inversions sur 2 072 paires de pas**, contre 35 sur 2 480. Parmi les 17, 14 coïncident avec un changement d’offset, 6 avec une correction de contact, 2 avec un changement de statut de rang et 2 avec une transition de guidage. Ces ensembles se recouvrent. Le pic de variation du vecteur local passe de 0,20287 à 0,17674 tuile. |
+| F | **Résolu sur le repos et les reprises testés.** | Sur les 120 derniers pas en Ligne, les quatre maxima passent de **0,06590 tuile cumulée, 0,00116 tuile par pas, 0,15 rad par pas et 0,03739 tuile/s à zéro**. Libre et Colonne donnent également zéro. Tous les cavaliers de Ligne entrent en `waiting` à 7,20 s dans les deux versions. Le dernier mouvement mesuré passe d’au moins 32,00 s à 17,30 s. La conduite vers une place fixe d’une Ligne arrivée utilise la tolérance de 0,006 tuile déjà utilisée en Colonne. Dans la scène historique, l’erreur finale maximale passe de 0,00353 à 0,00600 tuile. Les deux arrivées communes de phase 2 passent toujours. |
+| H | **Partiellement résolu.** | Les deux dépassements gagnent 0,30 s après l’entrée à moins de 4 tuiles. La progression minimale mesurée reste de 0,61750 tuile par demi-seconde. À `z=49`, l’infanterie est à 19,43650 lors du dépassement et le seuil historique `z > 20` reste en échec. À `z=45`, le seuil reste satisfait. L’acceptation du retard résiduel à `z=49` relève de Bryan. |
+
+#### Décomposition des trajets
+
+Le relevé utilise des pas de 50 ms. L’approche va de l’ordre à la première entrée dans un passage, le passage de cette entrée à la dernière sortie et la récupération de cette sortie à l’obtention conjointe de `waiting` et d’une erreur de place d’au plus 0,06 tuile pour les cavaliers observés. L’arrivée cohésive de H est un autre repère. Elle mesure les deux centres à moins de 0,20 tuile de leur but avec la cohésion acquise.
+
+| Scène | Approche · avant → après | Passage · avant → après | Récupération · avant → après | Total · avant → après |
+|---|---:|---:|---:|---:|
+| Deux Colonnes et Libre tenue · témoin instrumenté | 1,70 → 1,70 s | 9,90 → 9,90 s | 5,40 → 4,15 s | 17,00 → 15,75 s |
+| Dépassement depuis `z=49` | 5,80 → 5,80 s | 5,25 → 5,25 s | 0,45 → 1,25 s | 11,50 → 12,30 s |
+| Dépassement depuis `z=45` | 3,55 → 3,55 s | 6,00 → 6,00 s | 3,65 → 3,50 s | 13,20 → 13,05 s |
+
+| Départ | Entrée à moins de 4 tuiles · avant → après | Dépassement · avant → après | `z` de l’infanterie · avant → après | Arrivée cohésive · avant → après |
+|---|---:|---:|---:|---:|
+| 49 | 6,35 → 6,35 s | 8,35 → 8,05 s | 19,06600 → 19,43650 | 10,95 → 10,95 s |
+| 45 | 4,25 → 4,25 s | 6,40 → 6,10 s | 22,73775 → 23,10825 | 10,90 → 10,90 s |
+
+À 49, le retard historique de 0,55 s au dépassement reste entièrement acquis avant l’entrée à moins de 4 tuiles. L’intervalle entre cette entrée et le dépassement vaut désormais 1,70 s, comme sur `dfb8f36`. Sur la première demi-seconde, la Ligne montée parcourt 1,46073 tuile, avec une trajectoire identique en présence ou en l’absence de l’infanterie. La référence historique parcourt 1,90000 tuile. L’arrivée cohésive à 10,95 s conserve 0,45 s d’écart avec la référence historique. Le retour individuel aux places après la sortie s’allonge de 0,80 s face à la phase 2.
+
+Dans le banc à deux flancs, qui retient le dernier groupe arrivé dans les deux camps, le temps passe de 19,95 à **13,10 s**, soit encore 1,35 s au-delà des 11,75 s historiques. Le banc compte 36 survivants, zéro contact persistant et une erreur de rang finale de 0,00600 tuile. Le témoin instrumenté garde les Colonnes cohésives et mesure le décalage final du centre de la Libre tenue à 0,06752 → 0,07557 tuile. Le banc des passages successifs conserve 10,80 s et mesure une erreur finale de rang de 0,00810 → 0,01464 tuile. Le passage oblique et le détour rigide conservent leurs temps d’arrivée de 20,45 s et 16,40 s. Le banc de marche en Ligne conserve 9,00 s avec une erreur finale maximale de 0,00324 → 0,06000 tuile, à la limite du seuil de reformation.
+
+#### Vérifications de phase 3
+
+- **D et F.** Les témoins couvrent le pivot à l’arrêt et en marche, le redimensionnement, le trajet lié, le retardataire, la poussée et le nouvel ordre. Après réouverture de la barricade à 10 s, la Ligne effectue sa dernière translation mesurable à 31,70 s et reste au repos sur les 120 derniers pas. Le moteur de phase 2 bouge encore au dernier échantillon à 41,95 s. Le test vérifie la pose, le cap, la vitesse et l’arc. Une poussée déplace la Ligne sans lui attribuer de propulsion au pas du contact, puis elle peut reprendre sa place et repartir.
+- **E et H.** Les deux camps terminent les dix scènes montées. Le test de remplacement de l’ordre retire le croisement dès le pas suivant. Les deux départs du dépassement gardent le même scénario et l’assertion historique. La correction cible les contributions de guidage des cavaliers et la mesure d’erreur par rapport à leur place de passage.
+- **Témoins voisins.** 232 tests passent sous Node 24.22.3. Les neuf scènes appariées couvrent 4 844 pas et vérifient les états et instantanés avec et sans observation. Les poses des témoins de route en S et de réouverture en Colonne coïncident avec la phase 2 sur tous les pas. Le duel droit conserve le premier impact au pas 63 et 96/92 PV. Les verdicts des autres lignes restent ceux du bilan de phase 2.
+
+Pour rejouer la comparaison, extraire `c523a15` dans un dossier temporaire avec la commande de [reproduction](#reproduction), puis lancer `node tests/movement-comparison.mjs $base` et le banc monté avec ce dossier comme référence. Pour mesurer les durées de passage et de repos du tableau sur la phase 2, copier seulement `tests/movement-characterization.mjs` depuis `1fc9a79` dans l’archive, puis exécuter ce script depuis la racine du dépôt courant pour qu’il puisse lire la référence historique dans Git. [Banc de caractérisation](../../tests/movement-characterization.mjs) · [Témoins de contrat](../../tests/mounted-contract.test.mjs)
 
 ## Phase 4 — Valider le jeu et clôturer l’audit
 
