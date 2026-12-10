@@ -1,6 +1,6 @@
 # Tiny War — Plan de consolidation du moteur de déplacement
 
-**10 décembre 2026 · Phases 0 et 1 validées par Bryan · Correctifs de phase 2 vérifiés et soumis à sa validation.** [Bilan après correction](#bilan-après-correction-de-la-phase-2)
+**10 décembre 2026 · Phases 0 et 1 validées par Bryan · Les deux écarts B et F ont été corrigés. Phase 2 soumise à sa validation.** [Bilan du freinage et de l’arrivée commune](#bilan-du-freinage-et-de-larrivée-commune)
 
 Le chantier vise à faire suivre au cavalier une consigne de déplacement commune, avec son accélération et son braquage propres, puis à vérifier ce qu’il reste des défauts de formation, de traversée et d’arrêt. Ce document porte les décisions, la matrice et les validations du chantier. L’audit conserve les reproductions détaillées. [Audit cavalerie, §§ 2 à 6](cavalry-implementation-audit.md) · [Plan initial](cavalry-implementation-plan.md) · [Conception fonctionnelle](tiny-war-cavalry-design.md) · [Architecture tactique](../tactical-system/06-architecture-technique.md)
 
@@ -241,22 +241,60 @@ Le correctif `66eb6b626f2b7aca3398c3a8cb32f8f8fd6d3753` part de `054e49009f3788b
 |---|---|---|
 | Demi-tour, limite à 0,50000 tuile derrière le cavalier | Écart maximal et final de 0,99358. Progrès net de −0,49358. Arc retenu de 0,50000, vitesse finale nulle, ordre `rally`. | L’écart monte à 1,19172 au freinage puis descend sous 0,00000001. Progrès net de +0,50000. L’arc retenu de 2,12017 égale la somme des segments parcourus. Le cavalier atteint la zone en 1,40 s sur les 4 s disponibles et termine en `waiting` à vitesse nulle. |
 | Arrivée fixe en Libre, pas de 1 s puis 50 ms | Arrivée au 14e sous-pas à `z = 28,7`, arc de 1,30000. Vitesse retenue de 1,43875 puis translation de 0,05944. | Même sous-pas, pose et arc. Vitesse retenue et translation suivante nulles. |
-| Arrivée fixe en Ligne, place à 0,00500 tuile, pas de 100 puis 50 ms | Place atteinte au premier sous-pas, arc de 0,00500. Vitesse retenue de 0,31623 puis translation de 0,00500. | Même sous-pas, pose et arc. Vitesse retenue et translation suivante nulles. |
+| Arrivée en Ligne, ancre déjà immobile et cavalier à 0,00500 tuile de sa place, pas de 100 puis 50 ms | Place atteinte au premier sous-pas, arc de 0,00500. Vitesse retenue de 0,31623 puis translation de 0,00500. | Même sous-pas, pose et arc. Vitesse retenue et translation suivante nulles. |
 | Place mobile rattrapée pendant un pas de 500 ms | À la place, vitesse retenue de 3,63602 pour une ancre à 3,355875. Arc suivant de 0,18590. | À la place, vitesse retenue de 3,355875. Le pas suivant repart à cette vitesse et parcourt 0,17654. |
 | Poursuite `through`, puis cible éloignée de 2 tuiles | Arc de 1,23250 jusqu’à portée, vitesse retenue et arc suivant nuls. | Même arc jusqu’à portée. Vitesse retenue de 3,80000 puis arc de 0,19000 sur 50 ms. |
 | Soldat allié en marche vers le cavalier engagé à `z = 28`, pas de 5 s | De 34,905 à 25,405, soit 9,500 tuiles. Écart signé final de −2,595. | De 34,905 à 29,455, soit 5,450 tuiles de marche admise. Écart signé final de +1,455 pour un minimum de 1,260. Le cavalier reste à 28. |
 
-| Réf. | Verdict après correction | Preuve et limite |
+| Réf. | Verdict de la revue de `66eb6b6` | Preuve et limite |
 |---|---|---|
-| B | **Résolu sur les témoins de propulsion et d’arrivée.** | Après chaque segment admis, le moteur recalcule la distance à la portée réelle du but ou du détour. L’arc du freinage reste acquis pendant le demi-tour. Avec un arrêt fixe à 0,01 tuile derrière un cavalier à 3,8, le premier segment passe de 0,01000 à 0,17750 tuile et finit à 3,3. La sonde vérifie les bornes d’accélération, de freinage et de braquage pendant le demi-tour. À l’arrivée, le moteur applique la consigne terminale propre au but fixe, à la place mobile ou à la poursuite. La poussée isolée de 0,43000 tuile conserve zéro propulsion. |
+| B | **Partiellement résolu.** | Après chaque segment admis, le moteur recalcule la distance à la portée réelle du but ou du détour. L’arc du freinage reste acquis pendant le demi-tour. Avec un arrêt fixe à 0,01 tuile derrière un cavalier à 3,8, le premier segment passe de 0,01000 à 0,17750 tuile et finit à 3,3. La poussée isolée de 0,43000 tuile conserve zéro propulsion. Au dernier segment du demi-tour, la vitesse transmise au sous-pas suivant chute plus vite que ne le permet la limite de freinage. |
 | C | **Résolu sur les contacts durs reproduits, y compris la paire mixte.** | Le balayage consulte l’état rigide ou combattant de chacun des deux groupes alliés. Le fantassin conserve le préfixe mesuré ci-dessus. Avec un cavalier mobile, l’écart reste de +1,5725 dans les deux versions. Le passage entre alliés souples reste ouvert et les voisins durs parallèles conservent espacement et propulsion. Les tests de rangs opposés, de refus partiel et de reprise après réouverture réussissent. |
-| F | **Arrivée anticipée résolue en Libre et en Ligne. Repos historique en Ligne non résolu.** | Les deux arrivées fixes finissent en `waiting`. La vitesse et l’arc du pas suivant valent zéro. Sur les 120 derniers pas de la scène historique, la Ligne continue à demander sa place. Les maxima avant → après sont de 0,06178 → 0,06283 tuile cumulée par cavalier, 0,00106 → 0,00109 tuile par pas, 0,15 → 0,15 rad par pas et 0,02244 → 0,02280 tuile/s retenue. Libre et Colonne gardent zéro sur les quatre mesures. |
+| F | **Arrivée anticipée résolue en Libre, partiellement résolue en Ligne. Repos historique en Ligne non résolu.** | En Ligne, le cavalier reste au repos si l’ancre était déjà immobile. Il dérive au pas suivant si l’ancre atteint elle aussi le but pendant le pas d’arrivée. Sur les 120 derniers pas de la scène historique, la Ligne continue à demander sa place. Les maxima avant → après sont de 0,06178 → 0,06283 tuile cumulée par cavalier, 0,00106 → 0,00109 tuile par pas, 0,15 → 0,15 rad par pas et 0,02244 → 0,02280 tuile/s retenue. Libre et Colonne gardent zéro sur les quatre mesures. |
 
 **Rejeu du protocole.** Sous Node 24.22.3, les 226 tests réussissent, dont 23 tests de contrat monté. Les neuf scènes à graine 42 couvrent 4 844 pas et vérifient l’équivalence du moteur ordinaire avec les copies instrumentées, sonde active ou désactivée. Les douze empreintes sans cavalerie correspondent à la sauvegarde en Libre et en Ligne. Les dix scènes du banc monté aboutissent dans les deux camps. Les commandes de [reproduction](#reproduction) utilisent l’archive de phase 1 pour cette comparaison. Pour reproduire la colonne « Avant », extraire `054e490`, y copier uniquement les deux fichiers de test ci-dessous depuis `66eb6b6`, puis lancer `node --test tests/mounted-contract.test.mjs` dans cette copie. Les assertions des défauts reproduits y échouent et les diagnostics donnent les mesures. [Tests du contrat](../../tests/mounted-contract.test.mjs) · [Sonde](../../tests/movement-characterization-probe.mjs)
 
 **Autres lignes du suivi.** La comparaison appariée avec la sauvegarde conserve A. Au pas historique du cavalier 21, la variation du vecteur local vaut 0,04275 → 0,04286 tuile. En D, les observations passent de 323 à 171 pendant la reformation, puis restent à zéro après. La reformation finit à 5,40 s avec une erreur maximale de rang de 0,05968 tuile. En E, les inversions passent de 38 à 35 et les deux flancs arrivent en 20,65 → 19,95 s avec 36 survivants et zéro contact persistant mesuré. Les grands pas de la revue ne suffisent pas à attribuer les observations restantes de D ou de E à 50 ms.
 
 En G, la queue se trouve toujours à (9,57, 26,13) au changement de but de 10,60 s. En H, pour un départ à `z = 49`, le dépassement reste à 8,35 s avec l’infanterie à 19,06600. Pour un départ à `z = 45`, il a lieu à 6,40 s avec l’infanterie à 22,73775. En I, attaque et charge droites gardent la même trajectoire jusqu’au coup du pas 63, avec respectivement 96 et 92 PV restants. La validation de la phase 2 revient à Bryan.
+
+#### Écarts restant à corriger en phase 2
+
+La revue indépendante du correctif `66eb6b6` et de son bilan `4d179b1` retient deux écarts.
+
+**B — Freinage effectif au dernier sous-pas.** Reprendre le demi-tour Libre de 4 s décrit ci-dessus. Le dernier sous-pas de translation commence à 1,71923 tuile/s. Après 50 ms, le calcul propose `nextSpeed = 1,21923`, puis l’arrivée ramène la vitesse à zéro. Le sous-pas suivant reçoit zéro. L’assertion actuelle porte sur la proposition calculée avant cette dernière écriture. [Vitesse appliquée](../../dist/mounted-motion.js#L56) · [Assertion du témoin](../../tests/mounted-contract.test.mjs#L193)
+
+**Critère de résolution.** Pour chaque sous-pas libre de durée `h`, vérifier que la vitesse transmise au sous-pas suivant, ou retenue en fin de pas, baisse d’au plus `10 × h` tuiles/s, y compris au dernier segment. Sur ce demi-tour, conserver l’arc effectivement parcouru dans le bilan, rejoindre la zone dans les 4 s disponibles et finir en `waiting` à vitesse nulle.
+
+**F — Arrivée simultanée de l’ancre et du cavalier en Ligne.** En combat passif, déployer un cavalier bleu tenu en Ligne à `(14, 30)`. Sans déplacer le cavalier ni l’ancre à la main, rallier à `(14, 29.995)`, puis avancer de 100 ms. Tous deux atteignent le but. La vitesse moyenne de l’ancre sur le pas (0,05 tuile/s) est transmise comme vitesse terminale au cavalier déjà en `waiting`. Sans contact ni nouvel ordre, il parcourt encore 0,000125 tuile sur les 50 ms suivantes. En ralliant à `(14, 28.7)` sur un premier pas de 1 s, il conserve 1,3 tuile/s et dérive de 0,0525 tuile au pas suivant. Le test existant décale seulement le cavalier devant une ancre au repos. [Vitesse de l’ancre](../../dist/game.js#L2665) · [Consigne du cavalier](../../dist/game.js#L2812) · [Préparation du test](../../tests/mounted-contract.test.mjs#L214)
+
+**Critère de résolution.** Sur les deux ralliements, vérifier une vitesse retenue nulle dès l’arrivée commune, puis une translation et un arc propulsé nuls pendant les 50 ms suivantes. Conserver les témoins de la place qui poursuit sa marche après le rattrapage et de la poursuite `through` lorsque la cible s’éloigne.
+
+#### Bilan du freinage et de l’arrivée commune
+
+Sur `codex/consolidation-deplacement`, les mêmes ordres publics ont été rejoués sur `4d179b1dbe8967c8aa714f50a280e79d9b953b79` puis sur le correctif `f1b85636c8d62401a6876898f5c0ecce903790d8`. Pour les deux ralliements en Ligne, l’ancre et le cavalier partent de leur pose de déploiement à `(14, 30)`.
+
+| Mesure | Avant · `4d179b1` | Après · `f1b8563` |
+|---|---:|---:|
+| B · Vitesse à l’entrée du dernier sous-pas de translation → vitesse effectivement transmise (tuiles/s) | 1,71923 → 0 | 0,35269 → 0 |
+| B · Baisse maximale de vitesse sur un sous-pas de 50 ms (tuiles/s) | 1,71923 | 0,50000 |
+| B · Fin de la translation sur le demi-tour de 4 s · arc propulsé retenu | 1,40 s · 2,12017 tuiles | 1,50 s · 2,11862 tuiles |
+| F · But à `z = 29,995`, pas de 100 ms · vitesse retenue à l’arrivée | 0,05 tuile/s | 0 |
+| F · Même ralliement · translation puis arc propulsé sur les 50 ms suivantes | 0,000125 et 0,000125 tuile | 0 et 0 |
+| F · But à `z = 28,7`, pas de 1 s · vitesse retenue à l’arrivée | 1,3 tuile/s | 0 |
+| F · Même ralliement · translation puis arc propulsé sur les 50 ms suivantes | 0,0525 et 0,0525 tuile | 0 et 0 |
+
+| Réf. | Verdict de phase 2 | Vérification |
+|---|---|---|
+| B | **Résolu sur le freinage effectif du demi-tour.** | À l’approche d’un arrêt fixe, l’intégrateur réserve la distance nécessaire au freinage pendant le sous-pas. La sonde compare la vitesse d’entrée à celle que reçoit le sous-pas suivant, ou à la vitesse finale retenue. Chaque sous-pas libre du témoin respecte la baisse maximale de `10 × h`. Le cavalier rejoint la zone et finit en `waiting` à vitesse nulle. L’arc retenu égale la somme des segments parcourus, freinage initial compris. |
+| F | **Partiellement résolu. L’arrivée commune est corrigée.** | Quand l’ancre atteint le terme du ralliement, elle transmet une consigne terminale nulle. Dans les deux scènes, l’ancre et le cavalier atteignent le but au premier pas et le cavalier finit en `waiting`. La place qui continue sa marche transmet toujours 3,355875 tuiles/s au rattrapage, avec 0,17654 tuile parcourue ensuite. La poursuite `through` conserve 3,8 tuiles/s et parcourt 0,19 tuile lorsque la cible s’éloigne. |
+| C | **Résolu sur les contacts durs reproduits, y compris la paire mixte.** | Le fantassin conserve 5,450 tuiles de marche et finit à +1,455 tuile du cavalier engagé pour un minimum de 1,260. Le témoin monté garde +1,5725 tuile. Les voisins parallèles et le passage souple satisfont leurs assertions. |
+
+Sur les 120 derniers pas de la scène historique, **le repos en Ligne reste non résolu**. Le maximum cumulé par cavalier passe de 0,06283 à 0,06590 tuile, le déplacement maximal par pas de 0,00109 à 0,00116 tuile et la vitesse maximale retenue de 0,02280 à 0,03739 tuile/s. Le changement de cap maximal reste à 0,15 rad par pas. Libre et Colonne donnent zéro sur les quatre mesures.
+
+**Validation.** Les 228 tests réussissent sous Node 24.22.3, dont 25 tests du contrat monté. Les neuf scènes de caractérisation vérifient les états et instantanés sur 4 844 pas. Les douze empreintes sans cavalerie correspondent à la sauvegarde et les dix scènes montées aboutissent dans les deux camps. Le témoin à deux flancs conserve son arrivée à 19,95 s avec 36 survivants, et le duel droit son premier impact au pas 63 avec 96/92 PV. [Protocole de reproduction](#reproduction)
+
+Pour rejouer les trois mesures de revue, lancer `node --test --test-name-pattern='public U-turn|anchor come to rest' tests/mounted-contract.test.mjs`. Pour la colonne « Avant », exécuter la même commande dans une archive de `4d179b1` après y avoir copié le seul fichier `tests/mounted-contract.test.mjs` de `f1b8563`. Les trois assertions y échouent et les diagnostics donnent les valeurs du tableau. [Témoins de contrat](../../tests/mounted-contract.test.mjs) · [Sonde de caractérisation](../../tests/movement-characterization-probe.mjs)
 
 #### Résidus éligibles à la phase 3, soumis à Bryan
 
