@@ -2,8 +2,12 @@ import * as T from './three.module.min.js';
 import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=field-growth1';
 
 const maxDrops=4600, maxImpacts=480;
+const stormDensityIncrease=.65;
+const maxRainDrops=Math.ceil(maxDrops*(1+stormDensityIncrease));
 const cellSize=4;
 const fallCeiling=45;
+const rainFadeIn=.12;
+const rainPace=1.3;
 
 export function precipitationSurfaces() {
   const rows=new Map();
@@ -70,8 +74,10 @@ function createShower(scene,surfaces,isRain) {
   const fallOpacity=isRain ? .68 : .86;
   const fallPaint={color:fallColor,transparent:true,depthWrite:false};
   const falling=isRain
-    ? new T.LineSegments(particleGeometry(2*maxDrops),new T.LineBasicMaterial(fallPaint))
+    ? new T.LineSegments(particleGeometry(2*maxRainDrops),new T.LineBasicMaterial({...fallPaint,vertexColors:true}))
     : new T.Points(particleGeometry(maxDrops),new T.PointsMaterial({...fallPaint,sizeAttenuation:false}));
+  const rainColor=isRain ? new T.BufferAttribute(new Float32Array(8*maxRainDrops).fill(1),4).setUsage(T.DynamicDrawUsage) : null;
+  if (rainColor) falling.geometry.setAttribute('color',rainColor);
   const splashGeometry=particleGeometry(2*maxImpacts);
   const splashColor=new T.BufferAttribute(new Float32Array(8*maxImpacts),4).setUsage(T.DynamicDrawUsage);
   splashGeometry.setAttribute('color',splashColor);
@@ -86,7 +92,8 @@ function createShower(scene,surfaces,isRain) {
     scene.add(effect);
   }
 
-  const drops=Array.from({length:maxDrops},()=>({x:0,y:0,z:0,speed:0,wind:0,phase:0,length:0}));
+  const capacity=isRain ? maxRainDrops : maxDrops;
+  const drops=Array.from({length:capacity},()=>({x:0,y:0,z:0,speed:0,wind:0,phase:0,length:0,spawnedAt:0}));
   const impacts=Array.from({length:maxImpacts},()=>({x:0,y:0,z:0,time:-Infinity,angle:0}));
   const fallPosition=falling.geometry.attributes.position;
   const splashPosition=splashGeometry.attributes.position;
@@ -97,7 +104,8 @@ function createShower(scene,surfaces,isRain) {
     return seed/2**32;
   }
 
-  function spawn(drop,initial=false) {
+  function spawn(drop,now,initial=false) {
+    drop.spawnedAt=now;
     drop.x=(random()-.5)*width;
     drop.z=(random()-.5)*depth;
     const ceiling=Math.max(fallCeiling,surfaces.highest+12);
@@ -156,7 +164,7 @@ function createShower(scene,surfaces,isRain) {
       depth=nextDepth;
       active=false;
     },
-    draw(intensity,now,pixelsPerTile) {
+    draw(intensity,now,pixelsPerTile,storm=0) {
       falling.visible=splashes.visible=intensity>0;
       if (!intensity) {
         active=false;
@@ -164,22 +172,28 @@ function createShower(scene,surfaces,isRain) {
       }
       if (!active) {
         active=true;
-        count=Math.min(maxDrops,Math.round(width*depth*(isRain ? .038 : .044)));
-        for (let i=0;i<count;i++) spawn(drops[i],true);
+        count=0;
         for (const impact of impacts) impact.time=-Infinity;
         lastTime=now;
       }
+      const density=1+stormDensityIncrease*storm;
+      const nextCount=Math.round(Math.min(maxDrops,width*depth*(isRain ? .038 : .044))*density);
+      for (let i=count;i<nextCount;i++) spawn(drops[i],now,true);
+      count=nextCount;
       const dt=Math.max(0,Math.min(.06,now-lastTime));
       lastTime=now;
-      falling.material.opacity=fallOpacity*intensity;
+      falling.material.opacity=(fallOpacity+.22*storm)*intensity;
       splashes.material.opacity=intensity;
       if (!isRain) falling.material.size=Math.max(1.05,Math.min(3.6,.33*pixelsPerTile));
       splashes.material.size=Math.max(1,Math.min(3,.23*pixelsPerTile));
 
+      const depthDrift=isRain ? 3.2 : .8;
+      const fallTime=isRain ? dt*rainPace : dt;
       for (let i=0;i<count;i++) {
         const drop=drops[i];
-        const wind=drop.wind+(isRain ? 0 : 1.8*Math.sin(now*1.6+drop.phase));
-        const dx=wind*dt, dz=(isRain ? 3.2 : .8)*dt, fall=drop.speed*dt;
+        const wind=drop.wind+(11.5-drop.wind)*.9*storm+(isRain ? 0 : 1.8*Math.sin(now*1.6+drop.phase));
+        const speed=drop.speed+(55-drop.speed)*.9*storm;
+        const dx=wind*fallTime, dz=depthDrift*fallTime, fall=speed*fallTime;
         const x=drop.x+dx, y=drop.y-fall, z=drop.z+dz;
         const floor=y<=surfaces.highest ? surfaces.heightAt(x,z) : -Infinity;
         if (y<=floor) {
@@ -194,16 +208,19 @@ function createShower(scene,surfaces,isRain) {
             const impactX=drop.x+dx*after, impactZ=drop.z+dz*after;
             hit(impactX,surfaces.heightAt(impactX,impactZ),impactZ,now);
           }
-          spawn(drop);
+          spawn(drop,now);
         } else {
           drop.x=x;
           drop.y=y;
           drop.z=z;
         }
         if (isRain) {
-          const tail=drop.length/drop.speed;
+          const tail=drop.length/speed;
+          const alpha=Math.min(1,Math.max(0,(now-drop.spawnedAt)/rainFadeIn));
           fallPosition.setXYZ(2*i,drop.x,drop.y,drop.z);
-          fallPosition.setXYZ(2*i+1,drop.x-drop.wind*tail,drop.y+drop.length,drop.z-3.2*tail);
+          fallPosition.setXYZ(2*i+1,drop.x-wind*tail,drop.y+drop.length,drop.z-depthDrift*tail);
+          rainColor.setW(2*i,alpha);
+          rainColor.setW(2*i+1,alpha);
         } else {
           fallPosition.setXYZ(i,drop.x,drop.y,drop.z);
         }
@@ -233,7 +250,7 @@ export function createPrecipitation(scene) {
       snow.resize(width,depth);
     },
     draw(weather,now,pixelsPerTile) {
-      rain.draw(weather.rain,now,pixelsPerTile);
+      rain.draw(weather.rain,now,pixelsPerTile,weather.stormRain);
       snow.draw(weather.snow,now,pixelsPerTile);
     }
   };
