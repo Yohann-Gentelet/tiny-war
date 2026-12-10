@@ -15,7 +15,7 @@ function lot(engine,game,type,{x=14,z=31,formation='free',count=8,hold=true}={})
 }
 
 function match(engine,passive=true) {
-  const game=engine.create();
+  const game=engine.create({season:'spring'});
   game.units=[];
   game.nextWaveAt=Infinity;
   if (passive) game.passiveCombat=true;

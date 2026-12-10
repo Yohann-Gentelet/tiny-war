@@ -1,8 +1,12 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
-import {DEPLOY_LINE, H, MAX_LEVEL, W, squadCount, troops} from '../../dist/game.js';
+import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
+import {MINUTES_PER_DAY,sunriseAndSunset,timeOfDay} from '../../dist/day-night.js';
+import {seasons} from '../../dist/seasons.js';
+import {battlefieldBounds} from '../../dist/terrain.js';
+import {setSnowCover,setWeather,snowCoverAt,temperatureAt,weatherKinds} from '../../dist/weather.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
-import {developmentSession, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, takeManualControl} from './session.js';
+import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, startAIDuel, timeScales} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
@@ -10,124 +14,235 @@ import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
+const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:'Orage',snow:'Neige'};
+const seasonNames={spring:'Printemps',summer:'Été',fall:'Automne',winter:'Hiver'};
+const temperatureFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
+const teams=[[0,'Bleu'],[1,'Rouge']];
+
+function choiceGroup(id,label,choices,selected=choices[0][0]) {
+  return `<div id="dev-${id}" class="dev-choice-group" role="radiogroup" aria-labelledby="dev-${id}-label">
+    <span id="dev-${id}-label">${label}</span>
+    <div class="dev-row dev-choice-options">
+      ${choices.map(([value,name])=>`<label class="dev-choice">
+        <input type="radio" name="dev-${id}" value="${value}"${value===selected ? ' checked' : ''}>
+        <span>${name}</span>
+      </label>`).join('')}
+    </div>
+  </div>`;
+}
+
 const panel=document.createElement('details');
 panel.className='tiny-dev';
+panel.lang='fr';
 panel.innerHTML=`
   <summary>Console de développement · <span id="dev-controlled-label">Camp contrôlé : bleu</span></summary>
+  <div class="tiny-dev-tabs" role="tablist" aria-label="Réglages de développement">
+    <button type="button" role="tab" id="dev-tab-time" aria-controls="dev-panel-time" aria-selected="true">Temps</button>
+    <button type="button" role="tab" id="dev-tab-map" aria-controls="dev-panel-map" aria-selected="false" tabindex="-1">Carte</button>
+    <button type="button" role="tab" id="dev-tab-troops" aria-controls="dev-panel-troops" aria-selected="false" tabindex="-1">Troupes</button>
+    <button type="button" role="tab" id="dev-tab-board" aria-controls="dev-panel-board" aria-selected="false" tabindex="-1">Plateau</button>
+    <button type="button" role="tab" id="dev-tab-sides" aria-controls="dev-panel-sides" aria-selected="false" tabindex="-1">Camps</button>
+  </div>
   <div class="tiny-dev-content">
-    <button id="dev-combat-log" type="button">Ouvrir le journal de combat</button>
-    <fieldset>
-      <legend>Hitbox</legend>
-      <label class="dev-check"><input id="dev-unit-hitboxes" type="checkbox"> Unités · rayons de collision</label>
-      <label class="dev-check"><input id="dev-squad-hitboxes" type="checkbox"> Escouades · emprises au sol</label>
-    </fieldset>
-    <fieldset>
-      <legend>Débogage de la cavalerie</legend>
-      ${cavalryIndicators.map(([id,label,color])=>`<label class="dev-check"><input id="dev-cavalry-${id}" type="checkbox"><span style="color:${color}">${label}</span></label>`).join('')}
-    </fieldset>
-    <fieldset>
-      <legend>Maison</legend>
-      <div class="dev-row">
-        <label>Camp<select id="dev-team"><option value="0">Bleu</option><option value="1">Rouge</option></select></label>
-        <label>Troupe<select id="dev-troop"></select></label>
-      </div>
-      <div class="dev-row">
-        <label>Niveau<input id="dev-level" type="number" min="0" max="${MAX_LEVEL}" step="1"></label>
-        <button type="button" data-action="level">Appliquer le niveau</button>
-      </div>
-      <div class="dev-row">
-        <label>Spécialisation<select id="dev-role"></select></label>
-        <button type="button" data-action="role">Appliquer la spécialisation</button>
-      </div>
-      <p id="dev-house-status"></p>
-    </fieldset>
-    <fieldset>
-      <legend>Escouades</legend>
-      <div class="dev-row">
-        <label>Nombre de lots<input id="dev-count" type="number" min="1" max="50" value="1"></label>
-        <button type="button" data-action="stock">Ajouter en réserve</button>
-      </div>
-      <div class="dev-row">
-        <label>Départ<select id="dev-spawn"><option value="home">Tiers du camp</option><option value="west">Tour ouest</option><option value="east">Tour est</option></select></label>
-        <label>Formation<select id="dev-formation"></select></label>
-      </div>
-      <div class="dev-row">
-        <label>X<input id="dev-x" type="number" min="${-W/2}" max="${W/2}" step="any" value="0"></label>
-        <label>Z<input id="dev-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="${DEPLOY_LINE+5}"></label>
-      </div>
-      <label class="dev-check" id="dev-hold-row" hidden><input id="dev-hold" type="checkbox"> Tenir la position</label>
-      <label class="dev-check" id="dev-engineer-row"><input id="dev-engineer" type="checkbox"> Déployer des ingénieurs</label>
-      <div class="dev-row">
-        <button type="button" data-action="spawn">Générer et déployer un lot</button>
-        <button type="button" data-action="deploy">Déployer la réserve</button>
-      </div>
-    </fieldset>
+    <div role="tabpanel" id="dev-panel-time" aria-labelledby="dev-tab-time" tabindex="0">
+      <fieldset>
+        <legend>Temps</legend>
+        ${choiceGroup('time-scale','Vitesse de simulation',timeScales.map(scale=>[
+          scale,scale===0 ? 'Pause' : `×${scale.toLocaleString('fr-FR')}`
+        ]),1)}
+        <label for="dev-day-time">Heure du jour</label>
+        <div class="dev-row dev-slider">
+          <input id="dev-day-time" type="range" min="0" max="${MINUTES_PER_DAY-1}" step="1">
+          <span id="dev-day-clock"></span>
+        </div>
+        <div class="dev-row" role="group" aria-label="Heures prédéfinies">
+          <button type="button" data-day-time="sunrise">Aube</button>
+          <button type="button" data-day-time="noon">Midi</button>
+          <button type="button" data-day-time="sunset">Crépuscule</button>
+          <button type="button" data-day-time="midnight">Minuit</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Environnement</legend>
+        ${choiceGroup('season','Saison',[
+          ['auto','Aléatoire'],...Object.keys(seasons).map(season=>[season,seasonNames[season]])
+        ])}
+        <p>Saison actuelle · <span id="dev-current-season"></span></p>
+        ${choiceGroup('weather','Météo',[
+          ['auto','Automatique'],...weatherKinds.map(kind=>[kind,weatherNames[kind]])
+        ])}
+        <p id="dev-weather-status"></p>
+        <label for="dev-snow-cover">Enneigement</label>
+        <div class="dev-row dev-slider">
+          <input id="dev-snow-cover" type="range" min="0" max="100" step="1" value="0">
+          <span id="dev-snow-depth">0 %</span>
+        </div>
+      </fieldset>
+    </div>
+    <div role="tabpanel" id="dev-panel-map" aria-labelledby="dev-tab-map" tabindex="0" hidden>
+      <fieldset>
+        <legend>Carte</legend>
+        <p>Graine actuelle · <output id="dev-current-seed"></output></p>
+        <form class="dev-row" id="dev-seed-form">
+          <label>Graine de la carte<input id="dev-map-seed" type="number" min="0" max="${MAX_MAP_SEED}" step="1" placeholder="Aléatoire"></label>
+          <button type="submit">Relancer sur cette carte</button>
+        </form>
+        <p role="status" id="dev-seed-status"></p>
+      </fieldset>
+    </div>
+    <div role="tabpanel" id="dev-panel-troops" aria-labelledby="dev-tab-troops" tabindex="0" hidden>
     <fieldset>
       <legend>Points de recrutement</legend>
       <label class="dev-check"><input id="dev-unlimited" type="checkbox"> Points illimités pour le camp sélectionné dans Maison</label>
       <label>Multiplicateur de gain (les deux camps)<input id="dev-point-multiplier" type="number" min="0.5" max="5" step="0.5" value="1"></label>
       <button type="button" data-action="reset-points">Réinitialiser les points du camp sélectionné</button>
     </fieldset>
-    <fieldset>
-      <legend>Temps</legend>
-      <label>Vitesse de simulation<select id="dev-time-scale">
-        <option value="0">Pause</option><option value="0.25">×0,25</option><option value="0.5">×0,5</option>
-        <option value="1">×1 · normale</option><option value="2">×2</option><option value="3">×3</option>
-        <option value="4">×4</option><option value="5">×5</option>
-      </select></label>
-    </fieldset>
-    <fieldset>
-      <legend>Plateau</legend>
-      <label class="dev-check"><input id="dev-pause-militia" type="checkbox"> Suspendre les vagues de milice</label>
-      <label class="dev-check"><input id="dev-passive-mode" type="checkbox"> Mode passif · désactiver les attaques</label>
-      <label class="dev-check"><input id="dev-west-unlocked" type="checkbox"> Tour ouest déverrouillée</label>
-      <label class="dev-check"><input id="dev-east-unlocked" type="checkbox"> Tour est déverrouillée</label>
-      <label>Tour<select id="dev-tower"><option value="all">Les deux tours</option><option value="west">Ouest</option><option value="east">Est</option></select></label>
-      <div class="dev-row">
-        <button type="button" data-action="cooldown">Réinitialiser la recharge</button>
-        <button type="button" data-action="owner">Remettre au neutre</button>
-      </div>
-      <button type="button" data-action="clear">Nettoyer le plateau</button>
-    </fieldset>
-    <fieldset>
-      <legend>Camp rouge en solo</legend>
-      <label class="dev-check"><input id="dev-manual" type="checkbox" disabled> Contrôler l’IA manuellement</label>
-      <label>Camp contrôlé dans le jeu<select id="dev-controlled" disabled><option value="0">Bleu · joueur</option><option value="1">Rouge · contrôle direct</option></select></label>
-      <p id="dev-manual-hint">Démarre une partie solo pour prendre la main.</p>
-      <div id="dev-orders" hidden>
+      <fieldset>
+        <legend>Maison</legend>
+        <div class="dev-row dev-choice-groups">
+          ${choiceGroup('team','Camp',teams)}
+          ${choiceGroup('troop','Troupe',Object.keys(troops).map(type=>[type,troopNames[type]]))}
+        </div>
         <div class="dev-row">
-          <label>Escouade rouge<select id="dev-squad"></select></label>
-          <label>Ordre<select id="dev-order">
-            <option value="rally">Rallier</option><option value="attack">Attaquer</option>
-            <option value="escort">Escorter</option><option value="plant">Planter les piques</option>
-            <option value="unplant">Relever les piques</option><option value="barricade">Construire</option>
-            <option value="reform">Reformer</option>
-          </select></label>
+          <label>Niveau<input id="dev-level" type="number" min="0" max="${MAX_LEVEL}" step="1"></label>
+          <button type="button" data-action="level">Appliquer le niveau</button>
         </div>
-        <div class="dev-row" id="dev-goal">
-          <label>Cible X<input id="dev-goal-x" type="number" min="${-W/2}" max="${W/2}" step="any" value="0"></label>
-          <label>Cible Z<input id="dev-goal-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="0"></label>
+        <div class="dev-row">
+          <label>Spécialisation<select id="dev-role"></select></label>
+          <button type="button" data-action="role">Appliquer la spécialisation</button>
         </div>
-        <label id="dev-target-row" hidden>Cible<select id="dev-target"></select></label>
-        <label id="dev-wall-row" hidden>Orientation<select id="dev-wall"><option value="x">Transversale</option><option value="z">Longitudinale</option></select></label>
-        <label id="dev-reform-row" hidden>Nouvelle formation<select id="dev-reform"></select></label>
-        <button type="button" data-action="order" disabled>Donner l’ordre rouge</button>
-      </div>
+        <p id="dev-house-status"></p>
+      </fieldset>
+      <fieldset>
+        <legend>Escouades</legend>
+        <div class="dev-row">
+          <label>Nombre de lots<input id="dev-count" type="number" min="1" max="50" value="1"></label>
+          <button type="button" data-action="stock">Ajouter en réserve</button>
+        </div>
+        ${choiceGroup('spawn','Départ',[['home','Tiers du camp'],['west','Tour ouest'],['east','Tour est']])}
+        <div class="dev-row" id="dev-spawn-coordinates">
+          <label>X<input id="dev-x" type="number" min="${-W/2}" max="${W/2}" step="any" value="0"></label>
+          <label>Z<input id="dev-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="${DEPLOY_LINE+5}"></label>
+        </div>
+        <label>Formation<select id="dev-formation"></select></label>
+        <label class="dev-check" id="dev-hold-row" hidden><input id="dev-hold" type="checkbox"> Tenir la position</label>
+        <label class="dev-check" id="dev-engineer-row"><input id="dev-engineer" type="checkbox"> Déployer des ingénieurs</label>
+        <div class="dev-row">
+          <button type="button" data-action="spawn">Générer et déployer un lot</button>
+          <button type="button" data-action="deploy">Déployer la réserve</button>
+        </div>
+      </fieldset>
+    </div>
+    <div role="tabpanel" id="dev-panel-board" aria-labelledby="dev-tab-board" tabindex="0" hidden>
+    <button id="dev-combat-log" type="button">Ouvrir le journal de combat</button>
+    <fieldset>
+      <legend>Débogage de la cavalerie</legend>
+      ${cavalryIndicators.map(([id,label,color])=>`<label class="dev-check"><input id="dev-cavalry-${id}" type="checkbox"><span style="color:${color}">${label}</span></label>`).join('')}
     </fieldset>
+      <fieldset>
+        <legend>Plateau</legend>
+        <label class="dev-check"><input id="dev-pause-militia" type="checkbox"> Suspendre les vagues de milice</label>
+        <label class="dev-check"><input id="dev-passive-mode" type="checkbox"> Mode passif · désactiver les attaques</label>
+        <button type="button" data-action="clear">Nettoyer le plateau</button>
+      </fieldset>
+      <fieldset>
+        <legend>Tours</legend>
+        <div class="dev-row">
+          <label class="dev-check"><input id="dev-west-unlocked" type="checkbox"> Ouest déverrouillée</label>
+          <label class="dev-check"><input id="dev-east-unlocked" type="checkbox"> Est déverrouillée</label>
+        </div>
+        ${choiceGroup('tower','Appliquer à',[['all','Les deux'],['west','Ouest'],['east','Est']])}
+        <div class="dev-row">
+          <button type="button" data-action="cooldown">Réinitialiser la recharge</button>
+          <button type="button" data-action="owner">Remettre au neutre</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Hitbox</legend>
+        <label class="dev-check"><input id="dev-unit-hitboxes" type="checkbox"> Unités · rayons de collision</label>
+        <label class="dev-check"><input id="dev-squad-hitboxes" type="checkbox"> Escouades · emprises au sol</label>
+      </fieldset>
+    </div>
+    <div role="tabpanel" id="dev-panel-sides" aria-labelledby="dev-tab-sides" tabindex="0" hidden>
+      <fieldset>
+        <legend>Contrôle des camps en solo</legend>
+        <button type="button" id="dev-ai-duel" disabled>IA contre IA</button>
+        <label class="dev-check"><input id="dev-blue-ai" type="checkbox" disabled> Confier le camp bleu à l’IA</label>
+        <label class="dev-check"><input id="dev-red-ai" type="checkbox" disabled> Confier le camp rouge à l’IA</label>
+        <div id="dev-controlled-row" hidden>${choiceGroup('controlled','Camp contrôlé dans le jeu',teams)}</div>
+        <p id="dev-solo-hint">Démarre une partie solo pour régler chaque camp.</p>
+        <div id="dev-orders" hidden>
+          <div class="dev-row">
+            <label>Escouade rouge<select id="dev-squad"></select></label>
+            <label>Ordre<select id="dev-order">
+              <option value="rally">Rallier</option><option value="attack">Attaquer</option>
+              <option value="escort">Escorter</option><option value="plant">Planter les piques</option>
+              <option value="unplant">Relever les piques</option><option value="barricade">Construire</option>
+              <option value="reform">Reformer</option>
+            </select></label>
+          </div>
+          <div class="dev-row" id="dev-goal">
+            <label>Cible X<input id="dev-goal-x" type="number" min="${-W/2}" max="${W/2}" step="any" value="0"></label>
+            <label>Cible Z<input id="dev-goal-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="0"></label>
+          </div>
+          <label id="dev-target-row" hidden>Cible<select id="dev-target"></select></label>
+          <label id="dev-wall-row" hidden>Orientation<select id="dev-wall"><option value="x">Transversale</option><option value="z">Longitudinale</option></select></label>
+          <label id="dev-reform-row" hidden>Nouvelle formation<select id="dev-reform"></select></label>
+          <button type="button" data-action="order" disabled>Donner l’ordre rouge</button>
+        </div>
+      </fieldset>
+    </div>
     <p role="status" id="dev-status"></p>
   </div>`;
 document.body.append(panel);
 
 const field=id=>panel.querySelector('#dev-'+id);
+const tabContent=panel.querySelector('.tiny-dev-content');
+const tabs=[...panel.querySelectorAll('[role="tab"]')];
+
+function selectTab(selected) {
+  if (selected.getAttribute('aria-selected')==='true') return;
+  for (const tab of tabs) {
+    const active=tab===selected;
+    tab.setAttribute('aria-selected',active);
+    tab.tabIndex=active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden=!active;
+  }
+  tabContent.scrollTop=0;
+  field('status').textContent='';
+}
+
+for (const [index,tab] of tabs.entries()) {
+  tab.onclick=()=>selectTab(tab);
+  tab.onkeydown=event=>{
+    let next;
+    switch (event.key) {
+      case 'ArrowLeft': next=(index+tabs.length-1)%tabs.length; break;
+      case 'ArrowRight': next=(index+1)%tabs.length; break;
+      case 'Home': next=0; break;
+      case 'End': next=tabs.length-1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next]);
+    tabs[next].focus();
+  };
+}
+
 const combatLog=createCombatLog();
 const refreshCombatLog=attachCombatLog(field('combat-log'),combatLog);
 setCombatObserver((game,event)=>combatLog.record(game,event));
 const value=id=>field(id).value;
 const number=id=>field(id).valueAsNumber;
-const team=()=>Number(value('team'));
+const choice=id=>field(id).querySelector('input:checked').value;
+const team=()=>Number(choice('team'));
 const actionButtons=new Map([...panel.querySelectorAll('[data-action]')].map(button=>[button.dataset.action,button]));
 const optionCache=new WeakMap();
 let activeSession;
+
+function setChoice(id,selected) {
+  if (choice(id)!==String(selected)) field(id).querySelector(`input[value="${selected}"]`).checked=true;
+}
 
 function options(id,choices,selected=value(id)) {
   const select=field(id), key=JSON.stringify(choices);
@@ -144,7 +259,7 @@ function choicesFor(type,hasShields) {
 
 function loadHouse(game) {
   if (!game) return;
-  const type=value('troop'), house=game.villages[team()][type];
+  const type=choice('troop'), house=game.villages[team()][type];
   field('level').value=house.level;
   options('role',[['','Aucune'],...Object.entries(SPECIALIZATIONS[type]).map(([role,info])=>[role,info.name])],house.specialization??'');
   field('hold-row').hidden=type!=='archer';
@@ -178,41 +293,78 @@ function updateManualOrders(game) {
   actionButtons.get('order').disabled=!selected || (!field('target-row').hidden && !targets.length);
 }
 
+function updateDayClock(game) {
+  const minute=Math.round(timeOfDay(game))%MINUTES_PER_DAY;
+  const time=[Math.floor(minute/60),minute%60].map(part=>String(part).padStart(2,'0')).join(':');
+  const slider=field('day-time');
+  slider.value=minute;
+  slider.setAttribute('aria-valuetext',time);
+  field('day-clock').textContent=time;
+}
+
+function updateWeather(game) {
+  const {kind,automatic}=game.weather;
+  setChoice('weather',automatic ? 'auto' : kind);
+  const temperature=`${temperatureFormat.format(temperatureAt(game))} °C`;
+  field('weather-status').textContent=automatic ? `${weatherNames[kind]} · ${temperature}` : temperature;
+  const cover=Math.round(snowCoverAt(game)*100), percent=`${cover} %`;
+  const slider=field('snow-cover');
+  slider.value=cover;
+  slider.setAttribute('aria-valuetext',percent);
+  field('snow-depth').textContent=percent;
+}
+
 function refresh() {
   const session=developmentSession();
   if (!session) return;
-  const {game,solo,manual,waveDelay}=session;
+  const {game,solo,manual,blueAI,waveDelay}=session;
+  setChoice('time-scale',session.timeScale);
+  field('current-season').textContent=seasonNames[game.season];
+  updateDayClock(game);
+  updateWeather(game);
   combatLog.sync(game);
   refreshCombatLog();
   field('unlimited').checked=Boolean(game.devUnlimited?.[team()]);
   field('point-multiplier').value=game.devPointMultiplier??1;
-  field('time-scale').value=String(session.timeScale);
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
   if (session!==activeSession) {
     activeSession=session;
+    field('unit-hitboxes').checked=field('squad-hitboxes').checked=false;
+    setHitboxVisibility(false,false);
+    field('current-seed').textContent=game.map?.seed??'—';
+    const {halfWidth,halfDepth}=battlefieldBounds(game.map);
+    for (const [id,max] of [['x',halfWidth],['goal-x',halfWidth],['z',halfDepth],['goal-z',halfDepth]]) {
+      field(id).min=-max;
+      field(id).max=max;
+    }
+    if (number('z')*(team()===0 ? 1 : -1)<deploymentLine(game)) {
+      field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
+    }
     loadHouse(game);
   }
-  const type=value('troop'), house=game.villages[team()][type];
+  const type=choice('troop'), house=game.villages[team()][type];
   options('formation',choicesFor(type,house.specialization==='shieldbearer' && !field('engineer').checked));
-  field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[value('troop')][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
-  field('manual').disabled=!solo;
-  field('manual').checked=manual;
-  field('controlled').disabled=!solo || !manual;
-  field('controlled').value=String(session.controlledTeam);
-  field('controlled-label').textContent=`Camp contrôlé : ${session.controlledTeam===1 ? 'rouge' : 'bleu'}`;
-  field('manual-hint').textContent=solo
-    ? (manual ? 'IA en pause. Choisis le camp contrôlé dans le jeu.' : 'L’IA commande le camp rouge.')
-    : 'Démarre une partie solo pour prendre la main.';
-  field('orders').hidden=!manual;
-  if (manual) updateManualOrders(game);
+  field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[type][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
+  field('ai-duel').disabled=!canStartAIDuel();
+  field('blue-ai').disabled=field('red-ai').disabled=!solo;
+  field('blue-ai').checked=blueAI;
+  field('red-ai').checked=!manual;
+  field('controlled-row').hidden=!solo || blueAI || !manual;
+  setChoice('controlled',session.controlledTeam);
+  field('controlled-label').textContent=isAIControlled(session.controlledTeam)
+    ? 'Observation · IA contre IA'
+    : `Camp contrôlé : ${session.controlledTeam===1 ? 'rouge' : 'bleu'}`;
+  field('solo-hint').hidden=solo;
+  field('orders').hidden=!solo || !manual;
+  if (solo && manual) updateManualOrders(game);
 }
 
 function deployment(generate) {
-  const troop=value('troop');
+  const troop=choice('troop');
   return deploySquad(developmentSession().game,team(),{
-    troop, spawn:value('spawn'), formation:value('formation'),
+    troop, spawn:choice('spawn'), formation:value('formation'),
     x:number('x'), z:number('z'), hold:troop==='archer' && field('hold').checked,
     engineer:troop==='soldier' && field('engineer').checked
   },generate);
@@ -234,13 +386,13 @@ function issueManualOrder(session) {
 
 const actions={
   'reset-points':({game})=>{game.recruitPoints[team()]=150; return {ok:true,message:'Points réinitialisés à 150.'};},
-  level:({game})=>setLevel(game,team(),value('troop'),number('level')),
-  role:({game})=>setSpecialization(game,team(),value('troop'),value('role')),
-  stock:({game})=>addReserves(game,team(),value('troop'),number('count')),
+  level:({game})=>setLevel(game,team(),choice('troop'),number('level')),
+  role:({game})=>setSpecialization(game,team(),choice('troop'),value('role')),
+  stock:({game})=>addReserves(game,team(),choice('troop'),number('count')),
   spawn:()=>deployment(true),
   deploy:()=>deployment(false),
-  cooldown:({game})=>resetTowers(game,value('tower'),'cooldown'),
-  owner:({game})=>resetTowers(game,value('tower'),'owner'),
+  cooldown:({game})=>resetTowers(game,choice('tower'),'cooldown'),
+  owner:({game})=>resetTowers(game,choice('tower'),'owner'),
   clear:({game})=>clearBoard(game),
   order:issueManualOrder
 };
@@ -254,10 +406,26 @@ for (const [action,button] of actionButtons) button.onclick=()=>{
   refresh();
 };
 
-options('troop',Object.keys(troops).map(type=>[type,troopNames[type]]));
+field('season').onchange=()=>{
+  setSeasonMode(choice('season'));
+  refresh();
+};
+field('seed-form').onsubmit=event=>{
+  event.preventDefault();
+  const status=field('seed-status');
+  const loaded=setMapSeed(value('map-seed')==='' ? undefined : number('map-seed'));
+  status.dataset.error=String(!loaded);
+  if (loaded) {
+    refresh();
+    status.textContent=`Carte ${field('current-seed').textContent} chargée.`;
+  } else {
+    status.textContent='Recharge la page après avoir relancé le serveur de développement.';
+  }
+};
 field('team').onchange=()=>{
-  field('z').value=(team()===0 ? 1 : -1)*(DEPLOY_LINE+5);
-  loadHouse(developmentSession()?.game);
+  const game=developmentSession()?.game;
+  field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
+  loadHouse(game);
   refresh();
 };
 field('troop').onchange=()=>{
@@ -265,20 +433,41 @@ field('troop').onchange=()=>{
   refresh();
 };
 field('engineer').onchange=refresh;
-field('spawn').onchange=()=>{field('x').disabled=field('z').disabled=value('spawn')!=='home';};
-field('manual').onchange=()=>{
-  if (takeManualControl(field('manual').checked) && field('manual').checked) {
-    field('team').value=1;
+field('spawn').onchange=()=>{field('spawn-coordinates').hidden=choice('spawn')!=='home';};
+field('blue-ai').onchange=()=>{setAIControl(0,field('blue-ai').checked); refresh();};
+field('red-ai').onchange=()=>{
+  if (setAIControl(1,field('red-ai').checked) && !field('red-ai').checked) {
+    setChoice('team',1);
     field('team').onchange();
   }
   refresh();
 };
-field('controlled').onchange=()=>{setControlledTeam(Number(value('controlled'))); refresh();};
+field('ai-duel').onclick=()=>{startAIDuel(); refresh();};
+field('controlled').onchange=()=>{setControlledTeam(Number(choice('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
+field('time-scale').onchange=()=>{setTimeScale(Number(choice('time-scale'))); refresh();};
+function changeDayTime(minute) {
+  if (setTimeOfDay(minute)) updateDayClock(developmentSession().game);
+}
+field('day-time').oninput=()=>changeDayTime(number('day-time'));
+field('weather').onchange=()=>{
+  const game=developmentSession()?.game;
+  if (game && setWeather(game,choice('weather'))) updateWeather(game);
+};
+field('snow-cover').oninput=()=>{
+  const game=developmentSession()?.game;
+  if (game && setSnowCover(game,number('snow-cover')/100)) updateWeather(game);
+};
+for (const button of panel.querySelectorAll('[data-day-time]')) {
+  button.onclick=()=>{
+    const boundaries=sunriseAndSunset(developmentSession()?.game.season);
+    const times={...boundaries,noon:MINUTES_PER_DAY/2,midnight:0};
+    changeDayTime(Math.round(times[button.dataset.dayTime]));
+  };
+}
 field('unlimited').onchange=()=>{const game=developmentSession()?.game; if (game) {game.devUnlimited??=[false,false]; game.devUnlimited[team()]=field('unlimited').checked;} refresh();};
 field('point-multiplier').onchange=()=>{const game=developmentSession()?.game, scale=number('point-multiplier'); if (game && Number.isFinite(scale) && scale>=.5 && scale<=5) game.devPointMultiplier=scale; refresh();};
-field('time-scale').onchange=()=>{setTimeScale(Number(value('time-scale'))); refresh();};
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
 for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   const session=developmentSession();

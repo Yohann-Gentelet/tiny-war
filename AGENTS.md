@@ -15,11 +15,14 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 | `dist/game.js` | Authoritative rules, stats, recruitment, placement, movement, damage, upgrades and victory |
 | `dist/app.js` | UI actions, fixed simulation tick, host/guest commands, snapshots and rematches |
 | `dist/art.js` | Three.js models, pixelated battlefield, arrow rendering and pointer-to-world coordinates |
+| `dist/weather.js`, `dist/weather-art.js`, `dist/precipitation.js` | Forecasts, round temperature, snow accumulation, visual transitions and precipitation particles |
 | `dist/village.js` | Troop cards, point balance, drag/drop and upgrade controls |
 | `dist/opponent.js` | Solo red player. Uses the same deployment and upgrade functions as human players |
 | `dist/peer.js`, `server.mjs` | Local HTTP room signaling and static serving |
 | `dist/public-room.js` | Public HTTPS signaling through PeerJS Cloud and peer-to-peer gameplay |
 | `dist/index.html`, `dist/style.css` | Browser entry point, asset versions and responsive layout |
+
+See the [weather system guide](docs/weather.md) for forecast rules, rendering and verification.
 
 ## Moteur de déplacement
 

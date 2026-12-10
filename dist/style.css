@@ -13,7 +13,7 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #board.is-panning,#board.is-ordering{cursor:grabbing}
 
 .match-hud{position:absolute;z-index:4;top:14px;left:var(--edge);right:var(--edge);display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:8px;pointer-events:none}
-.match-identity,.battle-time,.match-hud button,.map-zoom button,.tactical-button,.upgrade-meter,#hint{
+.match-identity,.battle-time,.match-hud button,.map-buttons button,.elevation-legend,.tactical-button,.upgrade-meter{
   background:#243427f5;border:1px solid #6d815e;border-radius:4px;
   box-shadow:0 2px 6px #25341e52;
 }
@@ -23,13 +23,22 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #players{padding-left:28px;color:#cbd5ba;font-size:11px}
 .battle-time{display:flex;align-items:center;gap:12px;padding:8px 10px;white-space:nowrap;font:600 11px/1.3 ui-monospace,Consolas,monospace;color:#d4dec3}
 .clock{color:#f9e9bd;font-size:15px}
-.match-hud button,.map-zoom button,.tactical-button{min-height:36px;padding:4px 10px;font:650 12px/1.2 system-ui}
+.match-hud button,.map-buttons button,.tactical-button{min-height:36px;padding:4px 10px;font:650 12px/1.2 system-ui}
 .match-hud button{justify-self:end;pointer-events:auto}
 .match-hud b{margin-left:5px;color:#e3d2a3}
-.map-zoom,#tactics{position:absolute;z-index:3;top:76px}
-.map-zoom{right:var(--edge);display:flex;gap:4px}
-.map-zoom button{width:36px;padding:0;font:700 19px/1 ui-monospace,monospace}
-.map-zoom button:disabled,.tactical-button:disabled{opacity:.62;cursor:default}
+.map-controls,#tactics{position:absolute;z-index:3;top:76px}
+.map-controls{right:var(--edge);display:grid;justify-items:end;gap:5px;pointer-events:none}
+.map-buttons{display:flex;gap:4px}
+.map-buttons button{pointer-events:auto}
+.map-buttons button:not(.tactical-button){width:36px;padding:0;font:700 19px/1 ui-monospace,monospace}
+.map-buttons button:disabled,.tactical-button:disabled{opacity:.62;cursor:default}
+.elevation-legend{width:100%;padding:6px 8px;color:#f2eee0;font:600 11px/1.2 system-ui}
+.elevation-legend::before{content:"";display:block;height:7px;border-radius:2px;background:linear-gradient(90deg in srgb-linear,var(--elevation-colors))}
+.elevation-scale{display:grid;grid-template-columns:repeat(3,1fr);margin-top:4px}
+.elevation-scale span:nth-child(2){text-align:center}
+.elevation-scale span:last-child{text-align:right}
+.elevation-blocked{display:flex;align-items:center;gap:6px;margin-top:5px}
+.elevation-blocked::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--impassable-color)}
 #tactics{left:var(--edge);display:grid;justify-items:start;gap:5px;max-width:min(235px,59vw);pointer-events:none}
 #tactics button,#tactics select{pointer-events:auto}
 .tactical-button[aria-pressed=true]{color:#ffe19b;border-color:#ffe19b;background:#434b31}
@@ -44,8 +53,9 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #squad-actions label{grid-column:1/-1}
 
 #village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
-.reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px;min-height:23px}
-#hint{width:fit-content;max-width:100%;padding:4px 9px;text-align:center;color:#e3e7d4;font:600 11px/1.25 ui-monospace,Consolas,monospace}
+.reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px}
+.reserve-actions:not(:has(> button:not([hidden]))){position:absolute}
+#hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .reserve-actions button{pointer-events:auto;border-color:#dec286;min-height:36px}
 #houses{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .house{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;background:#29392b;border:1px solid #82946e;border-radius:5px;box-shadow:0 2px 0 #253323,0 4px 8px #25341e66;pointer-events:auto}
@@ -82,7 +92,9 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 .troop-team{color:#86c8d9;margin-top:3px}
 .troop-stats[data-team="1"]{border-top-color:#e78c77}
 .troop-stats[data-team="1"] .troop-team{color:#e78c77}
-.troop-stats dl{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;border-top:1px solid #53604f;margin:7px 0 0;padding-top:7px}
+.troop-stats dl,.squad-composition{border-top:1px solid #53604f;margin:7px 0 0;padding-top:7px}
+.troop-stats dl{display:grid;grid-template-columns:auto 1fr;gap:4px 8px}
+.squad-composition{white-space:pre-line}
 .troop-stats dt{color:#c4ccb7}
 .troop-stats dd{margin:0;text-align:right}
 #tower-controls{position:absolute;inset:0;pointer-events:none}
@@ -138,6 +150,13 @@ dialog small{color:#dbc48d;font:700 11px/1.3 ui-monospace,Consolas,monospace;let
 #actions input{width:100%;padding:9px;background:#223526;border:1px solid #5e6d5a;color:white}
 .controls-guide{margin-top:14px;color:#e3d2a3;font-size:13px}
 .controls-guide summary{cursor:pointer}
+#audio-settings{display:grid;gap:12px;border:0;padding:0;margin:16px 0 0;min-width:0}
+#audio-settings legend{padding:0;margin-bottom:8px;font-weight:700;color:#e3d2a3}
+.audio-mute{display:flex;align-items:center;gap:8px}
+.audio-mute input,.audio-level input{margin:0;accent-color:#e3c788}
+.audio-level{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:14px}
+.audio-level output{color:#c6cebd;font-variant-numeric:tabular-nums}
+.audio-level input{grid-column:1/-1;width:100%;min-height:22px}
 
 @media(max-width:580px){
   .match-hud{top:8px;grid-template-columns:1fr auto auto}
@@ -150,8 +169,8 @@ dialog small{color:#dbc48d;font:700 11px/1.3 ui-monospace,Consolas,monospace;let
   .match-hud button{width:38px;min-height:38px}
   .match-hud b{margin:0}
   .match-hud button span{display:none}
-  .map-zoom,#tactics{top:57px}
-  .map-zoom button,.tactical-button{min-height:38px}
+  .map-controls,#tactics{top:57px}
+  .map-buttons button,.tactical-button{min-height:38px}
   #houses{gap:4px}
   .troop-card{padding-inline:4px}
   .troop-card strong{font:700 12px/1 system-ui}

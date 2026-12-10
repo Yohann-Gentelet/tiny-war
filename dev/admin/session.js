@@ -1,7 +1,50 @@
 import {squadSize} from '../../dist/game.js';
+import {DAY_MINUTES_PER_SECOND,MINUTES_PER_DAY} from '../../dist/day-night.js';
+import {chooseSeason,seasons} from '../../dist/seasons.js';
+import {createWeather,isRain,refreshWeatherTemperature,setWeather,snowCoverAt} from '../../dist/weather.js';
 
+export const MAX_MAP_SEED=2**32-1;
+export const timeScales=Object.freeze([0,.25,.5,1,2,3,4,5,10,20]);
 let current;
 let controlChanged=()=>{};
+let matchControls;
+let seasonMode='auto', mapSeedOverride;
+
+export function developmentMatchOptions(options) {
+  if (options?.mapSeed===undefined) return options;
+  return {...options,mapSeed:mapSeedOverride??options.mapSeed,
+    season:seasonMode==='auto' ? options.season : seasonMode};
+}
+
+export function bindMatchControls(controls) {
+  matchControls=controls;
+}
+
+export function setMapSeed(seed) {
+  if (!matchControls || (seed!==undefined && (!Number.isInteger(seed) || seed<0 || seed>MAX_MAP_SEED))) return false;
+  mapSeedOverride=seed;
+  matchControls.restart();
+  return true;
+}
+
+export function setSeasonMode(mode) {
+  if (!current || (mode!=='auto' && !Object.hasOwn(seasons,mode))) return false;
+  seasonMode=mode;
+  const {game}=current, seed=game.map?.seed;
+  const season=chooseSeason(mode,seed);
+  if (season===game.season) return true;
+
+  const {temperature,temperatureLimits}=createWeather(seed,season);
+  const cover=snowCoverAt(game);
+  game.season=season;
+  game.weather={...game.weather,temperature,temperatureLimits,cover,sampledAt:game.time};
+  const {kind,automatic}=game.weather;
+  if (automatic && ((isRain(kind) && temperature<=0) || (kind==='snow' && temperature>0))) {
+    setWeather(game,'auto');
+  } else refreshWeatherTemperature(game);
+  matchControls?.update();
+  return true;
+}
 
 export function recordMatch(game) {
   for (const village of game.villages) for (const [type,house] of Object.entries(village)) {
@@ -10,12 +53,10 @@ export function recordMatch(game) {
     house.stock=Array.from({length:5},()=>({count:squadSize(type,3),trainedAt:game.time}));
     house.progress=0;
   }
-  game.units=game.units.filter(unit=>!unit.militia);
-  for (const tower of game.towers) tower.devLocked=false;
+  for (const tower of game.towers) tower.devLocked=true;
   game.devTimeScale=1;
-  current={game,solo:false,manual:true,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0};
+  current={game,solo:false,manual:true,blueAI:false,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0};
   controlChanged(0);
-  setMilitiaPaused(true);
 }
 
 export function developmentSession() {
@@ -28,9 +69,17 @@ export function developmentSnapshot(state) {
 }
 
 export function setTimeScale(scale) {
-  if (!current || ![0,.25,.5,1,2,3,4,5].includes(scale)) return false;
+  if (!current || !timeScales.includes(scale)) return false;
   current.timeScale=scale;
   current.game.devTimeScale=scale;
+  return true;
+}
+
+export function setTimeOfDay(minute) {
+  if (!current || !Number.isInteger(minute) || minute<0 || minute>=MINUTES_PER_DAY) return false;
+  const {game}=current;
+  game.dayStart=minute-game.time*DAY_MINUTES_PER_SECOND;
+  refreshWeatherTemperature(game);
   return true;
 }
 
@@ -64,18 +113,50 @@ export function setPassiveMode(enabled) {
   } else delete game.passiveCombat;
 }
 
-export function controlOpponent(automatic) {
+export function controlOpponent(red,blue) {
   const session=current;
   session.solo=true;
   return game=>{
-    if (session.game!==game || !session.manual) automatic(game);
+    if (current!==session || session.game!==game) return;
+    if (session.blueAI) blue?.(game);
+    if (!session.manual) red(game);
   };
 }
 
 export function takeManualControl(enabled) {
+  return setAIControl(1,enabled!==true);
+}
+
+export function isAIControlled(team) {
+  return current?.solo===true && (team===0 ? current.blueAI : !current.manual);
+}
+
+function syncControlledTeam() {
+  const team=current.controlledTeam;
+  if (!isAIControlled(team)) return;
+  if (!isAIControlled(1-team)) setControlledTeam(1-team);
+  else controlChanged(team);
+}
+
+export function setAIControl(team,enabled) {
+  if (!current?.solo || (team!==0 && team!==1)) return false;
+  if (team===0) current.blueAI=enabled===true;
+  else current.manual=enabled!==true;
+  syncControlledTeam();
+  return true;
+}
+
+export function canStartAIDuel() {
+  return (current?.solo && current.game.winner===null) || Boolean(matchControls?.canStartSolo?.());
+}
+
+export function startAIDuel() {
+  if (!canStartAIDuel()) return false;
+  if (!current?.solo || current.game.winner!==null) matchControls.startSolo();
   if (!current?.solo) return false;
-  current.manual=enabled===true;
-  if (!current.manual) setControlledTeam(0);
+  current.blueAI=true;
+  current.manual=false;
+  syncControlledTeam();
   return true;
 }
 
@@ -84,7 +165,7 @@ export function bindControlledTeam(callback) {
 }
 
 export function setControlledTeam(team) {
-  if (!current?.solo || (team!==0 && team!==1) || (team===1 && !current.manual)) return false;
+  if (!current?.solo || (team!==0 && team!==1) || isAIControlled(team)) return false;
   if (current.controlledTeam!==team) {
     current.controlledTeam=team;
     controlChanged(team);

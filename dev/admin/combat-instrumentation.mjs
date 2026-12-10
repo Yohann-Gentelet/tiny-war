@@ -24,7 +24,7 @@ export function instrumentCombat(source,replace) {
   });`],
     ['missed:missChance>0 && Math.random()<missChance,qualified:!u.militia,source:u',
       'missed:missChance>0 && Math.random()<missChance,qualified:!u.militia,source:u,aimedTarget:target,missChance:clamp(missChance,0,1)'],
-    ['castleBow.damage,{height:3.3}', 'castleBow.damage,{height:3.3,aimedTarget:target,missChance:0}'],
+    ['castleBow.damage,{height:3.3*scale}', 'castleBow.damage,{height:3.3*scale,aimedTarget:target,missChance:0}'],
     ['    if (!arrow.missed) {\n      const unit=unitsById.get(arrow.target);', `    const detail=combatObserver && projectileDetails.get(arrow);
     if (detail && (arrow.missed || (arrow.target!==null && !unitsById.has(arrow.target)
       && !s.barricades.some(wall=>wall.id===arrow.target)))) {

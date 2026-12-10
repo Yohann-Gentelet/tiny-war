@@ -2,6 +2,8 @@
 
 A pixelated Three.js castle duel. Choose **Play against AI** to command blue against a computer-controlled red castle. For multiplayer, create a room, send the invite to a friend and keep the host tab open during the match.
 
+The guides cover seasonal vegetation, seeded flower mixes, daylight, forecasts and the development controls. [Weather and seasons](docs/weather.md) · [Admin console](dev/admin/README.md)
+
 ## Hosting
 
 Serve the contents of `dist/` over HTTPS for the public game. The public client uses PeerJS Cloud for signaling and WebRTC for gameplay. Both players need a network that allows a WebRTC connection. GitHub Pages can serve the contents of `dist/` from the root of a publishing branch.

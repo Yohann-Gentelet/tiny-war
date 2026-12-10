@@ -4,13 +4,16 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
+import {timeOfDay} from '../../dist/day-night.js';
 import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
 import {hostOrders} from '../../dist/duel-orders.js';
+import {createOpponent} from '../../dist/opponent.js';
+import {setSnowCover,setWeather,snowCoverAt,temperatureAt} from '../../dist/weather.js';
 import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
 import {createCombatLog} from './combat-log.js';
-import {bindControlledTeam, controlOpponent, developmentSession, developmentSnapshot, recordMatch, setControlledTeam, setMilitiaPaused, setPassiveMode, setTimeScale, simulationSteps, takeManualControl} from './session.js';
+import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, simulationSteps, startAIDuel, takeManualControl} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -29,6 +32,7 @@ test('the development combat journal reports real projectile damage with level b
   const engine=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
   const game=engine.create(), log=createCombatLog(4);
   recordMatch(game);
+  game.units=[];
   engine.setCombatObserver((match,event)=>log.record(match,event));
   assert.ok(engine.deploy(game,0,0,30,'archer',true));
   assert.ok(engine.deploy(game,1,0,-30,'soldier',true));
@@ -71,7 +75,7 @@ test('only the development host gets the console and production serves the origi
   assert.equal((await request(serveDevelopment,'/dev/admin/server.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/',{host:'example.org'})).status,403);
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
-  assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(createAI\(\)\)/);
+  assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(createAI\(\),createAI\(0\)\)/);
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
 });
 
@@ -84,6 +88,78 @@ test('the development server reuses ordinary signaling and advertises a loopback
   const guest=await request(serveDevelopment,`/api/join?room=${room.id}`,{method:'POST'});
   assert.equal(guest.status,200);
   assert.equal(JSON.parse(guest.body).team,1);
+});
+
+async function loadDevelopmentEngine() {
+  const {body}=await request(serveDevelopment,'/dist/game.js');
+  const source=body.replaceAll('./__dev-game.js',new URL('../../dist/game.js',import.meta.url).href)
+    .replace('/dev/admin/session.js',new URL('./session.js',import.meta.url).href);
+  return import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+}
+
+test('changing season updates the current match and publishes a paused snapshot',async()=>{
+  const engine=await loadDevelopmentEngine();
+  const mapSeed=123, game=engine.create({mapSeed,season:'summer'});
+  const seededSeason=create({mapSeed}).season;
+  step(game,10);
+  setTimeScale(0);
+  setTimeOfDay(800);
+  setWeather(game,'clear');
+  setSnowCover(game,.25);
+  const {time,map,units}=game;
+  let published;
+  bindMatchControls({update:()=>{published=snapshot(game);}});
+  try {
+    assert.ok(setSeasonMode('winter'));
+    assert.equal(setSeasonMode('invalid'),false);
+    assert.equal(developmentSession().game,game);
+    assert.equal(game.time,time);
+    assert.equal(game.map,map);
+    assert.equal(game.units,units);
+    assert.equal(timeOfDay(game),800);
+    assert.equal(published.season,'winter');
+    assert.equal(published.devTimeScale,0);
+    assert.equal(published.weather.kind,'clear');
+    assert.equal(published.weather.automatic,false);
+    assert.equal(snowCoverAt(published),.25);
+    const winter=engine.create({mapSeed});
+    assert.equal(winter.season,'winter');
+    assert.equal(temperatureAt(published),temperatureAt(winter));
+    assert.deepEqual(published.weather.temperatureLimits,winter.weather.temperatureLimits);
+    assert.ok(setSeasonMode('auto'));
+    assert.equal(winter.season,seededSeason);
+    assert.equal(engine.create({mapSeed}).season,seededSeason);
+  } finally {
+    bindMatchControls(undefined);
+    setSeasonMode('auto');
+  }
+});
+
+test('applying a map seed starts a fresh match and keeps that seed until cleared',async()=>{
+  const engine=await loadDevelopmentEngine();
+  const mapSeed=123, original=engine.create({mapSeed});
+  step(original,5);
+  let restarts=0;
+  bindMatchControls({restart:()=>{restarts++; engine.create({mapSeed});}});
+  try {
+    for (const invalid of [-1,1.5,MAX_MAP_SEED+1,NaN]) assert.equal(setMapSeed(invalid),false);
+    assert.equal(restarts,0);
+    assert.ok(setMapSeed(0));
+    const seeded=developmentSession().game;
+    assert.notEqual(seeded,original);
+    assert.equal(seeded.time,0);
+    assert.equal(seeded.map.seed,0);
+    assert.deepEqual(seeded.map,create({mapSeed:0}).map);
+    assert.equal(engine.create({mapSeed:124}).map.seed,0);
+    assert.ok(setMapSeed(MAX_MAP_SEED));
+    assert.equal(developmentSession().game.map.seed,MAX_MAP_SEED);
+    assert.ok(setMapSeed(undefined));
+    assert.equal(developmentSession().game.map.seed,mapSeed);
+    assert.equal(restarts,3);
+  } finally {
+    setMapSeed(undefined);
+    bindMatchControls(undefined);
+  }
 });
 
 test('the production server works in a standalone checkout containing no development directory',async()=>{
@@ -189,6 +265,7 @@ test('tower ownership, cooldown, and cleanup can be changed independently',()=>{
 test('deleting a linked squad removes its orders but preserves the other squad and arrows in flight',()=>{
   const game=create();
   recordMatch(game);
+  const originalUnits=[...game.units];
   for (const x of [-10,10]) assert.ok(deploySquad(game,0,{troop:'soldier',formation:'line',spawn:'home',x,z:30},false).ok);
   const [removed,kept]=game.squads;
   assert.ok(hostOrders(0,0)(game,{id:1,round:0,action:'link',squads:[removed.id,kept.id]}).ok);
@@ -199,7 +276,7 @@ test('deleting a linked squad removes its orders but preserves the other squad a
   assert.equal(deleteSquad(game,1,removed.id),false);
   assert.ok(deleteSquad(game,0,removed.id));
   assert.deepEqual(game.squads,[kept]);
-  assert.ok(game.units.every(unit=>unit.squad===kept.id));
+  assert.ok(game.units.every(unit=>originalUnits.includes(unit) || unit.squad===kept.id));
   assert.equal(kept.moveGroup,undefined);
   assert.deepEqual(game.rallyRoutes,{});
   assert.deepEqual(game.pendingMerges,[]);
@@ -220,7 +297,7 @@ test('development steering exposes its own turn limit without altering mounted m
   assert.match(app,/if \(!inviteId && deleteSquad\(game,controlledTeam,squad\)\)/);
 });
 
-test('development towers unlock independently from the start and preserve capture on relocking',async()=>{
+test('development towers start locked, unlock independently and preserve capture on relocking',async()=>{
   const source=developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8'));
   const base=new URL('../../dist/',import.meta.url).href;
   const moduleSource=source.replaceAll("from './",`from '${base}`);
@@ -228,14 +305,13 @@ test('development towers unlock independently from the start and preserve captur
   const game=engine.create();
   recordMatch(game);
   const [west,east]=game.towers;
-  assert.ok(engine.towersUnlocked(game,west));
-  assert.ok(engine.towersUnlocked(game,east));
-  assert.ok(setTowerLocked(game,'west',true).ok);
+  assert.equal(engine.towersUnlocked(game),false);
+  assert.ok(setTowerLocked(game,'east',false).ok);
   assert.equal(engine.towersUnlocked(game,west),false);
   assert.equal(engine.towersUnlocked(game,east),true);
   assert.equal(setTowerLocked(game,'unknown',true).ok,false);
   assert.ok(engine.deploy(game,0,0,30,'soldier'));
-  for (const unit of game.units) {unit.x=west.x; unit.z=west.z;}
+  for (const unit of game.units.filter(unit=>!unit.militia)) {unit.x=west.x; unit.z=west.z;}
   engine.step(game,1);
   assert.equal(west.progress,0);
   assert.ok(setTowerLocked(game,'west',false).ok);
@@ -250,7 +326,7 @@ test('development towers unlock independently from the start and preserve captur
   assert.ok(setTowerLocked(game,'west',false).ok);
   assert.ok(engine.deploymentPreview(game,0,west.x,west.z,'soldier',false,{spawn:west.id}));
   recordMatch(engine.create());
-  assert.ok(developmentSession().game.towers.every(tower=>!tower.devLocked));
+  assert.ok(developmentSession().game.towers.every(tower=>tower.devLocked));
 });
 
 test('development point settings affect gain and spending independently for each team',async()=>{
@@ -280,15 +356,15 @@ test('new development matches initialize both camps and default to manual contro
     assert.equal(house.stock.length,5);
     assert.ok(house.stock.every(lot=>lot.count===squadSize(type,3)));
   }
-  assert.equal(game.units.length,0);
-  assert.equal(game.nextWaveAt,Infinity);
-  assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
+  assert.ok(game.units.length>0 && game.units.every(unit=>unit.militia));
+  assert.equal(game.nextWaveAt,WAVE_INTERVAL);
+  assert.equal(developmentSession().waveDelay,null);
   assert.equal(developmentSession().manual,true);
   const opponent=controlOpponent(()=>assert.fail('The AI should be paused'));
   opponent(game);
   recordMatch(create());
   assert.equal(developmentSession().manual,true);
-  assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
+  assert.equal(developmentSession().waveDelay,null);
 });
 
 test('time controls pause, slow and accelerate fixed simulation steps without resetting state',()=>{
@@ -310,11 +386,53 @@ test('time controls pause, slow and accelerate fixed simulation steps without re
   assert.ok(Math.abs(game.time-.3)<1e-9);
   assert.equal(decisions,6);
   assert.equal(game.devTimeScale,5);
+  for (const scale of [10,20]) {
+    const time=game.time, previousDecisions=decisions;
+    assert.ok(setTimeScale(scale));
+    tick();
+    assert.ok(Math.abs(game.time-time-scale*.05)<1e-9);
+    assert.equal(decisions-previousDecisions,scale);
+    assert.equal(game.devTimeScale,scale);
+  }
   assert.equal(setTimeScale(6),false);
   assert.equal(developmentSession().game,game);
   recordMatch(create());
   assert.equal(developmentSession().timeScale,1);
   assert.equal(developmentSession().game.devTimeScale,1);
+});
+
+test('time-of-day controls update paused snapshots and advance with match time',async()=>{
+  const game=create({mapSeed:123});
+  recordMatch(game);
+  setWeather(game,'clear');
+  step(game,10);
+  assert.ok(setTimeScale(0));
+  const original=snapshot(game);
+  const response=await request(serveDevelopment,'/dist/guest-playback.js');
+  const {createGuestPlayback}=await import('data:text/javascript;base64,'+Buffer.from(response.body).toString('base64'));
+  const playback=createGuestPlayback();
+  playback.push(original);
+  playback.sample(0);
+
+  assert.ok(setTimeOfDay(1439));
+  const next=JSON.parse(JSON.stringify(snapshot(game)));
+  assert.equal(next.time,original.time);
+  assert.equal(next.map.seed,original.map.seed);
+  assert.equal(temperatureAt(next),temperatureAt(original));
+  assert.equal(simulationSteps(game),0);
+  playback.push(next);
+  assert.equal(timeOfDay(playback.sample(100)),1439);
+  assert.equal(setTimeOfDay(1440),false);
+  assert.equal(timeOfDay(game),1439);
+
+  assert.ok(setTimeScale(1));
+  step(game,5);
+  assert.equal(timeOfDay(game),5);
+  assert.ok(temperatureAt(game)<temperatureAt(next));
+  const rematch=create({mapSeed:123});
+  recordMatch(rematch);
+  assert.equal(rematch.dayStart,undefined);
+  assert.equal(timeOfDay(rematch),timeOfDay(original)-12);
 });
 
 test('development guest playback handles pause and accelerated snapshots',async()=>{
@@ -385,6 +503,53 @@ test('direct control switches sides without resetting the match and restores AI 
   bindControlledTeam(()=>{});
 });
 
+test('Blue AI deploys on its own side, and AI vs AI enables both sides in the same solo match',()=>{
+  const game=create();
+  recordMatch(game);
+  assert.equal(setAIControl(0,true),false);
+  assert.equal(startAIDuel(),false);
+  const opponent=controlOpponent(createOpponent(),createOpponent(0));
+  assert.ok(setAIControl(0,true));
+  assert.equal(developmentSession().controlledTeam,1);
+  assert.equal(setControlledTeam(0),false);
+  game.time=5;
+  opponent(game);
+  assert.ok(game.squads.some(squad=>squad.team===0 && squad.z>0));
+  assert.ok(!game.squads.some(squad=>squad.team===1));
+  assert.ok(startAIDuel());
+  assert.equal(developmentSession().game,game);
+  assert.equal(game.time,5);
+  assert.ok(isAIControlled(0) && isAIControlled(1));
+  assert.equal(setControlledTeam(1),false);
+  opponent(game);
+  assert.ok(game.squads.some(squad=>squad.team===1 && squad.z<0));
+  assert.ok(setAIControl(0,false));
+  assert.equal(developmentSession().controlledTeam,0);
+  recordMatch(create());
+  assert.equal(isAIControlled(0),false);
+  assert.equal(developmentSession().blueAI,false);
+});
+
+test('AI vs AI can start a fresh solo match from the lobby',()=>{
+  recordMatch(create());
+  let started=0;
+  bindMatchControls({
+    canStartSolo:()=>true,
+    startSolo() {
+      started++;
+      recordMatch(create());
+      controlOpponent(()=>{},()=>{});
+    }
+  });
+  try {
+    assert.ok(startAIDuel());
+    assert.equal(started,1);
+    assert.ok(isAIControlled(0) && isAIControlled(1));
+  } finally {
+    bindMatchControls(undefined);
+  }
+});
+
 test('development interface routes gameplay through the selected team and keeps host and guest roles',async()=>{
   const app=(await request(serveDevelopment,'/dist/app.js')).body;
   assert.match(app,/executeOrder\(game,controlledTeam,command\)/);
@@ -393,7 +558,11 @@ test('development interface routes gameplay through the selected team and keeps 
   assert.match(app,/if \(team===1\) \{\s*const id=\+\+orderSerial/);
   assert.match(app,/if \(!playing\(\) \|\| team !== 0/);
   assert.match(app,/count=simulationSteps\(game\)/);
+  assert.match(app,/const canDeploy = .* !isAIControlled\(controlledTeam\)/);
   assert.match(app,/let controlledTeam=team/);
+  assert.match(app,/if \(team===0\) bindMatchControls\(\{/);
+  assert.match(app,/if \(ready\) restartDuel\(\);\s*else if \(opponent\) startSolo\(\);\s*else reset\(\);/);
+  assert.equal((await request(serveDevelopment,'/dist/__dev-opponent.js')).status,200);
   assert.match(app,/bindControlledTeam\(side=>\{ controlledTeam=team===1 \? team : side;/);
 });
 
@@ -403,6 +572,7 @@ test('public snapshots encode suspended development waves and preserve their hos
     await import('../../dist/peerjs.min.js');
     const game=create();
     recordMatch(game);
+    setMilitiaPaused(true);
     const {pack,unpack}=window.peerjs.util;
     const send=async()=>unpack(await pack(developmentSnapshot(snapshot(game))));
     assert.equal((await send()).nextWaveAt,null);
@@ -416,10 +586,7 @@ test('public snapshots encode suspended development waves and preserve their hos
 
 test('militia pause freezes both wave timers and resumes without spawning missed waves',()=>{
   const game=create();
-  const militia=[...game.units];
   recordMatch(game);
-  game.units=militia;
-  setMilitiaPaused(false);
   assert.ok(setLevel(game,0,'soldier',1).ok);
   step(game,3);
   const initialUnits=[...game.units], previousZ=initialUnits[0].z;
@@ -446,8 +613,8 @@ test('militia pause freezes both wave timers and resumes without spawning missed
 
   setMilitiaPaused(true);
   recordMatch(create());
-  assert.equal(developmentSession().waveDelay,WAVE_INTERVAL);
-  assert.equal(developmentSession().game.nextWaveAt,Infinity);
+  assert.equal(developmentSession().waveDelay,null);
+  assert.equal(developmentSession().game.nextWaveAt,WAVE_INTERVAL);
 });
 
 function deploySingle(game,team,type,hold=false) {

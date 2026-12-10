@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, previewDeploy, previewFormationResize, resizeSquad,
+import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, orderTrajectories, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=movement2';
+import {step as stepHostGame} from '../dist/game.js?v=river-mounted1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
@@ -55,6 +55,60 @@ function station(game,squad) {
     Object.assign(unit,{order:'waiting',destination:'point',rallyX:squad.x,rallyZ:squad.z});
   }
 }
+
+test('an order trajectory follows the squad, removes passed waypoints and disappears on arrival',()=>{
+  const game=create();
+  const squad=sendSquad(game,{type:'cavalry',count:1,hold:true,formation:'free',x:0,z:30});
+  const [unit]=squadUnits(game,squad);
+  assert.deepEqual(orderTrajectories(game,0),[]);
+  assert.ok(redirect(game,0,unit.id,12,25,undefined,undefined,[{x:0,z:25}]));
+  const [initial]=orderTrajectories(game,0);
+  assert.deepEqual(initial,[{x:unit.x,z:unit.z},{x:0,z:25,kind:'move'},{x:12,z:25,kind:'move'}]);
+  assert.deepEqual(orderTrajectories(game,1),[]);
+  tick(game,50);
+  assert.deepEqual(orderTrajectories(game,0),[[{x:unit.x,z:unit.z},{x:12,z:25,kind:'move'}]]);
+  tick(game,100);
+  assert.deepEqual(orderTrajectories(game,0),[]);
+});
+
+test('guests see linked and selected orders with moving targets and different leg colors',()=>{
+  const game=create();
+  const left=sendSquad(game,{team:1,count:1,hold:true,x:-8,z:32});
+  const right=sendSquad(game,{team:1,count:1,hold:true,x:8,z:32});
+  const foe=enemyArcher(game,0,0,28);
+  const guestRoutes=()=>orderTrajectories(JSON.parse(JSON.stringify(snapshot(game))),1);
+  assert.ok(attackSquads(game,1,[left.id],foe.id));
+  assert.deepEqual(guestRoutes()[0].at(-1),{x:0,z:28,kind:'attack'});
+  foe.x=6;
+  assert.deepEqual(guestRoutes()[0].at(-1),{x:6,z:28,kind:'attack'});
+  assert.ok(linkSquads(game,1,[left.id,right.id]));
+  assert.ok(redirect(game,1,left.ids[0],foe.x,foe.z,undefined,undefined,[{x:-8,z:-20}],String(foe.squad)));
+  const linked=guestRoutes();
+  assert.equal(linked.length,2);
+  assert.deepEqual(linked.map(points=>points.slice(1).map(({kind})=>kind)),[['move','attack'],['move','attack']]);
+  foe.hp=0;
+  assert.deepEqual(guestRoutes().map(points=>points.at(-1).kind),['move','move']);
+  const tower=game.towers[0];
+  assert.ok(redirect(game,1,left.ids[0],tower.x,tower.z));
+  assert.deepEqual(guestRoutes().map(points=>points.slice(1).map(({kind})=>kind)),[['tower'],['tower']]);
+});
+
+test('a free squad shows the barricade corners chosen by its movement solver',()=>{
+  const game=create();
+  const squad=sendSquad(game,{hold:true,formation:'free',z:30});
+  game.barricades.push({id:++game.serial,team:0,x:0,z:20,halfWidth:1.75,halfDepth:.6,hp:100});
+  assert.ok(rallySquads(game,0,[squad.id],0,13));
+  for (const ticks of [1,100]) {
+    tick(game,ticks);
+    const live=snapshot(game).detours[squad.id];
+    const [route]=orderTrajectories(game,0);
+    assert.ok(live.points.length);
+    assert.deepEqual(route[0],live.origin);
+    assert.deepEqual(route[1],{...live.points[0],kind:'move'});
+    assert.deepEqual(route.at(-1),{x:0,z:13,kind:'move'});
+    assert.ok(route.every(({x,z})=>Number.isFinite(x) && Number.isFinite(z)));
+  }
+});
 
 test('a guest links three mixed squads and a rally on one preserves their offsets and slowest pace',()=>{
   const game=create(), team=1;
@@ -1321,12 +1375,14 @@ for (const formation of ['free','line']) {
     assert.ok(result.ok);
     assert.equal(result.squadId,undefined);
     assert.equal(game.squads.length,2);
+    assert.ok(game.squads.every(squad=>!squad.fromMerge));
     for (let i=0;i<420 && game.squads.length===2;i++) {
       assert.deepEqual(aUnits.map(({x,z})=>({x,z})),positions);
       tick(game,1);
     }
     assert.equal(game.squads.length,1);
     assert.equal(game.squads[0].ids.length,20);
+    assert.equal(snapshot(game).squads[0].fromMerge,true);
     assert.ok(bUnits.every(unit=>unit.hold));
     assert.deepEqual(game.pendingMerges,[]);
   });

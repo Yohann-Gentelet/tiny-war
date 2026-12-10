@@ -137,11 +137,14 @@ function instrumentEngine(code) {
     ['      position.accepted=accepted;',`      probe?.unit(unit,'accepted',accepted ? point(position) : point(unit));
       if (!accepted) probe?.unit(unit,'refusal',unit.stagger>0 ? 'stagger' : 'relative-rank');
       position.accepted=accepted;`],
-    ['  for (const unit of units) keepOnGround(unit,barricades);','  for (const unit of units) projectGround(unit,barricades);'],
-    ['    for (const unit of candidates) keepOnGround(unit,barricades);','    for (const unit of candidates) projectGround(unit,barricades);'],
-    ['          unit.x+=dx*correction*share;',`          probe?.correction(unit,'contact',dx*correction*share,dz*correction*share,other.id);
-          probe?.correction(other,'contact',-dx*correction*(1-share),-dz*correction*(1-share),unit.id);
-          unit.x+=dx*correction*share;`],
+    ['  for (const unit of units) keepOnGround(s,unit);','  for (const unit of units) projectGround(s,unit);'],
+    ['    for (const {unit} of candidates) keepOnGround(s,unit);','    for (const {unit} of candidates) projectGround(s,unit);'],
+    ['            Object.assign(unit,unitPush);',
+      `            probe?.correction(unit,'contact',unitPush.x-unit.x,unitPush.z-unit.z,other.id);
+            Object.assign(unit,unitPush);`],
+    ['            Object.assign(other,otherPush);',
+      `            probe?.correction(other,'contact',otherPush.x-other.x,otherPush.z-other.z,unit.id);
+            Object.assign(other,otherPush);`],
     ['    if (!member?.group.merging && !member?.group.passageTargets && !member?.group.linkTarget',
       `    if (probe?.tracks(unit.id)) probe.unit(unit,'retained',{
       speed:mountedSpeed.get(unit)??0,travelled:moves.get(unit)?.retainedTravel??0,
@@ -163,9 +166,9 @@ export function privateMovement(s) {
 }
 function point(p) { return p && {x:p.x,z:p.z}; }
 function readCharge(rider) { return rider && {...rider}; }
-function projectGround(unit,barricades) {
+function projectGround(s,unit) {
   const {x,z}=unit;
-  keepOnGround(unit,barricades);
+  keepOnGround(s,unit);
   if (probe && (x!==unit.x || z!==unit.z)) probe.correction(unit,'terrain',unit.x-x,unit.z-z);
 }
 function readPlan(s,u,member,passageTarget) {

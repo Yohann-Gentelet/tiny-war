@@ -1,4 +1,4 @@
-const PIKE_SETUP = 1.25;
+export const PIKE_SETUP = 1.25;
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
 const HEAVY_RECRUIT_COST = 1.25;
@@ -228,6 +228,9 @@ export function barricadePreview(state,team,squadId,x,z,orientation,field) {
   const rect={x,z,halfWidth:orientation==='x'?3:.65,halfDepth:orientation==='x'?.65:3,legal:false};
   if (!canOrder(state,team) || !Number.isSafeInteger(squadId) || !Number.isFinite(x) || !Number.isFinite(z) || !['x','z'].includes(orientation)) return rect;
   if (Math.abs(x)+rect.halfWidth+BARRICADE_CLEARANCE>field.halfWidth || Math.abs(z)+rect.halfDepth+BARRICADE_CLEARANCE>field.halfDepth) return rect;
+  for (const side of [-1,1]) for (const end of [-1,1]) {
+    if (!field.contains(x+side*(rect.halfWidth+BARRICADE_CLEARANCE),z+end*(rect.halfDepth+BARRICADE_CLEARANCE))) return rect;
+  }
   if (!state.units.some(unit=>unit.squad===squadId && unit.team===team && unit.role==='engineer' && unit.engineerReady && isAlive(unit) && distanceSquared(unit,rect)<=BARRICADE_REACH**2)) return rect;
   for (const center of field.castleCenters) {
     const exit={x:0,z:center-Math.sign(center)*2,halfWidth:field.castleHalfWidth+4,halfDepth:field.castleHalfDepth+6};

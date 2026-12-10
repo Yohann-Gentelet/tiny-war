@@ -18,9 +18,9 @@ const clientFiles=new Map([
 const gameEntry=`
 export * from './__dev-game.js';
 import {create as createMatch, snapshot as snapshotMatch} from './__dev-game.js';
-import {developmentSnapshot, recordMatch} from '/dev/admin/session.js';
-export function create() {
-  const game=createMatch();
+import {developmentMatchOptions, developmentSnapshot, recordMatch} from '/dev/admin/session.js';
+export function create(options) {
+  const game=createMatch(developmentMatchOptions(options));
   recordMatch(game);
   return game;
 }
@@ -33,7 +33,7 @@ const opponentEntry=`
 import {createOpponent as createAI} from './__dev-opponent.js';
 import {controlOpponent} from '/dev/admin/session.js';
 export function createOpponent() {
-  return controlOpponent(createAI());
+  return controlOpponent(createAI(),createAI(0));
 }
 `;
 
@@ -85,16 +85,16 @@ function developmentMountedMotion(source) {
 
 function developmentArt(source) {
   source=source.replaceAll('\r\n','\n');
-  source=replaceRequired(source,'const unlocked=towersUnlocked(s);\n   for (const tower of s.towers) {',
-    'for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
+  source=replaceRequired(source,'const unlocked=towersUnlocked(s), scale=towerScale(s.map);\n   for (const tower of s.towers) {',
+    'const scale=towerScale(s.map);\n   for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
   source=replaceRequired(source,'model.progress.visible=tower.capturing!==null;', 'model.progress.visible=unlocked && tower.capturing!==null;');
   source=replaceRequired(source,'model.spawn.visible=tower.owner!==null;', 'model.spawn.visible=unlocked && tower.owner!==null;');
   return replaceRequired(source,'model.recharge.visible=tower.owner===side && cooling;', 'model.recharge.visible=unlocked && tower.owner===side && cooling;');
 }
 
 function developmentOpponent(source) {
-  return replaceRequired(source,'game.towers.map(tower => towerSituation(game, tower))',
-    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(game, tower))');
+  return replaceRequired(source,'game.towers.map(tower => towerSituation(game, team, tower))',
+    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(game, team, tower))');
 }
 
 function developmentPlayback(source) {
@@ -116,6 +116,16 @@ export function developmentApp(source) {
   source=replaceRequired(source,'for (const tower of game.towers) {\n    const button=towerButtons[tower.id];',
     'for (const tower of game.towers) {\n    const towersLocked=!towersUnlocked(game,tower);\n    const button=towerButtons[tower.id];');
   source=replaceRequired(source,"name+' · Unlocks in '+unlockTime", "name+' · Locked'");
+  source=replaceRequired(source,'const canDeploy = () => playing() && !menu.open && game.winner===null;',
+    'const canDeploy = () => playing() && !menu.open && game.winner===null && !isAIControlled(controlledTeam);');
+  source=replaceRequired(source,"if (!playing()) return 'Open the match menu to play.';",
+    "if (!playing()) return 'Open the match menu to play.';\n  if (isAIControlled(controlledTeam)) return 'Spectating · AI vs AI';");
+  source=replaceRequired(source,'selected,playing() && game.winner===null);',
+    'selected,playing() && game.winner===null && !isAIControlled(controlledTeam));');
+  source=replaceRequired(source,'async function start() {','async function start() {\n  roomConnecting=true;');
+  source=replaceRequired(source,'function disconnected(reason) {','function disconnected(reason) {\n  roomConnecting=false;');
+  source=replaceRequired(source,"dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');",
+    "dialog('Match menu', isAIControlled(controlledTeam) ? 'Both castles are controlled by AI.' : 'You command the ' + names[team].toLowerCase() + ' castle.');");
   source=replaceRequired(source,'const squadActions = {',
     "const squadActions = {\n  devDelete: {label:'Supprimer cette escouade', icon:'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 10v7 M14 10v7'},");
   source=replaceRequired(source,"if (linked.length>1) options.push('ungroup');",
@@ -141,10 +151,21 @@ export function developmentApp(source) {
     if (/if \(team===1\) \{|if \(team\s*===\s*0|if \(team===1 && msg|if \(!playing\(\) \|\| team !== 0/.test(line)) return line;
     return line.replace(/(?<![\w.])team\b/g,'controlledTeam');
   }).join('\n');
-  const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team;');
+  const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team, roomConnecting=false;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
-  return `import {bindControlledTeam, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+
-    `bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });\n`+body;
+  return `import {bindControlledTeam, bindMatchControls, isAIControlled, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
+bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
+if (team===0) bindMatchControls({
+  canStartSolo: () => Boolean(renderer) && !roomConnecting && !ready && !disconnectReason,
+  startSolo,
+  restart() {
+    if (ready) restartDuel();
+    else if (opponent) startSolo();
+    else reset();
+  },
+  update() { if (ready) sendState(); }
+});
+`+body;
 }
 
 function respond(res,status,type,body) {
