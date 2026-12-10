@@ -1,6 +1,6 @@
 # Tiny War — Plan de consolidation du moteur de déplacement
 
-**Phases 0 à 2 validées par Bryan · Phase 3 validée avec réserves · Bilan ciblé de phase 4 soumis à décision de clôture.** [Matrice de clôture](#matrice-de-clôture)
+**Clôture technique validée avec réserves par Bryan · Recette en jeu et validation avant publication ouvertes.** [Décision de clôture](#verdict-de-la-revue-indépendante-de-clôture) · [Matrice de clôture](#matrice-de-clôture)
 
 Le chantier vise à faire suivre au cavalier une consigne de déplacement commune, avec son accélération et son braquage propres, puis à vérifier ce qu’il reste des défauts de formation, de traversée et d’arrêt. Ce document porte les décisions, la matrice et les validations du chantier. L’audit conserve les reproductions détaillées. [Audit cavalerie, §§ 2 à 6](cavalry-implementation-audit.md) · [Plan initial](cavalry-implementation-plan.md) · [Conception fonctionnelle](tiny-war-cavalry-design.md) · [Architecture tactique](../tactical-system/06-architecture-technique.md)
 
@@ -404,7 +404,17 @@ Le banc monté avec `--expose-gc` termine les 16 cycles mesurés de fusion, dest
 - **Balayage et bilan lors d’une extension de locomotion.** Le balayage en grand pas sélectionne les cavaliers, déclenche ses contrôles à partir de leur rayon et utilise une borne actuelle de 5 tuiles/s par corps. Une unité plus rapide, plus petite ou dont la trajectoire est courbe peut sortir de cette enveloppe. Dériver les bornes des profils des deux corps avant une telle extension. Le bilan applique les corrections selon la corde du déplacement accepté. Quand cette corde est quasi nulle, la fraction retenue vaut zéro, même si une trajectoire en boucle a parcouru un arc. Une locomotion autorisant couramment ces trajectoires doit rendre le bilan indépendant de cette approximation et tester l’armement correspondant. [Balayage](../../dist/game.js#L2445) · [Déclenchement](../../dist/game.js#L2898) · [Bilan](../../dist/game.js#L2978)
 - **Recette et versionnement avant livraison.** Effectuer les essais navigateur sur le candidat et le duel PeerJS Cloud sur deux appareils, avec ordre au doigt, reprise et revanche. Mesurer la cadence et le volume sur le canal réel, le rendu à 100 unités sur téléphone physique (p95 ≤ 33 ms/image) et la reconnaissance de la locomotion (au moins quatre observateurs sur cinq). Le candidat utilise la version de règles 22 de la sauvegarde. Au moment de publier, vérifier la compatibilité avec les clients servis et coordonner le renouvellement des versions de cache et de règles selon les changements. [Protocole sur appareils](../../tests/README.md#contrôles-sur-appareils-et-auprès-des-joueurs)
 
-Les témoins automatisés permettent de soumettre la consolidation du moteur à une clôture avec réserves. Les résultats perceptifs, matériels et comportementaux ci-dessus gardent leur propre critère d’acceptation.
+#### Couverture des extensions du contrat
+
+Les témoins existants fournissent des assertions réutilisables sur les consignes, le bilan de pose et de propulsion, le freinage, les contacts, l’interruption et la reprise. Ils passent par les ordres publics et la simulation hôte ou isolent l’intégrateur monté. Le banc de caractérisation sélectionne les cavaliers pour les assertions détaillées. Les empreintes sans cavalerie vérifient les comportements existants à l’échelle de l’état du jeu. [Tests du contrat monté](../../tests/mounted-contract.test.mjs) · [Sélection des unités observées](../../tests/movement-characterization.mjs#L207) · [Assertions de la sonde](../../tests/movement-characterization-probe.mjs#L254)
+
+La suite ne vérifie pas automatiquement chaque type d’unité ou de formation ajouté. Lors d’une extension, il faudra inscrire le nouveau profil dans des témoins qui exercent ses ordres, ses bornes et son bilan, puis vérifier les contacts mixtes et la reprise aux pas usuels et longs si son enveloppe change. Une nouvelle règle d’affectation ou de suivi demande un témoin de continuité et de réinitialisation de la place. Une nouvelle trajectoire susceptible de parcourir un arc avec une corde quasi nulle demande le contrôle indiqué dans les [limites structurelles](#limites-structurelles-et-travaux-restants).
+
+#### Verdict de la revue indépendante de clôture
+
+**Clôture technique avec réserves validée par Bryan.** Bryan accepte la dernière revue indépendante. Sur l’état examiné à `76635e0`, la revue n’a identifié aucun défaut architectural bloquant pour les unités et formations actuelles. Les tests de contrat et les témoins de non-régression étayent ce verdict dans les limites de la [matrice de clôture](#matrice-de-clôture).
+
+**La recette en jeu et la validation avant publication restent ouvertes.** Les vérifications à reprendre sur le candidat figurent dans les [travaux restants](#limites-structurelles-et-travaux-restants). La fusion et la publication relèvent d’une autorisation distincte.
 
 ## Décisions réservées à Bryan
 

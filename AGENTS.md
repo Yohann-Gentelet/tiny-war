@@ -21,6 +21,12 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 | `dist/public-room.js` | Public HTTPS signaling through PeerJS Cloud and peer-to-peer gameplay |
 | `dist/index.html`, `dist/style.css` | Browser entry point, asset versions and responsive layout |
 
+## Movement contract
+
+Before creating or modifying a unit type or formation, read and follow the [movement contract for future units and formations](docs/tactical-system/06-architecture-technique.md#contrat-de-déplacement-pour-les-futures-unités-et-formations).
+
+For changes that affect movement, verify the affected guarantees through public orders and host simulation. Reuse the existing witnesses where they cover the changed unit or formation and add focused coverage for any new behavior or movement envelope. See the [coverage limits](docs/design/movement-engine-consolidation-plan.md#couverture-des-extensions-du-contrat).
+
 ## Match and economy
 
 - Blue is team 0 at positive z. Red is team 1 at negative z. Both see their own castle at the bottom. The 180 × 120 field has castles centered at z = ±56 and towers at x = ±60. Deploy on open ground in your home third, from z = 20 to 60 for blue or −60 to −20 for red. Troops cross the neutral middle in combat.
