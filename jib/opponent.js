@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, DEPLOY_LINE, LANE_EDGE, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=formation-resize3';
+} from './game.js?v=formation-cohesion2';
 
 const TEAM = 1;
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];

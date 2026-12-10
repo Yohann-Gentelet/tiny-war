@@ -1,14 +1,14 @@
 import {create, step, snapshot, CASTLE_HP, CASTLE_Z, DEPLOY_LINE, W, H, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=formation-resize3';
+  previewFormationResize} from './game.js?v=formation-cohesion2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=recruit-points1';
-import {formations, supportsFormation, supportsFormationResize} from './formations.js?v=formation-resize3';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=formation-resize3';
-import {battlefield} from './art.js?v=formation-resize3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=formation-resize3';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=formation-cohesion2';
+import {battlefield} from './art.js?v=formation-cohesion2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=formation-cohesion2';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=formation-resize3';
+import {createOpponent} from './opponent.js?v=formation-cohesion2';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 
 const el = id => document.getElementById(id);
@@ -75,6 +75,9 @@ const squadActions = {
   free: {label:'Free formation', shape:true, icon:'M5 5h1 M12 9h1 M19 5h1 M4 15h1 M10 19h1 M18 15h1'},
   block: {label:'Block formation', shape:true, icon:'M8 4h1 M15 4h1 M8 9h1 M15 9h1 M8 14h1 M15 14h1 M8 19h1 M15 19h1'},
   line: {label:'Line formation', shape:true, icon:'M4 12h1 M9 12h1 M14 12h1 M19 12h1'},
+  column: {label:'Column formation', shape:true, icon:'M12 4h1 M12 9h1 M12 14h1 M12 19h1'},
+  'shield-wall': {label:'Shield Wall formation', shape:true, icon:'M3 5h18 M4 10h1 M9 10h1 M14 10h1 M19 10h1 M6 16h1 M12 16h1 M18 16h1'},
+  loose: {label:'Loose formation', shape:true, icon:'M4 5h1 M12 5h1 M20 5h1 M4 17h1 M12 17h1 M20 17h1'},
   group: {label:'Link with another squad', icon:'M10 7H4v10h6 M14 7h6v10h-6 M8 12h8'},
   ungroup: {label:'Unlink squad', icon:'M10 12H3m3-3-3 3 3 3 M14 12h7m-3-3 3 3-3 3'}
 };
@@ -463,7 +466,8 @@ function updateSquadWheel(squad,record) {
   if (anchor.role==='shieldbearer') options.push('escort');
   if (anchor.role==='pikeman') options.push(anchor.planting ? 'unplant' : 'plant');
   if (squad.some(unit=>unit.role==='engineer' && unit.engineerReady)) options.push('barricade');
-  options.push(...Object.keys(formations).filter(id=>supportsFormation(record.type,id)));
+  const hasShields=squad.some(unit=>unit.role==='shieldbearer');
+  options.push(...Object.keys(formations).filter(id=>supportsFormation(record.type,id,hasShields)));
   const linked=movementSquads(game,team,record.id);
   if (game.squads.some(other=>other.team===team && other.id!==record.id && !linked.includes(other.id))) options.push('group');
   if (linked.length>1) options.push('ungroup');
@@ -692,7 +696,7 @@ function updateSquadOrders() {
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
   const list=game.squads.map(group=>[group.id,squadLabel(group)]);
   const state=squad && (squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
-    : squad.formation==='free' ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
+    : isCrowdFormation(squad.formation) ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
   const key=JSON.stringify([list,selectedSquads,state,matches,squad?.hold,squad?.cohesive,squad?.reforming,linked]);
   if (key!==squadOrdersKey) {
     squadOrdersKey=key;

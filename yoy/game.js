@@ -2,6 +2,7 @@ import {assignSlots, formations, formationColumns, formationSlots, formationSpac
   rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
 import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage4';
 import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,generateMap,onBattlefield,towerScale} from './terrain.js?v=field-growth1';
+import {advanceWeather,createWeather} from './weather.js?v=weather-clear1';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -101,7 +102,7 @@ export function create({mapSeed}={}) {
   const scale=towerScale(map);
   const s = {
     ...(map && {map}),
-    time:0, nextWaveAt:WAVE_INTERVAL,
+    time:0, nextWaveAt:WAVE_INTERVAL, weather:createWeather(map?.seed),
     hp:[CASTLE_HP,CASTLE_HP], upgradeCharge:[BASE_UPGRADE_DAMAGE,BASE_UPGRADE_DAMAGE],
     recruitPoints:[STARTING_RECRUIT_POINTS,STARTING_RECRUIT_POINTS],
     castleReady:[0,0], villages:[village(),village()],
@@ -118,7 +119,10 @@ export function create({mapSeed}={}) {
 }
 export function snapshot(game) {
   // Guests render physical positions and squad membership. Only the host needs ideal slots.
-  return {...game,squads:(game.squads??[]).map(({slots,...squad})=>squad)};
+  const orderRoutes=runtimeOrderRoutes(game);
+  const detours=activeDetours(game);
+  return {...game,squads:(game.squads??[]).map(({slots,...squad})=>squad),
+    ...(Object.keys(orderRoutes).length && {orderRoutes}),...(Object.keys(detours).length && {detours})};
 }
 export function upgradesRemaining(s,team) {
   const spent=Object.values(s.villages[team]).reduce((total,house)=>total+Math.max(0,house.level-STARTING_HOUSE_LEVEL),0);
@@ -338,6 +342,7 @@ function createSquad(s,team,type,hold,formation,anchor,ids,slots) {
 function giveOrder(unit,destination,rally=false) {
   crowdRoutes.delete(unit);
   cliffRoutes.delete(unit);
+  movementDetours.delete(unit);
   delete unit.rallyX;
   delete unit.rallyZ;
   unit.destination=destination;
@@ -352,6 +357,7 @@ function giveOrder(unit,destination,rally=false) {
 }
 function setRallyLeg(unit,goal) {
   giveOrder(unit,goal.target??goal.destination,goal.destination==='point');
+  if (unit.militia && unit.order==='march') unit.orderedMarch=true;
   if (goal.destination==='squad') unit.order='focus';
   else if (goal.destination==='point') {
     unit.rallyX=goal.x;
@@ -513,6 +519,7 @@ function applyRedirect(s,goal,troops,groups,remaining=[]) {
   }
   for (const group of groups) {
     group.hold=false;
+    movementDetours.delete(group);
     const state=runtime(s,group);
     state.contactSince.clear();
     state.attack=state.retaliation=state.engagement=state.join=undefined;
@@ -618,7 +625,8 @@ function planLinkedMove(s,squads,leader,goals,{occupied,ranks}={}) {
     if (!position) return null;
     legs.push(new Map(squads.map(squad=>{
       const offset=layout.get(squad.id);
-      return [squad.id,{destination:'point',x:position.x+offset.x-origin.x,z:position.z+offset.z-origin.z}];
+      return [squad.id,{destination:'point',x:position.x+offset.x-origin.x,z:position.z+offset.z-origin.z,
+        ...(towerById(s,goal.destination) && {kind:'tower'})}];
     })));
   }
   return {legs,index:0};
@@ -802,6 +810,7 @@ export function attackSquads(s,team,ids,targetId) {
       continue;
     }
     const state=runtime(s,group);
+    movementDetours.delete(group);
     state.attack=target;
     delete state.linkMove;
     if (s.rallyRoutes) delete s.rallyRoutes[group.id];
@@ -811,6 +820,7 @@ export function attackSquads(s,team,ids,targetId) {
     state.manualMove=false;
     state.contactSince.clear();
     for (const unit of squads.get(group.id)??[]) {
+      movementDetours.delete(unit);
       if (unit.order==='focus') setRallyLeg(unit,{destination:'point',x:group.x,z:group.z});
       releaseSpecialOrders(unit);
     }
@@ -1122,6 +1132,7 @@ function obstacleDetour(s,unit,x,z,targetCastle,targetWall,radius=radiusOf(unit)
 
 const squadRuntime = new WeakMap();
 const regroupSchedule = new WeakMap();
+const mergeRoutes=new WeakMap();
 
 function runtime(s,squad) {
   let state=squadRuntime.get(squad);
@@ -1230,12 +1241,23 @@ function passagePace(s,from,to,radius,clearance,fixed) {
 }
 
 const cliffRoutes=new WeakMap();
+const movementDetours=new WeakMap();
+
+function cliffClearance(s,from,goal,radius,formationRadius) {
+  return formationRadius>radius && elevationPace(s.map,from,from,formationRadius)
+    && elevationPace(s.map,goal,goal,formationRadius) ? formationRadius : radius;
+}
+
+function visibleCliffIndex(points,index,from,fits) {
+  const last=Math.min(index+8,points.length-1);
+  for (let i=last;i>index;i--) if (fits(from,points[i])) return i;
+  return index;
+}
 
 function cliffWaypoint(s,from,x,z,radius,formationRadius=radius) {
   if (!s.map?.relief) return null;
   const goal={x,z};
-  const clearance=formationRadius>radius && elevationPace(s.map,from,from,formationRadius)
-    && elevationPace(s.map,goal,goal,formationRadius) ? formationRadius : radius;
+  const clearance=cliffClearance(s,from,goal,radius,formationRadius);
   if (elevationPace(s.map,from,goal,clearance)) {
     cliffRoutes.delete(from);
     return null;
@@ -1250,14 +1272,19 @@ function cliffWaypoint(s,from,x,z,radius,formationRadius=radius) {
     cliffRoutes.set(from,route);
   }
   // Follow the furthest visible point in the next few steps of the path.
-  const last=Math.min(route.index+8,route.points.length-1);
-  for (let index=last;index>route.index;index--) {
-    if (!fits(from,route.points[index])) continue;
-    route.index=index;
-    break;
-  }
+  route.index=visibleCliffIndex(route.points,route.index,from,fits);
   const next=route.points[route.index]??from;
   return [next.x,next.z];
+}
+
+function movementWaypoint(s,from,x,z,radius,obstacle,formationRadius=radius) {
+  const cliff=cliffWaypoint(s,from,obstacle?.[0]??x,obstacle?.[1]??z,radius,formationRadius);
+  if (cliff || obstacle) {
+    movementDetours.set(from,{time:s.time,goal:{x,z},obstacle,cliff:cliff && cliffRoutes.get(from)});
+  } else {
+    movementDetours.delete(from);
+  }
+  return cliff??obstacle;
 }
 
 function advanceAnchor(s,squad,members,state,dt,group) {
@@ -1313,7 +1340,7 @@ function advanceAnchor(s,squad,members,state,dt,group) {
     z=clamp(z,-halfDepth+radius-Math.min(...zs),halfDepth-radius-Math.max(...zs));
   }
   const obstacle=obstacleDetour(s,squad,x,z,order ? null : 1-squad.team,null);
-  const waypoint=cliffWaypoint(s,squad,obstacle?.[0]??x,obstacle?.[1]??z,stats.radius,outerRadius+stats.radius)??obstacle;
+  const waypoint=movementWaypoint(s,squad,x,z,stats.radius,obstacle,outerRadius+stats.radius);
   const [toX,toZ]=waypoint??[x,z], dx=toX-squad.x, dz=toZ-squad.z;
   const distance=Math.hypot(dx,dz);
   if (distance>timeTolerance) {
@@ -1641,7 +1668,9 @@ function planMerges(s) {
     const clearance=2*radiusOf(unit)+rankStep(radiusOf(unit));
     const fraction=(distance-clearance+.15)/distance;
     for (const id of order.ids) plans.set(id,{});
-    plans.set(group.id,{center:{x:center.x+(ally.x-unit.x)*fraction,z:center.z+(ally.z-unit.z)*fraction}});
+    const point={x:center.x+(ally.x-unit.x)*fraction,z:center.z+(ally.z-unit.z)*fraction};
+    plans.set(group.id,{center:point});
+    mergeRoutes.set(order,{id:group.id,point});
   }
   return plans;
 }
@@ -2000,6 +2029,181 @@ function orderPosition(s,unit,freeMembers=0) {
   }
   return null;
 }
+
+// Some orders only exist in the host's runtime. Send their remaining goals without
+// exposing the simulation data used to choose them.
+function runtimeOrderRoutes(s) {
+  const routes={};
+  for (const squad of s.squads??[]) {
+    const state=squadRuntime.get(squad);
+    if (!state) continue;
+    const {linkMove,linkAttack,attack}=state, plan=linkAttack?.route??linkMove;
+    if (plan) {
+      routes[squad.id]=plan.legs.slice(plan.index).flatMap((leg,index)=>{
+        if (leg.objective) {
+          const assigned=index===0 && linkAttack?.assignments.get(squad.id);
+          const {key,ids}=leg.objective;
+          return [{target:assigned||key,fallbackTargets:[key,...Array.from(ids,String)]}];
+        }
+        const point=leg instanceof Map ? leg.get(squad.id) : leg;
+        return point ? [point] : [];
+      });
+    } else if (attack) {
+      routes[squad.id]=[{target:rallySquadKey(attack)}];
+    }
+  }
+  for (const order of s.pendingMerges??[]) {
+    const move=mergeRoutes.get(order);
+    for (const id of order.ids) {
+      routes[id]=move?.id===id ? [{...move.point,kind:'merge'}] : [];
+    }
+  }
+  return routes;
+}
+
+function activeDetours(s) {
+  const detours={};
+  function record(key,mover,radius,unit) {
+    const trace=movementDetours.get(mover);
+    if (trace?.time!==s.time || detours[key]) return;
+    const {goal,obstacle,cliff}=trace;
+    const points=cliff ? visibleCliffPath(s,cliff.points,cliff.index,radius,cliff.clearance) : [];
+    const end=points.at(-1)??mover;
+    if (obstacle && (!cliff || points.length)) {
+      const entry={x:obstacle[0],z:obstacle[1]};
+      const exit=obstacle.length===4 ? {x:obstacle[2],z:obstacle[3]} : crowdRoutes.get(mover)?.points[1];
+      if (elevationPace(s.map,end,entry,radius)) {
+        if (!withinRadius(end.x,end.z,entry,.01)) points.push(entry);
+        if (exit && !withinRadius(entry.x,entry.z,exit,.01) && elevationPace(s.map,entry,exit,radius)) points.push(exit);
+      }
+    }
+    detours[key]={goal,points,unit,origin:{x:mover.x,z:mover.z},blocked:Boolean(cliff && !points.length)};
+  }
+  for (const squad of s.squads??[]) record(String(squad.id),squad,troops[squad.type].radius);
+  for (const unit of s.units) {
+    if (unit.hp>0 && movementDetours.has(unit)) record(rallySquadKey(unit),unit,radiusOf(unit),unit.id);
+  }
+  return detours;
+}
+
+function visibleCliffPath(s,path,index,radius,clearance) {
+  const points=[], fits=(from,to)=>passagePace(s,from,to,radius,clearance);
+  while (index<path.length) {
+    const from=path[index];
+    points.push(from);
+    index=Math.max(index+1,visibleCliffIndex(path,index,from,fits));
+  }
+  return points;
+}
+
+const displayCliffPaths=new WeakMap();
+function displayCliffPath(s,from,to,radius,clearance) {
+  let paths=displayCliffPaths.get(s.map);
+  if (!paths) displayCliffPaths.set(s.map,paths=new Map());
+  const key=[from.x,from.z,to.x,to.z].map(value=>Math.round(value*2)).join(',')
+    + `:${radius}:${clearance}:${s.barricades.map(wall=>wall.id).join(',')}`;
+  const fits=(start,end)=>passagePace(s,start,end,radius,clearance);
+  let points=paths.get(key);
+  if (!points || (points.length && !fits(from,points[0]))) {
+    points=findCliffPath(s.map,from,to,fits);
+    if (paths.size>=128) paths.delete(paths.keys().next().value);
+    paths.set(key,points);
+  }
+  return visibleCliffPath(s,points,0,radius,clearance);
+}
+
+export function pathToOrder(s,start,goal,radius,formationRadius=radius,detour) {
+  const points=[...(detour?.points??[])];
+  if (detour?.blocked) return {points,reached:false};
+  let from=points.at(-1)??start;
+  const castle=goal.castle??(insideCastle(s,goal.x,goal.z,0) ? (goal.z<0 ? 1 : 0) : undefined);
+  const end=goal.castle!==undefined ? goal : castle!==undefined ? castleTarget(s,{...from,team:1-castle})
+    : clampToBattlefield(s.map,goal.x,goal.z,radius);
+  // The movement solver resolves the nearest obstruction first. Repeat that query
+  // from each reached bend to extend the active route through later obstructions.
+  for (let i=0;i<16;i++) {
+    if (withinRadius(from.x,from.z,end,.01)) break;
+    const obstacle=obstacleDetour(s,from,end.x,end.z,castle,null,radius);
+    const next=obstacle ? {x:obstacle[0],z:obstacle[1]} : end;
+    if (s.map?.relief) {
+      const clearance=cliffClearance(s,from,next,radius,formationRadius);
+      if (!elevationPace(s.map,from,next,clearance)) {
+        const path=displayCliffPath(s,from,next,radius,clearance);
+        points.push(...path);
+        from=path.at(-1)??from;
+        if (!path.length || !elevationPace(s.map,from,next,clearance)) break;
+      }
+    }
+    if (withinRadius(from.x,from.z,next,.01)) break;
+    points.push(next);
+    from=next;
+    if (!obstacle) break;
+  }
+  return {points,reached:withinRadius(from.x,from.z,end,.01)};
+}
+
+export function orderTrajectories(s,team) {
+  if (s.winner!==null) return [];
+  const groups=new Map(), centers=new Map(), units=new Map();
+  for (const unit of s.units) {
+    if (unit.hp<=0) continue;
+    const key=rallySquadKey(unit);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(unit);
+    units.set(unit.id,unit);
+  }
+  function centerOf(key) {
+    const members=groups.get(key);
+    if (!members) return;
+    if (!centers.has(key)) centers.set(key,centroid(members));
+    return centers.get(key);
+  }
+  const overrides=s.orderRoutes??runtimeOrderRoutes(s), detours=s.detours??activeDetours(s), trajectories=[];
+  const squads=new Map(s.squads.map(squad=>[String(squad.id),squad]));
+  for (const [key,members] of groups) {
+    if (members[0].team!==team) continue;
+    const start=centerOf(key);
+    let goals=overrides[key];
+    if (!goals) {
+      const escort=members.find(unit=>unit.escort!==undefined && groups.has(String(unit.escort)));
+      const moving=members.find(unit=>!unit.hold && unit.order!=='waiting' && unit.order!=='guard');
+      if (escort) goals=[{ally:String(escort.escort),kind:'escort'}];
+      else if (moving) {
+        const {order,destination}=moving;
+        const current=order==='focus' ? {target:destination}
+          : order==='march' && (!moving.militia || moving.orderedMarch) ? {destination:'castle'}
+          : order==='tower' ? {...towerById(s,destination),destination}
+          : order==='rally' ? {...orderPosition(s,moving),destination:'point'} : null;
+        goals=[current,...(s.rallyRoutes?.[key]??[])];
+      } else continue;
+    }
+    const points=[start], radius=radiusOf(members[0]), squad=squads.get(key);
+    const slots=squad && (squad.slots??(!isCrowdFormation(squad.formation) && squadFormationSlots(squad)));
+    const outer=slots ? Math.max(0,...slots.map(([x,z])=>Math.hypot(x,z))) : 0;
+    let activeLeg=true;
+    for (const goal of goals) {
+      if (!goal) continue;
+      const {target,ally,destination}=goal;
+      const point=target ? centerOf(target)??centerOf(goal.fallbackTargets?.find(key=>groups.has(key)))
+        : ally ? centerOf(ally)
+        : destination==='castle' ? castleTarget(s,{...points.at(-1),team}) : goal;
+      if (!point) continue;
+      const kind=goal.kind??(target || destination==='castle' ? 'attack' : destination==='point' ? 'move' : 'tower');
+      const detour=activeLeg && detours[key] && withinRadius(point.x,point.z,detours[key].goal,8) ? detours[key] : undefined;
+      if (detour) {
+        const mover=units.get(detour.unit)??detour.origin;
+        points[0]={x:mover.x,z:mover.z};
+      }
+      const path=pathToOrder(s,points.at(-1),point,radius,radius+outer,detour);
+      for (const {x,z} of path.points) points.push({x,z,kind});
+      if (!path.reached) break;
+      activeLeg=false;
+    }
+    if (points.length>1) trajectories.push(points);
+  }
+  return trajectories;
+}
+
 function settleOrder(s,unit,formedArrival=false,freeMembers=0) {
   if ((unit.order!=='tower' && unit.order!=='rally') || remainingRallyRoute(s,unit)) return;
   const anchor=orderPosition(s,unit,freeMembers);
@@ -2049,6 +2253,7 @@ function advanceRallyRoutes(s) {
     const goal=fitFieldRally(s,squad,next);
     for (const unit of members) setRallyLeg(unit,goal);
     if (squad) {
+      movementDetours.delete(squad);
       const state=runtime(s,squad);
       state.facingGoal=undefined;
       if (!state.turning) state.keepHeading=false;
@@ -2330,7 +2535,7 @@ function moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,keepTogethe
   const normal=obstacleDetour(s,u,target.x,target.z,target.castle,target.wall);
   const obstacle=crowd && (!crowd.squad.slots || crowd.formingCrowd) ? crowdDetour(s,u,target,nearby,normal) : normal;
   const radius=radiusOf(u);
-  const waypoint=cliffWaypoint(s,u,obstacle?.[0]??target.x,obstacle?.[1]??target.z,radius)??obstacle;
+  const waypoint=movementWaypoint(s,u,target.x,target.z,radius,obstacle);
   const x=waypoint?.[0]??target.x, z=waypoint?.[1]??target.z;
   const dx=x-u.x, dz=z-u.z, distance=Math.hypot(dx,dz);
   let travel=distanceLimit;
@@ -2804,6 +3009,7 @@ function updateTowers(s,dt) {
 function advance(s,time) {
   const dt=time-s.time;
   if (dt<=0) return;
+  advanceWeather(s,time);
   s.time=time;
   for (const team of [0,1]) s.recruitPoints[team]+=dt*RECRUIT_RATE;
   fight(s,dt);

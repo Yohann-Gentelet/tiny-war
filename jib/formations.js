@@ -1,15 +1,29 @@
 export const formations = {
   free: {label:'Free', description:'Loose spacing. Troops find their own way around obstacles and stay together.', speed:1},
   line: {label:'Line', description:'Covers a wider front. Needs more room to deploy.', speed:1},
-  block: {label:'Block', description:'Slower march. Tight ranks resist melee.', speed:.88}
+  block: {label:'Block', description:'Slower march. Tight ranks resist melee.', speed:.88, rigid:true},
+  column: {label:'Column', description:'Cavalry ride in narrow, deep ranks.', speed:1},
+  'shield-wall': {label:'Shield Wall', description:'Rigid ranks with shieldbearers in front.', speed:1, rigid:true},
+  loose: {label:'Loose', description:'Archers spread out and regroup with room between them.', speed:1}
 };
 
-export function supportsFormation(type, formation) {
-  return typeof formation==='string' && Object.hasOwn(formations, formation) && (formation!=='block' || type==='soldier');
+export function supportsFormation(type, formation, hasShields=false) {
+  switch (formation) {
+    case 'free': case 'line': return true;
+    case 'block': return type==='soldier';
+    case 'column': return type==='cavalry';
+    case 'shield-wall': return type==='soldier' && hasShields;
+    case 'loose': return type==='archer';
+    default: return false;
+  }
 }
 
 export function supportsFormationResize(formation) {
-  return formation==='line' || formation==='block';
+  return formation!=='free' && Object.hasOwn(formations,formation);
+}
+
+export function isCrowdFormation(formation) {
+  return formation==='free' || formation==='loose';
 }
 
 export function rankStep(radius) {
@@ -20,31 +34,51 @@ export function freeSpacing(radius) {
   return 2*radius+.34;
 }
 
-export function formationColumns(formation,count,preferred) {
-  const normal=formation==='line' ? Math.min(count,Math.ceil(2*Math.sqrt(count)))
-    : formation==='block' ? Math.ceil(Math.sqrt(count/1.5)) : Math.ceil(Math.sqrt(count));
-  if (!Number.isSafeInteger(preferred) || !supportsFormationResize(formation)) return normal;
-  if (formation==='line') {
-    let min=Math.min(count,Math.ceil(Math.sqrt(2*count)));
-    while (min<count && min<2*Math.ceil(count/min)) min++;
-    return Math.max(min,Math.min(count,preferred));
+export function formationSpacing(formation,radius) {
+  if (formation==='free') return freeSpacing(radius);
+  return rankStep(radius)*(formation==='loose' ? 1.5 : 1);
+}
+
+export function formationColumns(formation,count,preferred,shields=count) {
+  if (!count) return 0;
+  if (formation==='column') {
+    const min=Math.max(1,Math.floor(Math.sqrt(count/4)));
+    const max=Math.max(1,Math.floor(Math.sqrt(count-1)));
+    return Number.isSafeInteger(preferred) ? Math.max(min,Math.min(max,preferred))
+      : Math.max(1,Math.floor(Math.sqrt(count/2)));
   }
-  const min=Math.max(1,Math.floor(Math.sqrt(count/1.5)));
-  const max=Math.min(count,Math.ceil(Math.sqrt(count*1.5)));
+  if (formation==='line' || formation==='shield-wall') {
+    // A wall short of shields uses every available shield to make its front as wide as possible.
+    const max=formation==='shield-wall' ? Math.max(1,shields) : count;
+    let min=Math.min(max,Math.ceil(Math.sqrt(2*count)));
+    while (min<max && min<2*Math.ceil(count/min)) min++;
+    const width=Number.isSafeInteger(preferred) ? preferred : Math.ceil(2*Math.sqrt(count));
+    return Math.max(min,Math.min(max,width));
+  }
+  const normal=formation==='block' ? Math.ceil(Math.sqrt(count/1.5)) : Math.ceil(Math.sqrt(count));
+  if (!Number.isSafeInteger(preferred) || !supportsFormationResize(formation)) return normal;
+  const aspect=formation==='block' ? 1.5 : 2;
+  const min=Math.max(1,Math.floor(Math.sqrt(count/aspect)));
+  const max=Math.min(count,Math.ceil(Math.sqrt(count*aspect)));
   return Math.max(min,Math.min(max,preferred));
 }
 
-export function formationSlots(formation, count, radius, team, preferred) {
-  const free=formation==='free', step=free ? freeSpacing(radius) : rankStep(radius);
-  const cols=formationColumns(formation,count,preferred);
-  const rows=Math.ceil(count/cols);
-  return Array.from({length:count}, (_,i)=>{
-    const row=Math.floor(i/cols), rowSize=Math.min(cols,count-row*cols);
+export function formationSlots(formation, count, radius, team, preferred, shields=0) {
+  if (!count) return [];
+  const free=formation==='free', step=formationSpacing(formation,radius);
+  const cols=formationColumns(formation,count,preferred,shields), rows=Math.ceil(count/cols);
+  let seed=97*count+31*team+cols;
+  const jitter=()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return (seed/2**32-.5)*step*.12;
+  };
+  return Array.from({length:count},(_,i)=>{
+    const row=Math.floor(i/cols), rowSize=Math.min(cols,count-row*cols), column=i%cols;
     const stagger=free && rows>1 ? (row%2 ? .25 : -.25) : 0;
-    const column=i%cols;
     const x=(free ? column+Math.floor((cols-rowSize)/2)-(cols-1)/2+stagger : column-(rowSize-1)/2)*step;
     const depth=(row-(rows-1)/2)*step*(free ? Math.sqrt(3)/2 : 1);
     const z=team ? -depth : depth;
+    if (formation==='loose') return [x+jitter(),z+jitter()];
     return free ? [x,z] : [Number(x.toFixed(2)),Number(z.toFixed(2))||0];
   });
 }

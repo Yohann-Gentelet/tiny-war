@@ -1,4 +1,4 @@
-import {assignSlots, formationSlots} from './formations.js?v=formation-resize3';
+import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=formation-cohesion1';
 
 const searchAt=new WeakMap();
 const softPassages=new WeakMap();
@@ -47,7 +47,7 @@ function overlaps(a,b) {
 const identity=point=>point;
 const originOf=group=>group.squad.slots ? group.squad : group.center;
 const living=group=>group.members.filter(Boolean);
-const isCrowd=group=>!group.rigid && group.squad.formation==='free';
+const isCrowd=group=>!group.rigid && !group.squad.slots && isCrowdFormation(group.squad.formation);
 
 function distanceToTargets(group,targets) {
   let distance=0;
