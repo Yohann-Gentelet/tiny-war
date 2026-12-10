@@ -14,7 +14,7 @@ function instrumentMotion(code) {
   for (const [before,after] of [
     ['mountedStep(unit,speed,intent,dt,fits,path)', 'mountedStep(unit,speed,intent,dt,fits,path,observe)'],
     ['if (length>1e-9 && !fits({x,z},next))', `const allowed=length<=1e-9 || fits({x,z},next);
-    observe?.({dt:h,distance,wanted,desired,length,from:{x,z,heading},to:{...next,heading:nextHeading},allowed});
+    observe?.({dt:h,distance,wanted,desired,speed,nextSpeed,length,from:{x,z,heading},to:{...next,heading:nextHeading},allowed});
     if (!allowed)`]
   ]) code=patch(code,before,after);
   return code;

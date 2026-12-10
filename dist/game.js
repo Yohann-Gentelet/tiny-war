@@ -2396,7 +2396,8 @@ function moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,keepTogethe
     if (u.type==='cavalry') {
       const length=Math.hypot(vx,vz);
       // Inside the goal area crowd steering can still request a local separation step.
-      moves.set(u,{bearing,localStep:length,remaining:Math.max(0,distance-(waypoint ? 0 : reach)),heading,
+      const stop={x,z,reach:waypoint ? 0 : reach};
+      moves.set(u,{bearing,localStep:length,remaining:Math.max(0,distance-stop.reach),stop,heading,
         budget:Math.min(distanceLimit,move===travel ? length : travel),through:reach>0 && target.hp>0});
     } else moves.set(u,{x:u.x+vx,z:u.z+vz,heading});
   }
@@ -2444,7 +2445,7 @@ function sweepMountedContacts(units,dt,paths,moves,neighbors,membership,blockedR
       if (other.team===unit.team) {
         if (other.squad===unit.squad) continue;
         const ally=membership.get(other.id)?.group, own=membership.get(unit.id)?.group;
-        if (!(ally?.rigid || ally?.fighting || (other.type==='cavalry' && (own?.rigid || own?.fighting)))) continue;
+        if (!(ally?.rigid || ally?.fighting || own?.rigid || own?.fighting)) continue;
       }
       if (!moves.has(unit) && !moves.has(other)) continue;
       pairs.push([body(unit),body(other),radiusOf(unit)+radiusOf(other)]);

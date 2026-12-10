@@ -168,3 +168,140 @@ test('a moving rider brakes on loss of its drive',t=>{
   close(row.retained.speed,speed-.5);
   assert.ok(row.retained.travelled>0);
 });
+
+test('a public U-turn retains its braking arc and reaches the rally area in the same tick',t=>{
+  const game=scene(),rider=deploy(game,0,'cavalry',14,32,'free');
+  assert.ok(engine.rallySquads(game,0,[rider.squad],14,8));
+  for (let i=0;i<24;i++) engine.step(game,.05);
+  const goal={x:14,z:rider.z+3.9};
+  assert.ok(engine.rallySquads(game,0,[rider.squad],goal.x,goal.z));
+  const frames=observe(t,[rider]);
+  engine.step(game,4);
+  const row=frames[0].units[0];
+  const gap=p=>Math.hypot(goal.x-p.x,goal.z-p.z)-row.navigation.reach;
+  const farthest=Math.max(...row.substeps.map(s=>gap(s.to)));
+  const arc=row.substeps.reduce((sum,s)=>sum+Math.hypot(s.to.x-s.from.x,s.to.z-s.from.z),0);
+  const lastTravelTime=(1+row.substeps.findLastIndex(s=>s.length>0))*.05;
+  t.diagnostic(JSON.stringify({initial:gap(row.start),farthest,final:gap(rider),arc,speed:row.retained.speed,lastTravelTime,order:rider.order}));
+  close(row.intent.speed,3.8);
+  close(gap(row.start),.5);
+  assert.ok(farthest>gap(row.start));
+  close(row.retained.travelled,arc);
+  for (const s of row.substeps) {
+    const angularLimit=s.speed<1 ? 3 : s.speed/Math.max(.7,s.speed**2/6);
+    assert.ok(Math.abs(angleDifference(s.to.heading,s.from.heading))<=angularLimit*s.dt+1e-8);
+    assert.ok(s.nextSpeed<=s.speed+7*s.dt+1e-8 && s.nextSpeed>=s.speed-10*s.dt-1e-8);
+  }
+  assert.ok(arc>=farthest-gap(row.start)+farthest-1e-8 && lastTravelTime<4);
+  close(gap(rider),0);
+  assert.equal(rider.order,'waiting');
+  close(row.retained.speed,0);
+});
+
+test('a nearby stop behind a moving rider leaves room for the first braking segment',()=>{
+  const pose={x:0,z:0,heading:Math.PI};
+  const result=mountedStep(pose,3.8,{bearing:0,remaining:.01,stop:{x:0,z:.01,reach:0},budget:.19},.05,()=>true);
+  close(result.travelled,(3.8+3.3)*.05/2);
+  close(result.speed,3.3);
+  assert.ok(result.z<0);
+});
+
+for (const formation of ['free','line']) {
+  test('an early fixed arrival stays at rest on the following tick in '+formation,t=>{
+    const game=scene(),rider=deploy(game,0,'cavalry',14,30,formation);
+    const free=formation==='free',goalZ=free ? 25.3 : 30;
+    assert.ok(engine.rallySquads(game,0,[rider.squad],14,goalZ));
+    if (!free) rider.z+=.005;
+    const frames=observe(t,[rider]);
+    engine.step(game,free ? 1 : .1);
+    const arrival=frames[0].units[0];
+    engine.step(game,.05);
+    const next=frames[1].units[0],drift=Math.hypot(rider.x-arrival.final.x,rider.z-arrival.final.z);
+    const movingSteps=arrival.substeps.filter(s=>s.length>0).length;
+    t.diagnostic(JSON.stringify({z:arrival.final.z,arc:arrival.retained.travelled,speed:arrival.retained.speed,drift,movingSteps}));
+    assert.ok(movingSteps<(free ? 20 : 2));
+    close(arrival.final.z,free ? 28.7 : goalZ);
+    assert.equal(arrival.final.order,'waiting');
+    close(arrival.retained.travelled,free ? 1.3 : .005);
+    close(arrival.retained.speed,0);
+    close(next.retained.travelled,0);
+    close(next.retained.speed,0);
+    close(drift,0);
+  });
+}
+
+for (const type of ['soldier','cavalry']) {
+  test('an allied '+type+' retains a safe prefix in front of an engaged rider',t=>{
+    const game=scene();
+    game.passiveCombat=false;
+    const rider=deploy(game,0,'cavalry',14,28),mover=deploy(game,0,type,14,35);
+    const enemy=deploy(game,1,'soldier',14,-28);
+    Object.assign(enemy,{x:15.23,z:28,hp:1000,hit:100});
+    Object.assign(game.squads.at(-1),{x:enemy.x,z:enemy.z});
+    assert.ok(engine.attackSquads(game,0,[rider.squad],enemy.id));
+    assert.ok(engine.rallySquads(game,0,[mover.squad],14,15));
+    engine.step(game,.05);
+    assert.ok(game.squads.find(s=>s.id===rider.squad).engaged);
+    const start=mover.z;
+    engine.step(game,5);
+    const gap=mover.z-rider.z,clearance=type==='soldier' ? 1.26 : 1.48;
+    t.diagnostic(JSON.stringify({start,end:mover.z,riderZ:rider.z,gap,prefix:start-mover.z}));
+    close(rider.z,28);
+    assert.ok(mover.z<start && gap>=clearance-1e-8 && gap<clearance+.25);
+  });
+}
+
+test('catching a moving rank within a tick preserves its pace on the next tick',t=>{
+  const game=scene(),rider=deploy(game,0,'cavalry',14,40);
+  assert.ok(engine.rallySquads(game,0,[rider.squad],14,10));
+  for (let i=0;i<35;i++) engine.step(game,.05);
+  const squad=game.squads[0];
+  rider.z=squad.z-.25;
+  const frames=observe(t,[rider]);
+  engine.step(game,.5);
+  const caught=frames[0].units[0];
+  engine.step(game,.05);
+  const next=frames[1].units[0];
+  t.diagnostic(JSON.stringify({slot:caught.rankDrive.slot.z,z:caught.final.z,pace:caught.intent.targetSpeed,
+    speed:caught.retained.speed,nextArc:next.retained.travelled}));
+  assert.ok(caught.substeps.length<10 && caught.intent.targetSpeed>0);
+  close(caught.final.z,caught.rankDrive.slot.z);
+  close(caught.retained.speed,caught.intent.targetSpeed);
+  close(next.intent.speed,caught.retained.speed);
+  assert.ok(next.retained.travelled>0);
+});
+
+test('a through pursuit retains speed at reach and follows a receding enemy',t=>{
+  const game=scene();
+  game.passiveCombat=false;
+  const rider=deploy(game,0,'cavalry',14,30,'free'),enemy=deploy(game,1,'soldier',14,-28);
+  const target=game.squads.at(-1);
+  target.z=enemy.z=18;
+  enemy.hit=100;
+  assert.ok(engine.attackSquads(game,0,[rider.squad],enemy.id));
+  for (let i=0;i<55;i++) engine.step(game,.05);
+  const frames=observe(t,[rider]);
+  engine.step(game,1);
+  const caught=frames[0].units[0];
+  enemy.z-=2;
+  target.z=enemy.z;
+  engine.step(game,.05);
+  const next=frames[1].units[0];
+  t.diagnostic(JSON.stringify({through:caught.intent.through,arc:caught.retained.travelled,speed:caught.retained.speed,
+    nextArc:next.retained.travelled}));
+  assert.ok(caught.intent.through && caught.substeps.length<20);
+  close(caught.retained.travelled,caught.intent.remaining);
+  close(caught.retained.speed,3.8);
+  assert.ok(next.intent.through);
+  close(next.intent.speed,caught.retained.speed);
+  close(next.retained.travelled,.19);
+});
+
+test('a soft allied foot passage remains open on a long tick',t=>{
+  const game=scene(),rider=deploy(game,0,'cavalry',14,28),foot=deploy(game,0,'soldier',14,35);
+  assert.ok(engine.rallySquads(game,0,[foot.squad],14,15));
+  engine.step(game,.05);
+  engine.step(game,5);
+  t.diagnostic(JSON.stringify({footZ:foot.z,riderZ:rider.z,gap:foot.z-rider.z}));
+  assert.ok(foot.z<rider.z-1.26);
+});
