@@ -223,6 +223,34 @@ for (const team of [0,1]) test('opposite mounted columns finish passing a dense 
   assert.ok(Math.hypot(crowd.x,crowd.z-36*side)<.65);
 });
 
+test('a mounted Line keeps its Turn heading after a completed rally',()=>{
+  const game=battle();
+  game.passiveCombat=true;
+  const squad=deployLot(game,0,'cavalry',{formation:'line',count:8,x:14,z:39});
+  assert.ok(rallySquads(game,0,[squad.id],27,16));
+  tick(game,644);
+  assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  const heading=Math.PI/2;
+  assert.ok(turnSquad(game,0,squad.id,heading).ok);
+  const pivot={x:squad.x,z:squad.z};
+  assert.ok(Math.hypot(pivot.x-27,pivot.z-16)>.12);
+  assert.ok(game.units.every(unit=>unit.rallyX===pivot.x && unit.rallyZ===pivot.z));
+  for (let i=0;i<500 && squad.reforming;i++) tick(game,1);
+  assert.equal(squad.reforming,false);
+  const poses=()=>game.units.map(({x,z,heading})=>[x,z,heading]);
+  const atFinish=poses();
+  tick(game,120);
+  assert.deepEqual({x:squad.x,z:squad.z},pivot);
+  assert.deepEqual(poses(),atFinish);
+  assert.ok(game.units.every(unit=>unit.order==='waiting'
+    && Math.abs(angleDifference(unit.heading,heading))<1e-6));
+  assert.ok(rankError(game,squad)<=.06);
+  assert.ok(rallySquads(game,0,[squad.id],37,16));
+  tick(game,20);
+  assert.ok(squad.x>pivot.x+1);
+  assert.ok(game.units.every(unit=>unit.rallyX===37 && unit.rallyZ===16));
+});
+
 test('a moving Column turns, preserves its checkpoints and reaches the board edge',()=>{
   const game=battle(), squad=deployLot(game,0,'cavalry',{formation:'column',count:8,x:57,z:39});
   game.passiveCombat=true;

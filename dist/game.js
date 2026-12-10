@@ -1874,6 +1874,15 @@ function beginFormation(s,squad,formation,angle,turning,columns) {
   delete state.columnTargets;
   delete state.physicalAngle;
   Object.assign(squad,{x:anchor.x,z:anchor.z,angle});
+  if (resting && columns===undefined && !state.linkMove && !state.linkAttack) {
+    // Keep a completed point rally at the center chosen for the stationary pivot.
+    for (const unit of members) {
+      if (unit.order!=='waiting' || unit.rallyX===undefined || remainingRallyRoute(s,unit)) continue;
+      unit.rallyX=anchor.x;
+      unit.rallyZ=anchor.z;
+      crowdRoutes.delete(unit);
+    }
+  }
   squad.formation=formation;
   setRanks(squad,members,slots);
   if (squad.type==='cavalry' && turning && columns===undefined && Math.abs(angleDifference(angle,oldAngle))>1e-7) {
@@ -2836,7 +2845,10 @@ function fight(s,dt) {
         const staticLine=u.type==='cavalry' && squad.formation==='line' && slotSpeed===0
           && (squad.reforming || restingRank) && !steering && !group.crossings && !linked
           && !pursuit && !join && !group.fighting && !remainingRallyRoute(s,u);
-        const rankReach=staticLine ? (squad.reforming ? RANK_SETTLED-timeTolerance : MOUNTED_RANK_REST) : 0;
+        // A settled rank keeping its ordered heading uses the same tolerance as the completed pivot.
+        const keepTurn=restingRank && group.state.keepHeading && u.order==='waiting' && u.rallyX!==undefined;
+        const rankReach=staticLine ? (squad.reforming ? RANK_SETTLED-timeTolerance
+          : keepTurn ? RANK_SETTLED : MOUNTED_RANK_REST) : 0;
         moveTroop(s,u,slot,rankReach,distanceLimit,moves,steering ? group : undefined,nearby);
         if (u.type==='cavalry' && moves.has(u)) moves.get(u).targetSpeed=slotSpeed;
         continue;
