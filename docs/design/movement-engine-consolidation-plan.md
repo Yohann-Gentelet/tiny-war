@@ -1,6 +1,6 @@
 # Tiny War — Plan de consolidation du moteur de déplacement
 
-**Clôture technique validée avec réserves par Bryan · Recette en jeu et validation avant publication ouvertes.** [Décision de clôture](#verdict-de-la-revue-indépendante-de-clôture) · [Matrice de clôture](#matrice-de-clôture)
+**Clôture technique validée avec réserves par Bryan · Recette navigateur engagée · Validation avant publication ouverte.** [Décision de clôture](#verdict-de-la-revue-indépendante-de-clôture) · [Recette avant publication](#recette-en-jeu-et-validation-avant-publication) · [Matrice de clôture](#matrice-de-clôture)
 
 Le chantier vise à faire suivre au cavalier une consigne de déplacement commune, avec son accélération et son braquage propres, puis à vérifier ce qu’il reste des défauts de formation, de traversée et d’arrêt. Ce document porte les décisions, la matrice et les validations du chantier. L’audit conserve les reproductions détaillées. [Audit cavalerie, §§ 2 à 6](cavalry-implementation-audit.md) · [Plan initial](cavalry-implementation-plan.md) · [Conception fonctionnelle](tiny-war-cavalry-design.md) · [Architecture tactique](../tactical-system/06-architecture-technique.md)
 
@@ -389,13 +389,13 @@ Bryan a validé la phase 3 avec réserves et autorisé une recette ciblée. Le m
 | A | **Résolu.** | Direction locale, budget et distance d’arrêt indépendants. Le vecteur guidé se reconstitue à partir du cap et de la longueur locale. Le témoin à direction et budget identiques conserve la proposition malgré le changement de distance. |
 | B | **Résolu sur le contrat couvert.** | Pose recomposée, propulsion retenue bornée, poussée seule sans arc ni armement, freinage transmis borné sur les pas libres observés. La projection sur la corde limite l’extension aux trajectoires à faible déplacement net. |
 | C | **Résolu sur les conflits reproduits.** | Préfixes admissibles, contacts durs mixtes, voisins parallèles, passage souple et réouverture vérifiés. La portée du balayage reste propre aux enveloppes actuelles. |
-| D | **Partiellement résolu.** | 92 observations de faible déplacement avec fort changement de cap subsistent pendant la reformation. Fixer un critère de fluidité pendant la manœuvre et attribuer les observations restantes avant une reprise de la conduite des rangs. |
+| D | **Partiellement résolu.** | 92 observations de faible déplacement avec fort changement de cap subsistent pendant la reformation. Fixer un critère de fluidité pendant la manœuvre et attribuer les observations restantes avant une reprise de la conduite des rangs. La recette reproduit aussi une perte du cap après un Turn donné à une Ligne qui vient de se rallier. [Témoin et comparaison](#turn-après-ralliement) |
 | E | **Partiellement résolu.** | 17 inversions persistent. Le banc à deux flancs finit à 13,10 s contre 11,75 s historiquement. Examiner les transitions d’offset et les contacts encore corrélés si ce retard ou ces inversions sont repris. |
 | F | **Résolu sur le repos et les reprises testés.** | Quatre mesures nulles sur les 120 derniers pas en Ligne, Libre et Colonne. En Ligne, le dernier mouvement mesuré à 17,30 s suit l’entrée collective en `waiting` à 7,20 s. Le temps de stabilisation après l’ordre reste un indicateur distinct. |
 | G | **Reporté hors périmètre pour la règle d’étape.** | La route en S et les étapes serrées conservent leurs poses sur tous les pas comparés. La validation collective avant que la queue ait rejoint l’étape reste observable. Décider du rôle de la queue avant de modifier la règle. |
 | H | **Partiellement résolu.** | À `z=49`, l’infanterie est à 19,43650 au dépassement et le seuil `z > 20` reste en échec. Le retard historique de 0,55 s au dépassement est acquis à l’approche et la récupération individuelle dure 0,80 s de plus qu’en phase 2. Le départ à 45 satisfait le seuil. Bryan arbitre le retard résiduel. |
 | I | **Droits d’impact préservés. Front et approche reportés hors périmètre.** | Le duel droit conserve son premier coup au pas 63 avec 96/92 PV. Les piques, les interruptions et les droits individuels gardent leurs témoins. Le front en charge arrière reste décalé de 3,05 à 3,13 rad. Le profil de charge et la cohésion d’approche demandent un chantier de gameplay distinct. |
-| J | **Partiellement résolu.** | Contrats automatisés, capacité CPU, volume avant transport et cycles de fusion vérifiés. Le duel de recette sur le candidat, les mesures de transport et de rendu sur appareils et l’épreuve de perception restent à réaliser. |
+| J | **Partiellement résolu.** | Contrats automatisés, capacité CPU, cycles de fusion et duels entre deux onglets sur le candidat vérifiés. Les mesures sur appareils distincts et l’épreuve de perception restent à réaliser. [Recette navigateur et transport](#recette-en-jeu-et-validation-avant-publication) |
 
 Le banc monté avec `--expose-gc` termine les 16 cycles mesurés de fusion, destruction et revanche par version. La médiane du tas après collecte sur les cinq derniers cycles passe de 8,57 à 8,73 Mio, sans hausse persistante observée sur la série du candidat. Pour rejouer ce contrôle en processus distinct, utiliser `node --expose-gc tests/cavalry-benchmark.mjs $engine 0 --compare ../dist/game.js` avec l’archive de référence ci-dessus.
 
@@ -415,6 +415,36 @@ La suite ne vérifie pas automatiquement chaque type d’unité ou de formation 
 **Clôture technique avec réserves validée par Bryan.** Bryan accepte la dernière revue indépendante. Sur l’état examiné à `76635e0`, la revue n’a identifié aucun défaut architectural bloquant pour les unités et formations actuelles. Les tests de contrat et les témoins de non-régression étayent ce verdict dans les limites de la [matrice de clôture](#matrice-de-clôture).
 
 **La recette en jeu et la validation avant publication restent ouvertes.** Les vérifications à reprendre sur le candidat figurent dans les [travaux restants](#limites-structurelles-et-travaux-restants). La fusion et la publication relèvent d’une autorisation distincte.
+
+### Recette en jeu et validation avant publication
+
+Candidat `71a46920a09a3a6dd09812f203c03154a3481573` sur `codex/consolidation-deplacement`, Chrome 158.0.8127.36 et Node 24.22.3 sous Windows. Les essais navigateur utilisent Chrome sans fenêtre et un rendu logiciel. Le moteur, le client et les tests correspondent à l’état déjà vérifié en phase 4. Les essais réutilisent ces résultats automatisés.
+
+| Vérification sur le candidat | Résultat et conditions |
+|---|---|
+| Client de production en solo | **Réussi.** Chargement WebGL, démarrage par « Play against AI », progression de l’horloge, pause depuis le menu et reprise. |
+| Duel HTTP local | **Réussi.** Création et jonction via les menus sur deux onglets, négociation des règles 22, charge de l’invité acceptée en pause, dégâts reçus après reprise et accusé identique sur renvoi du même ordre. Deux votes lancent la manche suivante. L’invité conserve le camp rouge et l’échelle de temps revient à ×1. Un rejeu par événements souris ouvre la roue au clic droit et sélectionne la cible dans le client invité. |
+| Duel PeerJS Cloud en HTTPS local | **Réussi sur un même poste.** Même parcours sur un salon éphémère avec canal binaire. L’invité observe la préparation à 0,05 s et le premier impact de charge à 14,85 s simulées. Les menus de création, jonction et revanche sont exercés. La charge est envoyée au format d’ordre réel par le canal invité. Le scénario est préparé par la console et la fin de manche est provoquée en mettant les PV du château rouge à zéro. |
+| Cadence et volume du duel | **Mesurés sur 29 unités et ×1.** Chaque duel reçoit 50 instantanés en 4,90 s simulées entre le premier et le dernier, soit 10/s simulée. Sur ce poste, la réception couvre 6,30 à 6,75 s de temps réel en HTTP et 7,31 s via PeerJS Cloud. Le p95 de la charge utile JSON du canal HTTP est de 6 600 octets. L’échantillon Cloud relève 223 709 octets sur 49 messages binaires du canal de données. Le relevé exclut les en-têtes réseau et le trafic de signalisation. Les places idéales et la vitesse motrice privée sont absentes des instantanés observés. |
+| Repos de Ligne et traversée de deux Colonnes | **Réussis dans le navigateur.** La pose et le cap des huit cavaliers en Ligne sont identiques aux deux bornes d’une fenêtre de six secondes simulées après le ralliement. Les deux Colonnes arrivent cohésives, avec leurs 16 cavaliers, après 12,50 s dans la scène de développement. La Libre tenue s’écarte de 0,105 tuile au point de mesure. |
+| Turn après ralliement de Ligne | **Échec du maintien du cap.** Le groupe effectue le pivot demandé, puis la conduite vers le ralliement précédent reprend et les caps individuels s’écartent du cap commandé. [Reproduction](#turn-après-ralliement) |
+| Appareils et perception | **Ouvert.** Le duel Cloud entre deux appareils, la charge donnée au doigt, le rendu à 100 unités sur téléphone physique et l’épreuve à cinq observateurs restent à réaliser. Les mesures du poste de recette couvrent les échanges entre deux navigateurs du même poste. |
+
+#### Turn après ralliement
+
+En combat passif, déployer huit cavaliers bleus tenus en Ligne à `(14,39)` puis rallier à `(27,16)`. Après 644 pas de 50 ms, ordonner un Turn vers `π/2`. Sur le candidat, l’ordre ancre le pivot près de `(26,99846 ; 15,59718)`. À 36,35 s au temps de match, la reformation s’achève et les huit caps valent `π/2`. Dès le pas suivant, les huit cavaliers reçoivent une consigne de marche. L’ancre rejoint `(27,16)` et, à 82,20 s, les écarts individuels au cap demandé sont compris entre 0,967 et 1,421 rad. Le même enchaînement sur `c523a15` donne un écart de 1,880 à 2,031 rad. Le défaut est donc antérieur aux corrections de phase 3. Le résultat concorde avec et sans sonde sur les deux versions.
+
+#### Compatibilité des versions servies
+
+| Source lue | Entrée HTML | Version de règles |
+|---|---|---:|
+| Candidat local | `app.js?v=movement2` | 22 |
+| Aperçu `jib` servi par GitHub Pages | `app.js?v=formation-cohesion2` | 21 |
+| Site principal servi par GitHub Pages | `app.js?v=ai-teams1` | 38 |
+
+Le graphe local du candidat utilise `movement2` pour l’entrée, les imports de `game.js` et le module monté. Le contrôle `hello` exige l’égalité de la version de règles. Un pair chargé depuis l’un des deux sites servis ne peut donc pas rejoindre un pair du candidat avec cette négociation. Avant publication, valider la version de règles et les clés de cache sur la cible de livraison retenue. [Négociation dans le client](../../dist/app.js#L355) · [Aperçu jib](https://yohann-gentelet.github.io/tiny-war/jib/) · [Site principal](https://yohann-gentelet.github.io/tiny-war/)
+
+**Validation avant publication ouverte.** Il reste à statuer sur le maintien du cap après le Turn, puis à effectuer la recette sur appareils et le contrôle de versionnement de la cible de livraison.
 
 ## Décisions réservées à Bryan
 
