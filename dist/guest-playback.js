@@ -37,6 +37,10 @@ export function createGuestPlayback() {
         view={...from,units:from.units.map(unit=>({...unit}))};
       }
       view.time=Math.max(from.time,time);
+      // The next snapshot can contain contacts that occurred between simulation snapshots.
+      const sounds=to?.state.combatSounds??from.combatSounds;
+      if (sounds) view.combatSounds=sounds;
+      else if (view.combatSounds) delete view.combatSounds;
       if (to) {
         const fraction=(view.time-from.time)/(to.state.time-from.time);
         for (const [i,start] of from.units.entries()) {

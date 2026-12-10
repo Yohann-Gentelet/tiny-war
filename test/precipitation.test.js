@@ -59,18 +59,41 @@ test('rain drops fall in world space and rain and snow leave impacts on a roof',
   assert.ok(scene.children.every(particles=>!particles.visible));
 });
 
-test('rain, snow, and their impacts follow the ambient tint without accumulating it',()=>{
+test('rain and its splashes fade to near-black navy while snow follows the ambient tint',()=>{
   const scene=new Scene();
   const weather=createPrecipitation(scene);
-  const daylight=scene.children.map(({material})=>material.color.clone());
-  const midnight=new Color(.2,.25,.5);
-  weather.setLight(midnight);
-  for (const [i,{material}] of scene.children.entries()) {
-    assert.ok(material.color.equals(daylight[i].clone().multiply(midnight)));
+  const daytimeColors=scene.children.map(({material})=>material.color.clone());
+  const ambient=new Color(.2,.25,.5);
+  const nightRain=new Color(0x0b1528);
+  for (const daylight of [0,.5,1]) {
+    weather.setLight(ambient,daylight);
+    for (const [i,{material}] of scene.children.entries()) {
+      const expected=daytimeColors[i].clone().multiply(ambient);
+      if (i<2) expected.lerp(nightRain,1-daylight);
+      assert.equal(material.color.getHex(),expected.getHex());
+    }
   }
-  weather.setLight(new Color(0xffffff));
+  weather.setLight(new Color(0xffffff),1);
   for (const [i,{material}] of scene.children.entries()) {
-    assert.ok(material.color.equals(daylight[i]));
+    assert.ok(material.color.equals(daytimeColors[i]));
+  }
+});
+
+test('falling snow disappears at the waterline and leaves impacts on dry ground',()=>{
+  const scene=new Scene(), precipitation=createPrecipitation(scene);
+  precipitation.resize(32,32);
+  precipitation.reset({heightAt:()=>3,river:{level:4,depthAt:x=>x<0 ? 1 : 0}},31);
+  const [, ,snow,impacts]=scene.children;
+  for (let frame=0;frame<=320;frame++) {
+    precipitation.draw({rain:0,snow:1},frame/60,3);
+    const positions=snow.geometry.attributes.position;
+    for (let i=0;i<snow.geometry.drawRange.count;i++) {
+      if (positions.getX(i)<0) assert.ok(positions.getY(i)>=4);
+    }
+  }
+  assert.ok(impacts.geometry.drawRange.count>0);
+  for (let i=0;i<impacts.geometry.drawRange.count;i++) {
+    assert.ok(impacts.geometry.attributes.position.getX(i)>=0);
   }
 });
 

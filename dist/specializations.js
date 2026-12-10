@@ -1,4 +1,4 @@
-const PIKE_SETUP = 1.25;
+export const PIKE_SETUP = 1.25;
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
 const HEAVY_RECRUIT_COST = 1.25;

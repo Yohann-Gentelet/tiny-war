@@ -3,9 +3,24 @@ import {EventEmitter} from 'node:events';
 import test from 'node:test';
 import {hostOrders} from '../dist/duel-orders.js';
 import {CASTLE_Z, create, deploy, rallySquadKey, upgrade} from '../dist/game.js';
+import {createStateReceiver, createStateSender} from '../dist/state-sync.js';
 
 globalThis.window = {};
 const {publicRoom} = await import('../dist/public-room.js');
+
+test('public binary transport preserves state deltas and unit field removals', async () => {
+  const sender=createStateSender(), receiver=createStateReceiver();
+  const {pack, unpack}=window.peerjs.util;
+  const game={time:0,units:[{id:1,x:0,escort:3}],orderRoutes:{3:[{x:1,z:2}]}};
+  const send=async()=>receiver.update(unpack(await pack(sender.update(0,game))));
+  const initial=await send();
+  delete game.units[0].escort;
+  delete game.orderRoutes;
+  game.units[0].x=-1.5;
+  game.units.push({id:4,x:2.5});
+  assert.deepEqual(await send(),game);
+  assert.deepEqual(initial,{time:0,units:[{id:1,x:0,escort:3}],orderRoutes:{3:[{x:1,z:2}]}});
+});
 
 test('public guest drag orders accept rally destinations and enemy targets after binary encoding', async () => {
   const game = create();
