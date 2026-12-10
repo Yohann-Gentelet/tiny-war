@@ -1348,9 +1348,15 @@ function advanceAnchor(s,squad,members,state,dt,group) {
   if (state.columnTrace?.done && !group.crossings) {
     squad.angle=state.columnTrace.finalHeading-(squad.team ? 0 : Math.PI);
   }
-  const arrived=Math.hypot(x-squad.x,z-squad.z)<=.12 && (!state.columnTrace || state.columnTrace.done);
+  const distanceToGoal=Math.hypot(x-squad.x,z-squad.z);
+  const arrived=distanceToGoal<=.12 && (!state.columnTrace || state.columnTrace.done);
   group.atGoal=Boolean(order && !pursuit && !join && arrived);
-  if (group.atGoal && !group.linkTarget && !remainingRallyRoute(s,lead)) state.manualMove=false;
+  const finalRally=group.atGoal && !group.linkTarget && !remainingRallyRoute(s,lead);
+  if (finalRally) state.manualMove=false;
+  if (squad.type==='cavalry') {
+    group.anchorSpeed=finalRally && distanceToGoal<=timeTolerance ? 0
+      : Math.hypot(squad.x-group.previousAnchor.x,squad.z-group.previousAnchor.z)/dt;
+  }
   return !order && arrived;
 }
 
@@ -2662,7 +2668,6 @@ function fight(s,dt) {
     if (squad.slots && !group.converging && !group.passageTargets && (!group.rallyFocus || group.pursuit)) {
       if (group.rigid || squad.type==='cavalry') group.previousAnchor={x:squad.x,z:squad.z};
       group.atCastle=advanceAnchor(s,squad,members,state,dt,group);
-      if (squad.type==='cavalry') group.anchorSpeed=Math.hypot(squad.x-group.previousAnchor.x,squad.z-group.previousAnchor.z)/dt;
     } else if (state.columnTrace && (group.converging || group.passageTargets)) {
       delete state.columnTrace;
       delete state.columnTargets;

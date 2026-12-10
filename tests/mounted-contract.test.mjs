@@ -181,29 +181,34 @@ test('a public U-turn retains its braking arc and reaches the rally area in the 
   const gap=p=>Math.hypot(goal.x-p.x,goal.z-p.z)-row.navigation.reach;
   const farthest=Math.max(...row.substeps.map(s=>gap(s.to)));
   const arc=row.substeps.reduce((sum,s)=>sum+Math.hypot(s.to.x-s.from.x,s.to.z-s.from.z),0);
-  const lastTravelTime=(1+row.substeps.findLastIndex(s=>s.length>0))*.05;
-  t.diagnostic(JSON.stringify({initial:gap(row.start),farthest,final:gap(rider),arc,speed:row.retained.speed,lastTravelTime,order:rider.order}));
+  const last=row.substeps.findLastIndex(s=>s.length>0),lastTravelTime=(1+last)*.05;
+  const transmitted=i=>row.substeps[i+1]?.speed??row.retained.speed;
+  const maxDrop=Math.max(...row.substeps.map((s,i)=>s.speed-transmitted(i)));
+  t.diagnostic(JSON.stringify({initial:gap(row.start),farthest,final:gap(rider),arc,speed:row.retained.speed,lastTravelTime,
+    lastIn:row.substeps[last].speed,lastOut:transmitted(last),maxDrop,order:rider.order}));
   close(row.intent.speed,3.8);
   close(gap(row.start),.5);
   assert.ok(farthest>gap(row.start));
   close(row.retained.travelled,arc);
-  for (const s of row.substeps) {
+  for (const [i,s] of row.substeps.entries()) {
     const angularLimit=s.speed<1 ? 3 : s.speed/Math.max(.7,s.speed**2/6);
     assert.ok(Math.abs(angleDifference(s.to.heading,s.from.heading))<=angularLimit*s.dt+1e-8);
-    assert.ok(s.nextSpeed<=s.speed+7*s.dt+1e-8 && s.nextSpeed>=s.speed-10*s.dt-1e-8);
+    assert.ok(transmitted(i)<=s.speed+7*s.dt+1e-8 && transmitted(i)>=s.speed-10*s.dt-1e-8);
   }
   assert.ok(arc>=farthest-gap(row.start)+farthest-1e-8 && lastTravelTime<4);
   close(gap(rider),0);
   assert.equal(rider.order,'waiting');
-  close(row.retained.speed,0);
+  assert.equal(row.retained.speed,0);
 });
 
-test('a nearby stop behind a moving rider leaves room for the first braking segment',()=>{
-  const pose={x:0,z:0,heading:Math.PI};
-  const result=mountedStep(pose,3.8,{bearing:0,remaining:.01,stop:{x:0,z:.01,reach:0},budget:.19},.05,()=>true);
-  close(result.travelled,(3.8+3.3)*.05/2);
-  close(result.speed,3.3);
-  assert.ok(result.z<0);
+test('a fixed stop inside the braking distance leaves room for the first braking segment',()=>{
+  for (const heading of [0,Math.PI]) {
+    const pose={x:0,z:0,heading};
+    const result=mountedStep(pose,3.8,{bearing:0,remaining:.01,stop:{x:0,z:.01,reach:0},budget:.19},.05,()=>true);
+    close(result.travelled,(3.8+3.3)*.05/2);
+    close(result.speed,3.3);
+    assert.ok(heading===0 ? result.z>.01 : result.z<0);
+  }
 });
 
 for (const formation of ['free','line']) {
@@ -227,6 +232,28 @@ for (const formation of ['free','line']) {
     close(next.retained.travelled,0);
     close(next.retained.speed,0);
     close(drift,0);
+  });
+}
+
+for (const [goalZ,dt] of [[29.995,.1],[28.7,1]]) {
+  test('a Line rider and its anchor come to rest together at '+goalZ,t=>{
+    const game=scene(),rider=deploy(game,0,'cavalry',14,30),squad=game.squads[0];
+    assert.ok(engine.rallySquads(game,0,[squad.id],14,goalZ));
+    const frames=observe(t,[rider]);
+    engine.step(game,dt);
+    const arrival=frames[0].units[0],anchorZ=squad.z;
+    engine.step(game,.05);
+    const next=frames[1].units[0],drift=Math.hypot(rider.x-arrival.final.x,rider.z-arrival.final.z);
+    t.diagnostic(JSON.stringify({anchorZ,riderZ:arrival.final.z,terminal:arrival.intent.targetSpeed,
+      speed:arrival.retained.speed,drift,nextArc:next.retained.travelled}));
+    close(anchorZ,goalZ);
+    close(arrival.final.z,goalZ);
+    assert.equal(arrival.final.order,'waiting');
+    assert.equal(arrival.intent.targetSpeed,0);
+    assert.equal(arrival.retained.speed,0);
+    assert.equal(drift,0);
+    assert.equal(next.retained.travelled,0);
+    assert.equal(next.retained.speed,0);
   });
 }
 

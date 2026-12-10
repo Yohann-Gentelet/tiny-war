@@ -260,6 +260,14 @@ export function createObserver(ids,onTick) {
           assert.equal(row.retained.speed,0);
           assert.equal(row.retained.travelled,0);
         }
+        if (row.intent?.kind!=='heading' && !row.refusal && !row.arcRefusal && !row.neighbors.length
+          && row.terrain.x===0 && row.terrain.z===0) {
+          for (const [i,segment] of row.substeps.entries()) {
+            const exit=row.substeps[i+1]?.speed??row.retained.speed;
+            assert.ok(exit>=segment.speed-10*segment.dt-1e-8 && exit<=segment.speed+7*segment.dt+1e-8,
+              `Vitesse transmise ${segment.speed} → ${exit} à ${frame.time}, unité ${unit.id}, sous-pas ${i+1}`);
+          }
+        }
         assert.ok(row.retained.speed>=0 && row.retained.speed<=(row.proposal?.speed??0)+1e-8);
         assert.ok(row.retained.travelled>=0 && row.retained.travelled<=arc+1e-8);
         const residual={x:physical.x-accepted.x-row.contact.x-row.terrain.x,
