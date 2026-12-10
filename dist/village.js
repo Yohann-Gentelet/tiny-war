@@ -1,5 +1,5 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=combat-audio1-river-reflections1';
-import {SPECIALIZATIONS} from './specializations.js?v=field-growth1';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=river-mounted1';
+import {SPECIALIZATIONS} from './specializations.js?v=river-mounted1';
 
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry'};

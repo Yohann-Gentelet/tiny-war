@@ -3,7 +3,7 @@ import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, orderTrajectories, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=combat-audio1-river-reflections1';
+import {step as stepHostGame} from '../dist/game.js?v=river-mounted1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
@@ -885,7 +885,8 @@ for (const formation of ['line','free']) {
 
 test('a faster mobile formation overtakes a slower one without replacing either order',()=>{
   const game=create();
-  const riders=sendSquad(game,{z:49,type:'cavalry'}), infantry=sendSquad(game,{z:34});
+  // Riders start at rest and need space to accelerate and complete the pass.
+  const riders=sendSquad(game,{z:45,type:'cavalry'}), infantry=sendSquad(game,{z:34});
   assert.ok(rallySquads(game,0,[riders.id],0,9));
   assert.ok(rallySquads(game,0,[infantry.id],0,17));
   let slowest=Infinity, passed=false, before=[riders.z,infantry.z];

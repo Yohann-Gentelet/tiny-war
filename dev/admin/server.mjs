@@ -2,23 +2,30 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {serveAsset, serveGame} from '../../server.mjs';
+import {instrumentCombat} from './combat-instrumentation.mjs';
 
 const clientFiles=new Map([
   ['panel.js','text/javascript'],
   ['panel.css','text/css'],
   ['actions.js','text/javascript'],
   ['hitboxes.js','text/javascript'],
+  ['cavalry-debug.js','text/javascript'],
+  ['combat-log.js','text/javascript'],
+  ['combat-log-view.js','text/javascript'],
   ['session.js','text/javascript']
 ]);
 
 const gameEntry=`
 export * from './__dev-game.js';
-import {create as createMatch} from './__dev-game.js';
-import {developmentMatchOptions,recordMatch} from '/dev/admin/session.js';
+import {create as createMatch, snapshot as snapshotMatch} from './__dev-game.js';
+import {developmentMatchOptions, developmentSnapshot, recordMatch} from '/dev/admin/session.js';
 export function create(options) {
   const game=createMatch(developmentMatchOptions(options));
   recordMatch(game);
   return game;
+}
+export function snapshot(game) {
+  return developmentSnapshot(snapshotMatch(game));
 }
 `;
 
@@ -46,6 +53,9 @@ function replaceRequired(source,before,after) {
 export function developmentGame(source) {
   source=source.replaceAll('\r\n','\n');
   for (const [before,after] of [
+    ['house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house)', 'house.level>0 && (s.devUnlimited?.[team] || s.recruitPoints[team]+timeTolerance>=squadCost(type,house))'],
+    ['else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));', 'else if (!s.devUnlimited?.[team]) s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));'],
+    ['s.recruitPoints[team]+=dt*RECRUIT_RATE;', 's.recruitPoints[team]+=dt*RECRUIT_RATE*(s.devPointMultiplier??1);'],
     ['export function towersUnlocked(s) {\n  return s.time+timeTolerance>=TOWER_UNLOCK_TIME;',
       'export function towersUnlocked(s,tower) {\n  return tower ? !tower.devLocked : s.towers.some(t=>!t.devLocked);'],
     ['if (!towersUnlocked(s)) return false;', 'if (!towersUnlocked(s,tower)) return false;'],
@@ -54,7 +64,23 @@ export function developmentGame(source) {
       'for (const tower of s.towers) {\n    if (!towersUnlocked(s,tower)) continue;\n    const present=[false,false], claiming=[[],[]];'],
     ['const captureTime=Math.max(0,Math.min(dt,time-TOWER_UNLOCK_TIME));', 'const captureTime=dt;']
   ]) source=replaceRequired(source,before,after);
-  return source;
+  source=replaceRequired(source,'moves.set(u,mountedStep(u,speed,goal,dt,fits,path));',
+    'moves.set(u,mountedStep(u,speed,goal,dt,fits,path,cavalryObserver?.steering(u,goal)));');
+  source=replaceRequired(source,'  finishLinkedLegs(s,linkedMovements);',
+    '  cavalryObserver?.sample(s,mountedSpeed,moves);\n  finishLinkedLegs(s,linkedMovements);');
+  return instrumentCombat(source,replaceRequired)+`
+let cavalryObserver;
+export function setCavalryObserver(observer) {
+  cavalryObserver=observer;
+}
+`;
+}
+
+function developmentMountedMotion(source) {
+  source=replaceRequired(source,'mountedStep(unit,speed,intent,dt,fits,path)',
+    'mountedStep(unit,speed,intent,dt,fits,path,observeTurn)');
+  return replaceRequired(source,'    const delta=Math.max',
+    '    observeTurn?.(x,z,heading,speed/angularLimit,Math.sign(turn));\n    const delta=Math.max');
 }
 
 function developmentArt(source) {
@@ -100,8 +126,24 @@ export function developmentApp(source) {
   source=replaceRequired(source,'function disconnected(reason) {','function disconnected(reason) {\n  roomConnecting=false;');
   source=replaceRequired(source,"dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');",
     "dialog('Match menu', isAIControlled(controlledTeam) ? 'Both castles are controlled by AI.' : 'You command the ' + names[team].toLowerCase() + ' castle.');");
+  source=replaceRequired(source,'const squadActions = {',
+    "const squadActions = {\n  devDelete: {label:'Supprimer cette escouade', icon:'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 10v7 M14 10v7'},");
+  source=replaceRequired(source,"if (linked.length>1) options.push('ungroup');",
+    "if (linked.length>1) options.push('ungroup');\n  if (!inviteId) options.push('devDelete');");
+  source=replaceRequired(source,'  const squad=squadSelection.unit.squad;\n  if (squadActions[action].shape)',
+    `  const squad=squadSelection.unit.squad;
+  if (action==='devDelete') {
+    if (!inviteId && deleteSquad(game,team,squad)) {
+      cancelFieldOrder();
+      if (ready) sendState();
+      note('Escouade supprimée.');
+    }
+    return;
+  }
+  if (squadActions[action].shape)`);
   source=replaceRequired(source,'  opponent?.(game);\n  step(game, .05);',
     '  for (let i=0, count=simulationSteps(game); i<count && game.winner===null; i++) {\n    opponent?.(game);\n    step(game, .05);\n  }');
+  source=replaceRequired(source,"button.className=shape || id==='group' || id==='ungroup' ? 'squad-action formation' : 'squad-action';", "button.className=id==='devDelete' ? 'squad-action dev-delete' : shape || id==='group' || id==='ungroup' ? 'squad-action formation' : 'squad-action';");
   const marker='function selectSquad(type) {';
   if (!source.includes(marker)) throw new Error('Point de contrôle de l’interface introuvable.');
   const [head,...tail]=source.split(marker);
@@ -111,8 +153,8 @@ export function developmentApp(source) {
   }).join('\n');
   const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team, roomConnecting=false;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
-  return `import {bindControlledTeam, bindMatchControls, isAIControlled, simulationSteps} from '/dev/admin/session.js';\n`+adaptedHead+`
-bindControlledTeam(side=>{ controlledTeam=side; resetControls(); });
+  return `import {bindControlledTeam, bindMatchControls, isAIControlled, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
+bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
   canStartSolo: () => Boolean(renderer) && !roomConnecting && !ready && !disconnectReason,
   startSolo,
@@ -153,6 +195,7 @@ export async function serveDevelopment(req,res) {
     if (pathname==='/dist/app.js') return respond(res,200,'text/javascript',developmentApp(await readFile(new URL('../../dist/app.js',import.meta.url),'utf8')));
     if (pathname==='/dist/guest-playback.js') return respond(res,200,'text/javascript',developmentPlayback(await readFile(new URL('../../dist/guest-playback.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-game.js') return respond(res,200,'text/javascript',developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/mounted-motion.js') return respond(res,200,'text/javascript',developmentMountedMotion(await readFile(new URL('../../dist/mounted-motion.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-art.js') return respond(res,200,'text/javascript',developmentArt(await readFile(new URL('../../dist/art.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-opponent.js') return respond(res,200,'text/javascript',developmentOpponent(await readFile(new URL('../../dist/opponent.js',import.meta.url),'utf8')));
     if (pathname.startsWith('/dist/')) {

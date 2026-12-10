@@ -1,16 +1,16 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=combat-audio1-river-reflections1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
+  previewFormationResize} from './game.js?v=river-mounted1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=river-mounted1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=duel-performance1-river-reflections1';
-import {battlefield} from './art.js?v=wind-waves1-river-reflections1-channel-flow1-river-snow1-stereo-pan1-unit-rings1-low-poly-troops1-cavalry-animation2-infantry-animation2-militia1-river-audio1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=river-mounted1';
+import {battlefield} from './art.js?v=river-mounted1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=wind-waves1-stereo-pan1-arrow-whistle2-river-audio1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=duel-performance1-river-reflections1-knight1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=river-mounted1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=duel-performance1-river-reflections1';
+import {createOpponent} from './opponent.js?v=river-mounted1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
 import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
@@ -76,6 +76,7 @@ const commandFailures = {
   redirect:'Choose a rally point on clear ground, a tower, or a castle.',
   rally:'Choose a clear rally point for your selected squads.',
   attack:'Choose a living enemy with your squads selected.',
+  charge:'Choose a living enemy for the cavalry charge.',
   escort:'Choose a different friendly squad to escort.',
   group:'Choose a friendly squad outside this battalion.',
   ungroup:'This squad is already independent.',
@@ -85,6 +86,7 @@ const commandFailures = {
   barricade:'Choose a clear footprint near your engineers.'
 };
 const squadActions = {
+  charge: {label:'Charge an enemy squad', icon:'M3 16h9l-3 5L21 9h-8l3-6z'},
   escort: {label:'Escort', icon:'M12 3l7 3v5c0 4-2 7-7 10-5-3-7-6-7-10V6z M9 12l2 2 4-4'},
   plant: {label:'Plant pikes', icon:'M3 20h18 M5 17l6-10 m-4 1 4-1 1 4 M12 17l6-10 m-4 1 4-1 1 4'},
   unplant: {label:'Raise pikes', icon:'M8 20V4 M5 7l3-3 3 3 M16 20V4 M13 7l3-3 3 3'},
@@ -149,6 +151,7 @@ function deploymentHint(preview) {
   if (!playing()) return 'Open the match menu to play.';
   if (squadSelection) {
     if (squadSelection.action==='escort') return 'Choose the friendly squad to escort.';
+    if (squadSelection.action==='charge') return 'Choose the enemy to charge.';
     if (squadSelection.action==='group') return 'Choose a friendly squad to link.';
     if (squadSelection.action==='barricade') return 'Choose a clear spot near your engineers.';
     return 'Choose a squad action.';
@@ -524,6 +527,7 @@ function updateSquadWheel(squad,record) {
   const hasShields=squad.some(unit=>unit.role==='shieldbearer');
   options.push(...Object.keys(formations).filter(id=>supportsFormation(record.type,id,hasShields)));
   const linked=movementSquads(game,team,record.id);
+  if (record.type==='cavalry' && !linked.length && !record.engaged && !record.reforming && !record.chargePhase && !game.passiveCombat) options.push('charge');
   if (game.squads.some(other=>other.team===team && other.id!==record.id && !linked.includes(other.id))) options.push('group');
   if (linked.length>1) options.push('ungroup');
   const radius=Math.max(42,Math.ceil(52/(2*Math.sin(Math.PI/options.length))));
@@ -599,7 +603,11 @@ function fieldClick(e) {
     const point=pointAt(e);
     if (!point) return;
     const squad=unit.squad;
-    if (action==='escort' || action==='group') {
+    if (action==='charge') {
+      const enemy=pickTroop(e,view.units.filter(other=>other.team!==team),squadHoverPadding);
+      if (!enemy) return note(commandFailures.charge);
+      issue('charge',{squad,target:enemy.id},'Cavalry charge ordered.',squadSelection);
+    } else if (action==='escort' || action==='group') {
       const target=friendlySquadAt(e);
       if (!target || target.squad===squad || (action==='group' && movementSquads(game,team,squad).includes(target.squad))) {
         return note(commandFailures[action]);
@@ -750,8 +758,10 @@ function updateSquadOrders() {
   const own=squad?.team===team;
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
   const list=game.squads.map(group=>[group.id,squadLabel(group)]);
-  const state=squad && (squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
-    : isCrowdFormation(squad.formation) ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized');
+  const chargeLabels={preparing:'Preparing charge',accelerating:'Building momentum',charging:'Charging',
+    melee:'Charge impact · In combat',recovering:'Recovering from charge'};
+  const state=squad && (chargeLabels[squad.chargePhase]??(squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
+    : isCrowdFormation(squad.formation) ? 'Independent movement' : squad.cohesive ? 'In formation' : 'Disorganized'));
   const key=JSON.stringify([list,selectedSquads,state,matches,squad?.hold,squad?.cohesive,squad?.reforming,linked]);
   if (key!==squadOrdersKey) {
     squadOrdersKey=key;

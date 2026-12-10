@@ -45,3 +45,101 @@ Intel Core i5-13600KF, Node 24.22.3, pas de 50 ms. Une partie de chauffe, puis c
 ## Recette restante
 
 Toucher sur téléphone réel, temps d’image et appels de dessin sur les appareils de recette, mesure du transport sur deux appareils, signalisation publique HTTPS, et compréhension des formations et des refus auprès de cinq joueurs.
+
+## Livraison cavalerie sur `jib` — 8 décembre 2026
+
+### Rejouer les mesures
+
+Avec Node 24.22.3 depuis la racine du dépôt. Extraire les modules de `dfb8f36` dans un dossier temporaire permet de tester les deux versions sans changer de branche et avec les mêmes bancs.
+
+```powershell
+node --test
+$refDir = Join-Path ([System.IO.Path]::GetTempPath()) ('tiny-war-dfb8f36-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $refDir | Out-Null
+$zip = Join-Path $refDir 'reference.zip'
+git archive --format=zip --output=$zip dfb8f36 dist package.json
+Expand-Archive -LiteralPath $zip -DestinationPath $refDir
+$ref = ([uri](Join-Path $refDir 'dist/game.js')).AbsoluteUri
+node tests/tactical-benchmark.mjs $ref free 11 --extended --compare ../dist/game.js
+node tests/tactical-benchmark.mjs $ref line 11 --extended --compare ../dist/game.js
+node tests/cavalry-benchmark.mjs $ref 5 --compare ../dist/game.js
+node --expose-gc tests/cavalry-benchmark.mjs $ref 5
+node --expose-gc tests/cavalry-benchmark.mjs ../dist/game.js 5
+node tests/cavalry-balance.mjs $ref
+node tests/cavalry-balance.mjs
+```
+
+Intel Core i5-13600KF, Windows, pas de 50 ms. Chaque banc de temps fait une chauffe et cinq répétitions. Les bancs alternent l’ordre des deux versions à chaque répétition. Le banc tactique reprend la même graine pour les deux versions et son empreinte cumule les cinq états finaux sérialisés. Le banc monté inverse les camps à chaque répétition. On chronomètre le pas moteur seul et on mesure un message JSON d’état tous les deux pas, avant transport et sans rendu. Le tas est mesuré dans un processus distinct pour chaque version.
+
+### Marche montée, passages et mémoire
+
+Chaque cellule donne la référence puis le résultat local. L’arrivée exige que les unités aient terminé leur ordre, avec une tolérance de 0,2 tuile pour le centre formé et de 3,5 tuiles en Libre. L’erreur de rang est évaluée à 50 s pour les groupes à l’arrivée et les groupes stationnaires formés. Les contacts persistants sont échantillonnés toutes les 0,5 s sous 88 % de la somme des rayons, avec une tolérance de 0,001 tuile.
+
+| Scène | Unités | Pas p50 / p95 (ms) | État p95 (o) | Dernière arrivée (s) | Erreur de rang finale (tuile) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Libre | 40 | 0,078 / 0,117 → 0,081 / 0,138 | 12 379 → 12 383 | 8,95 → 9,60 | — |
+| Ligne | 40 | 0,119 / 0,218 → 0,168 / 0,302 | 11 978 → 11 980 | 8,75 → 9,00 | 0,000 → 0,003 |
+| Colonne, deux files | 40 | 0,114 / 0,200 → 0,151 / 0,273 | 12 010 → 12 005 | 8,70 → 9,05 | 0,000 → 0,006 |
+| Colonne, une file | 40 | 0,116 / 0,194 → 0,163 / 0,264 | 12 158 → 13 349 | 8,75 → 9,10 | 0,000 → 0,006 |
+| Deux passages successifs | 48 | 0,124 / 0,357 → 0,138 / 0,398 | 10 049 → 10 127 | 10,50 → 10,80 | 0,008 → 0,008 |
+| Croisement oblique | 28 | 0,100 / 0,194 → 0,114 / 0,228 | 8 428 → 8 423 | 20,45 → 20,45 | 0,000 → 0,006 |
+| Deux flancs autour d’une foule | 36 | 0,141 / 0,681 → 0,160 / 0,618 | 9 090 → 9 181 | 11,75 → 20,65 | 0,000 → 0,006 |
+| Contournement d’un Bloc | 28 | 0,079 / 0,140 → 0,091 / 0,203 | 6 205 → 6 318 | 13,45 → 16,75 | 0,000 → 0,006 |
+| Barricade retirée après 9,5 s | 8 | 0,030 / 0,050 → 0,043 / 0,078 | 3 138 → 3 138 | 22,35 → 25,15 | 0,000 → 0,006 |
+| Bataillons Colonne et Bloc | 140 | 0,523 / 0,749 → 0,585 / 0,889 | 39 249 → 39 239 | 19,80 → 20,20 | 0,000 → 0,002 |
+
+Tous les ordres des dix scènes aboutissent dans les deux versions. Le nombre de survivants est égal à l’effectif initial dans ces essais en mode passif. Aucun couple ne reste sous le seuil de contact sur deux échantillons consécutifs. Le passage à deux flancs est le plus lent à terminer avec la locomotion montée. Après reprise, les deux largeurs de Colonne sont à moins de 0,006 tuile d’erreur finale en ligne droite, sous le seuil de 0,06. Le plus grand écart de volume sur le banc monté est de +9,8 % pour la Colonne à une file.
+
+Après trois cycles de chauffe, les 16 cycles mesurés fusionnent chacun deux colonnes en une escouade de 16 cavaliers, attendent la fin de la reformation, font marcher la formation, détruisent les cavaliers et créent l’état neuf d’une revanche. Le tas après collecte va de 6,46 à 7,16 Mio sur la référence et de 6,93 à 7,79 Mio sur le résultat local. La médiane des cinq derniers cycles est de 6,69 → 7,22 Mio. Les deux séries se terminent en dessous de leur premier échantillon. La mesure porte sur le tas Node du moteur, indépendamment du rendu et des connexions navigateur.
+
+### Charge et équilibre
+
+Cinq graines par camp et par combinaison, avec alternance de l’ordre de création. Le banc compare une ligne montée en attaque normale et la même ligne avec charge. Les archers et le Bloc sont essayés aux niveaux 1, 5 et 10. Les piques et les lourds sont essayés aux niveaux 5 et 10, où les spécialisations sont disponibles. Le banc mesure la première perte effective et le crédit de dégâts trois secondes après ce contact.
+
+| Cible | Niveau | Première perte moyenne en PV, attaque → charge | Crédit moyen après 3 s, attaque → charge |
+| --- | ---: | ---: | ---: |
+| Archers | 1 | 18,00 → 22,00 | 108,00 → 120,00 |
+| Archers | 5 | 7,42 → 11,14 | 118,78 → 126,21 |
+| Archers | 10 | 52,79 → 72,91 | 255,17 → 266,15 |
+| Bloc | 1 | 3,60 → 7,20 | 32,40 → 43,20 |
+| Bloc | 5 | 9,63 → 16,06 | 77,07 → 86,70 |
+| Bloc | 10 | 11,58 → 17,03 | 104,24 → 115,14 |
+| Piques en place | 5 | 4,82 → 4,82 | 48,17 → 51,38 |
+| Piques en place | 10 | 8,69 → 8,69 | 84,55 → 84,55 |
+| Milicien isolé | 5 | 7,00 → 11,00 | 49,00 → 57,00 |
+| Milicien isolé | 10 | 9,50 → 13,50 | 60,00 → 60,00 |
+| Milice groupée | 5 | 14,00 → 90,00 | 98,00 → 168,60 |
+| Milice groupée | 10 | 19,00 → 95,00 | 127,80 → 204,55 |
+
+Le gain des lourds contre la milice groupée est concentré sur l’impact commandé. Face aux piques, les tests inversent l’ordre des unités dans le pas et vérifient que le cavalier étourdi perd son propre bonus. Le gain total à trois secondes peut inclure des impacts d’autres cavaliers. Les tests suivent aussi le crédit après résistance et plafonnement aux PV, la disparition d’une cible, les retardataires, le remplacement d’ordre, la pause, les refus et la récupération.
+
+Pour situer la disparition du passif, l’attaque ordinaire des lourds de `dfb8f36` produisait 82 et 174 PV de perte au premier contact de la milice groupée aux niveaux 5 et 10. Les valeurs de 90 et 95 PV ci-dessus demandent une charge. Ce banc mesure des affrontements prescrits et sert à comparer les paramètres de l’impact.
+
+### Charge CPU du moteur et volume réseau
+
+| Scène | Libre p50 / p95 (ms) | Ligne p50 / p95 (ms) | Libre p95 (o) | Ligne p95 (o) |
+| --- | ---: | ---: | ---: | ---: |
+| Archers tenus, 100 | 0,099 / 0,185 → 0,100 / 0,163 | 0,108 / 0,223 → 0,108 / 0,214 | 18 291 → 18 291 | 17 465 → 17 465 |
+| Archers tenus, 300 | 0,349 / 0,495 → 0,354 / 0,489 | 0,356 / 0,509 → 0,359 / 0,518 | 53 629 → 53 629 | 51 231 → 51 231 |
+| Archers tenus, 600 | 1,533 / 2,030 → 1,550 / 2,007 | 1,588 / 2,020 → 1,611 / 2,104 | 106 546 → 106 546 | 101 880 → 101 880 |
+| Marche, 100 | 0,246 / 0,415 → 0,249 / 0,355 | 0,396 / 0,617 → 0,415 / 0,676 | 22 019 → 22 019 | 21 704 → 21 704 |
+| Marche, 300 | 0,792 / 1,181 → 0,776 / 1,089 | 1,441 / 1,801 → 1,430 / 1,855 | 64 755 → 64 755 | 63 860 → 63 860 |
+| Marche, 600 | 1,872 / 2,477 → 1,858 / 2,437 | 3,285 / 4,240 → 3,297 / 4,101 | 128 764 → 128 764 | 127 134 → 127 134 |
+| Combat mixte, 100 | 0,400 / 0,619 → 0,410 / 0,666 | 0,452 / 0,693 → 0,519 / 0,924 | 30 382 → 30 310 | 29 748 → 29 800 |
+| Combat mixte, 300 | 2,148 / 2,698 → 2,007 / 2,598 | 2,183 / 2,898 → 2,250 / 3,154 | 74 385 → 75 327 | 72 965 → 73 065 |
+| Combat mixte, 600 | 5,268 / 6,491 → 5,251 / 6,423 | 7,121 / 9,300 → 6,459 / 8,508 | 141 974 → 142 049 | 140 368 → 137 370 |
+
+Les douze scènes sans cavalerie produisent les mêmes empreintes d’état final et les mêmes volumes. Leur plus forte hausse du p95 agrégé est de 9,6 % pour la marche de 100 fantassins et archers en Ligne (0,617 → 0,676 ms). Sur le banc, le p95 maximal à 300 unités est de 3,15 ms sur un budget de 25 ms. À 600 unités, le combat mixte en Ligne atteint 8,51 ms au p95, avec des p95 par répétition de 8,18 à 8,68 ms. Le maximum atteint en volume est de 142 049 o, soit environ 1,42 Mo/s en JSON à 10 instantanés par seconde avant transport. La hausse de volume maximale est de 1,3 % sur le banc tactique.
+
+### Vérifications des chemins d’ordre
+
+- **Automatisation moteur et transport.** Les 199 tests passent. La suite vérifie les rotations à 25, 50 et 100 ms, les segments rejetés, les deux largeurs en S avec perte de la tête, Turn en marche, le bord, le demi-tour à la reprise, la barricade retirée, la capture et les passages. Elle suit March et le ralliement général via leurs points d’entrée moteur. Le test du salon public fait passer les paquets invités par le codec binaire de PeerJS et le traitement d’ordres de l’hôte. Il rejoue le même identifiant, vérifie les refus et soumet un paquet d’une ancienne manche après la revanche.
+- **Navigateur local.** Chrome 158 avec WebGL a chargé le client de production et le duel HTTP du serveur de développement. Deux onglets ont négocié WebRTC et la version de règles 22. L’invité rouge a choisi une cible dans la roue à la souris. L’hôte a accepté, publié la phase de préparation et comptabilisé les dégâts à la reprise. La répétition du paquet a rendu le même accusé côté hôte. Après deux votes de revanche, l’invité a conservé le camp rouge et a donné une nouvelle charge par appui long tactile simulé. Une charge donnée directement par l’hôte est aussi entrée en préparation. Les deux options d’emprises de la console ont activé le calque côté hôte.
+- **Salon public.** Deux onglets Chrome ont rejoint une invitation PeerJS Cloud depuis le jeu servi en HTTPS local. Le canal binaire a transmis la version 22 et les instantanés de préparation. Une charge rouge a abouti à des dégâts calculés par l’hôte. Dans les instantanés de développement, la suspension des vagues est représentée par `null`, une valeur que PeerJS peut encoder.
+- **Rejouer le duel local.** Lancer `node dev/admin/server.mjs`, créer un salon, puis rejoindre l’invitation dans un autre onglet. Mettre la partie en pause dans la console. Générer un Bloc bleu à (10, 30) et une cavalerie rouge à (10, −30). Dans l’onglet rouge, ouvrir la roue par clic droit ou appui long, sélectionner la charge et toucher ou cliquer le Bloc. Vérifier la préparation en pause, puis reprendre pour observer l’impact et la récupération. Après la revanche, vérifier le retour du temps à ×1 et répéter la charge côté rouge. Activer les cases **Unités** et **Escouades** côté hôte.
+
+### Contrôles sur appareils et auprès des joueurs
+
+- Jouer le parcours sur un téléphone physique, avec un duel sur deux appareils via PeerJS Cloud. Observer le choix de cible au doigt, la réception des ordres et les délais de transport entre appareils.
+- Chronométrer le rendu à 100 unités sur le téléphone de recette. Le budget est de 33 ms par image. Relever les appels de dessin et la fluidité de la lecture réseau.
+- Demander à cinq observateurs de reconnaître la cavalerie à sa locomotion, en masquant les sprites distinctifs. Le seuil attendu est de quatre reconnaissances sur cinq. Relever aussi la compréhension de la roue et des refus.
