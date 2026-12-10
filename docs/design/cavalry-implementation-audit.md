@@ -2,6 +2,8 @@
 
 **9 décembre 2026 · `jib` · Node 24.22.3**
 
+Ce document décrit l’état audité. Les verdicts actuels, réserves et travaux restants sont consignés dans la [matrice après validation ciblée](movement-engine-consolidation-plan.md#matrice-de-clôture).
+
 La cavalerie utilise le moteur de jeu de Tiny War. Elle partage la recherche de cibles, la navigation de terrain, les passages alliés, le combat et la séparation avec l’infanterie. Elle possède un intégrateur individuel supplémentaire. Le guidage de foule est conditionnel pour les deux types de troupe et s’efface pendant la poursuite d’une charge. La séparation peut déplacer un cavalier après l’intégration sans réorienter son cap. Ces distinctions expliquent pourquoi la présence d’un moteur commun ne garantit ni une cible de conduite continue ni un arrêt stable.
 
 L’audit reproduit une Ligne qui pivote encore après son arrivée et une charge vers l’arrière dont les caps individuels s’écartent de près de 180° de l’orientation collective. Il mesure aussi des sauts de cible en traversée et un dépassement plus tardif dans le scénario de référence. Le premier impact de charge est fonctionnel et testé. La continuité du mouvement et l’orientation collective pendant la charge restent à traiter.
