@@ -2,7 +2,8 @@ import {assignSlots, formations, formationColumns, formationSlots, formationSpac
   rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
 import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage4';
 import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,generateMap,onBattlefield,towerScale} from './terrain.js?v=field-growth1';
-import {advanceWeather,createWeather} from './weather.js?v=weather-clear1';
+import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
+import {chooseSeason} from './seasons.js?v=seasons4';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -96,13 +97,14 @@ function newHouse() {
   // The local admin console can supply prebuilt squads for testing.
   return {level:STARTING_HOUSE_LEVEL, stock:[]};
 }
-export function create({mapSeed}={}) {
+export function create({mapSeed,season}={}) {
   const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
   const map=mapSeed===undefined ? undefined : generateMap(mapSeed);
   const scale=towerScale(map);
+  season=chooseSeason(season,map?.seed);
   const s = {
     ...(map && {map}),
-    time:0, nextWaveAt:WAVE_INTERVAL, weather:createWeather(map?.seed),
+    season,time:0, nextWaveAt:WAVE_INTERVAL, weather:createWeather(map?.seed,season),
     hp:[CASTLE_HP,CASTLE_HP], upgradeCharge:[BASE_UPGRADE_DAMAGE,BASE_UPGRADE_DAMAGE],
     recruitPoints:[STARTING_RECRUIT_POINTS,STARTING_RECRUIT_POINTS],
     castleReady:[0,0], villages:[village(),village()],
