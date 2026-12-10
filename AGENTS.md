@@ -21,11 +21,17 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 | `dist/public-room.js` | Public HTTPS signaling through PeerJS Cloud and peer-to-peer gameplay |
 | `dist/index.html`, `dist/style.css` | Browser entry point, asset versions and responsive layout |
 
-## Movement contract
+## Moteur de déplacement
 
-Before creating or modifying a unit type or formation, read and follow the [movement engine architecture and contract](docs/design/movement-engine-architecture.md).
+Toute création ou modification d'une unité, d'une formation ou d'un comportement de déplacement doit respecter l'architecture et les contrats définis dans [docs/design/movement-engine-architecture.md](docs/design/movement-engine-architecture.md).
 
-For changes that affect movement, verify the affected guarantees through public orders and host simulation. Reuse the existing witnesses where they cover the changed unit or formation and add focused coverage for any new behavior or movement envelope. See the [coverage limits](docs/design/movement-engine-consolidation-plan.md#couverture-des-extensions-du-contrat).
+Avant toute modification concernée, consulter cette documentation.
+
+Privilégier les mécanismes communs existants et leurs points d'extension. Ne pas introduire de moteur parallèle ni dupliquer les responsabilités existantes.
+
+Toute nouvelle unité doit satisfaire les tests de conformité applicables au moteur commun.
+
+Toute évolution des contrats architecturaux doit être justifiée, testée et documentée.
 
 ## Match and economy
 
