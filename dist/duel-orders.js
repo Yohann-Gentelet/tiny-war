@@ -1,10 +1,10 @@
 import {
-  attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
+  attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=combat-audio1-river-reflections1';
+} from './game.js?v=river-mounted1';
 
-export const RULES_VERSION = 43;
+export const RULES_VERSION = 44;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
@@ -41,6 +41,8 @@ export function executeOrder(game,team,order) {
       return turnSquad(game,team,order.squad,order.heading);
     case 'resize':
       return resizeSquad(game,team,order.squad,order.columns);
+    case 'charge':
+      return chargeSquad(game,team,order.squad,order.target);
     case 'attack':
       return game.passiveCombat ? {ok:false,reason:'Combat is disabled in passive mode.'}
         : {ok:attackSquads(game,team,order.squads,order.target)};

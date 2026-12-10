@@ -10,9 +10,10 @@ import {hostOrders} from '../../dist/duel-orders.js';
 import {createOpponent} from '../../dist/opponent.js';
 import {setSnowCover,setWeather,snowCoverAt,temperatureAt} from '../../dist/weather.js';
 import {serveGame} from '../../server.mjs';
-import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
+import {addReserves, clearBoard, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
-import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, simulationSteps, startAIDuel, takeManualControl} from './session.js';
+import {createCombatLog} from './combat-log.js';
+import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, simulationSteps, startAIDuel, takeManualControl} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -22,6 +23,38 @@ async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   });
   return response;
 }
+
+test('the development combat journal reports real projectile damage with level bonus and capped loss',async()=>{
+  const reply=await request(serveDevelopment,'/dist/__dev-game.js');
+  assert.equal(reply.status,200);
+  const base=new URL('../../dist/',import.meta.url).href;
+  const source=reply.body.replaceAll("from './",`from '${base}`);
+  const engine=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  const game=engine.create(), log=createCombatLog(4);
+  recordMatch(game);
+  game.units=[];
+  engine.setCombatObserver((match,event)=>log.record(match,event));
+  assert.ok(engine.deploy(game,0,0,30,'archer',true));
+  assert.ok(engine.deploy(game,1,0,-30,'soldier',true));
+  const archer=game.units.find(unit=>unit.team===0), target=game.units.find(unit=>unit.team===1);
+  game.units=[archer,target];
+  Object.assign(archer,{x:0,z:30,hit:0});
+  Object.assign(target,{x:0,z:27,hp:2});
+  for (let i=0;i<12 && target.hp>0;i++) engine.step(game,.05);
+  const impact=log.latest().find(event=>event.target?.id===target.id);
+  assert.equal(impact.appliedDamage,2);
+  assert.equal(impact.hpAfter,0);
+  assert.equal(impact.resistance,engine.troopStats('soldier',target.level).resistance);
+  assert.equal(impact.hits[0].attacker.type,'archer');
+  assert.equal(impact.hits[0].baseDamage,engine.troops.archer.attack);
+  assert.equal(impact.hits[0].modifiers[0].reason,'level');
+  assert.ok(impact.rawDamage*(1-impact.resistance)>impact.appliedDamage);
+  assert.equal((await request(serveGame,'/dev/admin/combat-log-view.js')).status,404);
+  for (let i=0;i<8;i++) log.record(game,{time:i});
+  assert.deepEqual(log.latest().map(event=>event.time),[7,6,5,4]);
+  log.sync(engine.create());
+  assert.deepEqual(log.latest(),[]);
+});
 
 test('only the development host gets the console and production serves the original page',async()=>{
   const page=await readFile(new URL('../../dist/index.html',import.meta.url),'utf8');
@@ -229,6 +262,41 @@ test('tower ownership, cooldown, and cleanup can be changed independently',()=>{
   assert.deepEqual(game.villages[1].soldier.stock,stock);
 });
 
+test('deleting a linked squad removes its orders but preserves the other squad and arrows in flight',()=>{
+  const game=create();
+  recordMatch(game);
+  const originalUnits=[...game.units];
+  for (const x of [-10,10]) assert.ok(deploySquad(game,0,{troop:'soldier',formation:'line',spawn:'home',x,z:30},false).ok);
+  const [removed,kept]=game.squads;
+  assert.ok(hostOrders(0,0)(game,{id:1,round:0,action:'link',squads:[removed.id,kept.id]}).ok);
+  game.rallyRoutes={[removed.id]:[{x:0,z:30}]};
+  game.pendingMerges=[{team:0,ids:[removed.id,kept.id]}];
+  const arrow={sourceSquad:removed.id};
+  game.arrows.push(arrow);
+  assert.equal(deleteSquad(game,1,removed.id),false);
+  assert.ok(deleteSquad(game,0,removed.id));
+  assert.deepEqual(game.squads,[kept]);
+  assert.ok(game.units.every(unit=>originalUnits.includes(unit) || unit.squad===kept.id));
+  assert.equal(kept.moveGroup,undefined);
+  assert.deepEqual(game.rallyRoutes,{});
+  assert.deepEqual(game.pendingMerges,[]);
+  assert.deepEqual(game.arrows,[arrow]);
+});
+
+test('development steering exposes its own turn limit without altering mounted motion',async()=>{
+  const reply=await request(serveDevelopment,'/dist/mounted-motion.js?v=movement2');
+  assert.equal(reply.status,200);
+  const {mountedStep}=await import('data:text/javascript;base64,'+Buffer.from(reply.body).toString('base64'));
+  const {mountedStep:original}=await import('../../dist/mounted-motion.js');
+  const args=[{x:0,z:0,heading:0},3,{bearing:Math.PI/2,remaining:10,budget:.2},.05,()=>true];
+  const observed=[];
+  assert.deepEqual(mountedStep(...args,undefined,(...data)=>observed.push(data)),original(...args));
+  assert.deepEqual(observed,[[0,0,0,1.5,1]]);
+  assert.equal((await request(serveGame,'/dev/admin/cavalry-debug.js')).status,404);
+  const app=(await request(serveDevelopment,'/dist/app.js')).body;
+  assert.match(app,/if \(!inviteId && deleteSquad\(game,controlledTeam,squad\)\)/);
+});
+
 test('development towers start locked, unlock independently and preserve capture on relocking',async()=>{
   const source=developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8'));
   const base=new URL('../../dist/',import.meta.url).href;
@@ -259,6 +327,24 @@ test('development towers start locked, unlock independently and preserve capture
   assert.ok(engine.deploymentPreview(game,0,west.x,west.z,'soldier',false,{spawn:west.id}));
   recordMatch(engine.create());
   assert.ok(developmentSession().game.towers.every(tower=>tower.devLocked));
+});
+
+test('development point settings affect gain and spending independently for each team',async()=>{
+  const source=developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8'));
+  const base=new URL('../../dist/',import.meta.url).href;
+  const engine=await import('data:text/javascript;base64,'+Buffer.from(source.replaceAll("from './",`from '${base}`)).toString('base64'));
+  const game=engine.create();
+  recordMatch(game);
+  game.recruitPoints=[0,0];
+  game.villages[0].soldier.stock=[];
+  game.villages[1].soldier.stock=[];
+  game.devUnlimited=[true,false];
+  game.devPointMultiplier=5;
+  assert.ok(engine.deploy(game,0,0,30,'soldier'));
+  assert.equal(game.recruitPoints[0],0);
+  assert.equal(engine.deploy(game,1,0,-30,'soldier'),false);
+  engine.step(game,1);
+  assert.deepEqual(game.recruitPoints,[5,5]);
 });
 
 test('new development matches initialize both camps and default to manual control',()=>{
@@ -477,6 +563,25 @@ test('development interface routes gameplay through the selected team and keeps 
   assert.match(app,/if \(team===0\) bindMatchControls\(\{/);
   assert.match(app,/if \(ready\) restartDuel\(\);\s*else if \(opponent\) startSolo\(\);\s*else reset\(\);/);
   assert.equal((await request(serveDevelopment,'/dist/__dev-opponent.js')).status,200);
+  assert.match(app,/bindControlledTeam\(side=>\{ controlledTeam=team===1 \? team : side;/);
+});
+
+test('public snapshots encode suspended development waves and preserve their host timer',async()=>{
+  globalThis.window={};
+  try {
+    await import('../../dist/peerjs.min.js');
+    const game=create();
+    recordMatch(game);
+    setMilitiaPaused(true);
+    const {pack,unpack}=window.peerjs.util;
+    const send=async()=>unpack(await pack(developmentSnapshot(snapshot(game))));
+    assert.equal((await send()).nextWaveAt,null);
+    assert.equal(game.nextWaveAt,Infinity);
+    setMilitiaPaused(false);
+    assert.equal((await send()).nextWaveAt,game.nextWaveAt);
+  } finally {
+    delete globalThis.window;
+  }
 });
 
 test('militia pause freezes both wave timers and resumes without spawning missed waves',()=>{

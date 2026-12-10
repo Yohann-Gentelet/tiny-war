@@ -8,6 +8,10 @@ import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, startAIDuel, timeScales} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
+import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
+import {setCombatObserver} from '../../dist/game.js';
+import {createCombatLog} from './combat-log.js';
+import {attachCombatLog} from './combat-log-view.js';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
 const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:'Orage',snow:'Neige'};
@@ -87,6 +91,12 @@ panel.innerHTML=`
       </fieldset>
     </div>
     <div role="tabpanel" id="dev-panel-troops" aria-labelledby="dev-tab-troops" tabindex="0" hidden>
+    <fieldset>
+      <legend>Points de recrutement</legend>
+      <label class="dev-check"><input id="dev-unlimited" type="checkbox"> Points illimités pour le camp sélectionné dans Maison</label>
+      <label>Multiplicateur de gain (les deux camps)<input id="dev-point-multiplier" type="number" min="0.5" max="5" step="0.5" value="1"></label>
+      <button type="button" data-action="reset-points">Réinitialiser les points du camp sélectionné</button>
+    </fieldset>
       <fieldset>
         <legend>Maison</legend>
         <div class="dev-row dev-choice-groups">
@@ -124,6 +134,11 @@ panel.innerHTML=`
       </fieldset>
     </div>
     <div role="tabpanel" id="dev-panel-board" aria-labelledby="dev-tab-board" tabindex="0" hidden>
+    <button id="dev-combat-log" type="button">Ouvrir le journal de combat</button>
+    <fieldset>
+      <legend>Débogage de la cavalerie</legend>
+      ${cavalryIndicators.map(([id,label,color])=>`<label class="dev-check"><input id="dev-cavalry-${id}" type="checkbox"><span style="color:${color}">${label}</span></label>`).join('')}
+    </fieldset>
       <fieldset>
         <legend>Plateau</legend>
         <label class="dev-check"><input id="dev-pause-militia" type="checkbox"> Suspendre les vagues de milice</label>
@@ -214,6 +229,9 @@ for (const [index,tab] of tabs.entries()) {
   };
 }
 
+const combatLog=createCombatLog();
+const refreshCombatLog=attachCombatLog(field('combat-log'),combatLog);
+setCombatObserver((game,event)=>combatLog.record(game,event));
 const value=id=>field(id).value;
 const number=id=>field(id).valueAsNumber;
 const choice=id=>field(id).querySelector('input:checked').value;
@@ -304,6 +322,10 @@ function refresh() {
   field('current-season').textContent=seasonNames[game.season];
   updateDayClock(game);
   updateWeather(game);
+  combatLog.sync(game);
+  refreshCombatLog();
+  field('unlimited').checked=Boolean(game.devUnlimited?.[team()]);
+  field('point-multiplier').value=game.devPointMultiplier??1;
   field('pause-militia').checked=waveDelay!==null;
   field('passive-mode').checked=game.passiveCombat===true;
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
@@ -363,6 +385,7 @@ function issueManualOrder(session) {
 }
 
 const actions={
+  'reset-points':({game})=>{game.recruitPoints[team()]=150; return {ok:true,message:'Points réinitialisés à 150.'};},
   level:({game})=>setLevel(game,team(),choice('troop'),number('level')),
   role:({game})=>setSpecialization(game,team(),choice('troop'),value('role')),
   stock:({game})=>addReserves(game,team(),choice('troop'),number('count')),
@@ -443,6 +466,8 @@ for (const button of panel.querySelectorAll('[data-day-time]')) {
     changeDayTime(Math.round(times[button.dataset.dayTime]));
   };
 }
+field('unlimited').onchange=()=>{const game=developmentSession()?.game; if (game) {game.devUnlimited??=[false,false]; game.devUnlimited[team()]=field('unlimited').checked;} refresh();};
+field('point-multiplier').onchange=()=>{const game=developmentSession()?.game, scale=number('point-multiplier'); if (game && Number.isFinite(scale) && scale>=.5 && scale<=5) game.devPointMultiplier=scale; refresh();};
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
 for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   const session=developmentSession();
@@ -453,5 +478,8 @@ field('unit-hitboxes').onchange=field('squad-hitboxes').onchange=()=>{
   setHitboxVisibility(field('unit-hitboxes').checked,field('squad-hitboxes').checked);
 };
 panel.ontoggle=()=>{if (panel.open) refresh();};
+for (const [id] of cavalryIndicators) field('cavalry-'+id).onchange=()=>{
+  setCavalryDebug(Object.fromEntries(cavalryIndicators.map(([key])=>[key,field('cavalry-'+key).checked])));
+};
 setInterval(refresh,500);
 refresh();

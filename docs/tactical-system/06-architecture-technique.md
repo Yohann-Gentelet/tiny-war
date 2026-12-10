@@ -26,6 +26,10 @@ Lors d’une scission, l’hôte répartit les membres entre deux groupes, chacu
 
 Le calcul actuel des pertes agrège toutes les sources avant la résistance. Pour appliquer la protection du Bloc, distinguer la mêlée des projectiles par cible. Prendre l’état cohérent connu en début de pas. Pondérer la mêlée des membres protégés, ajouter les autres impacts, appliquer une seule fois la résistance du niveau et plafonner aux PV restants. Créditer la perte réelle. Après séparation, calculer la cohésion qui servira au pas suivant. [Résolution du combat](../../dist/game.js#L267)
 
+### Contrat de déplacement pour les futures unités et formations
+
+Le document de référence décrit le cycle mis en œuvre par l’hôte, les contrats entre composants et les conditions d’intégration d’un type ou d’une formation. [Architecture du moteur de déplacement](../design/movement-engine-architecture.md)
+
 ## Commandes en bataille et compatibilité
 
 Lors d’un ordre de fusion entre archers, l’hôte vérifie aussi la posture des deux escouades. Si elles sont éligibles, le groupe fusionné conserve leur posture commune.

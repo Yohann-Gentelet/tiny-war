@@ -24,6 +24,18 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 
 See the [weather system guide](docs/weather.md) for forecast rules, rendering and verification.
 
+## Moteur de déplacement
+
+Toute création ou modification d'une unité, d'une formation ou d'un comportement de déplacement doit respecter l'architecture et les contrats définis dans [docs/design/movement-engine-architecture.md](docs/design/movement-engine-architecture.md).
+
+Avant toute modification concernée, consulter cette documentation.
+
+Privilégier les mécanismes communs existants et leurs points d'extension. Ne pas introduire de moteur parallèle ni dupliquer les responsabilités existantes.
+
+Toute nouvelle unité doit satisfaire les tests de conformité applicables au moteur commun.
+
+Toute évolution des contrats architecturaux doit être justifiée, testée et documentée.
+
 ## Match and economy
 
 - Blue is team 0 at positive z. Red is team 1 at negative z. Both see their own castle at the bottom. The 180 × 120 field has castles centered at z = ±56 and towers at x = ±60. Deploy on open ground in your home third, from z = 20 to 60 for blue or −60 to −20 for red. Troops cross the neutral middle in combat.
