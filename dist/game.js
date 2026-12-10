@@ -1163,6 +1163,7 @@ function orderedSlot(squad,i) {
 }
 
 const RANK_SETTLED=.06;
+const MOUNTED_RANK_REST=.006;
 const REFORM_CONTACT=.65;
 
 function rankErrorSquared(squad,i,unit) {
@@ -2655,7 +2656,12 @@ function fight(s,dt) {
   }
   for (const group of groups) {
     const {squad,state,members}=group;
+    if (squad.type==='cavalry') group.manualMoveAtStart=state.manualMove;
     if (state.physicalAngle!==undefined && !group.interrupted && !group.passageTargets) {
+      if (!group.crossings) {
+        group.previousRanks={trace:state.columnTrace,slots:squad.slots,ids:squad.ids,
+          positions:members.map((unit,i)=>unit && orderedSlot(squad,i))};
+      }
       // |translation| + |angular speed| * outer radius bounds the speed of every rank.
       const speed=Math.min(...members.filter(Boolean).map(u=>escortSpeed(u,specializedTroopStats(u,troopStats(u.type,u.level)).speed,escorts)));
       const radius=Math.max(.5,...squad.slots.map(([x,z])=>Math.hypot(x,z)));
@@ -2808,13 +2814,24 @@ function fight(s,dt) {
         if (u.type==='cavalry') {
           const restingTurn=group.state.turning==='stationary' && group.state.physicalAngle===undefined;
           const settledColumn=group.atGoal && group.state.columnTrace?.done && !group.crossings;
-          if ((restingTurn || settledColumn) && withinRadius(u.x,u.z,slot,restingTurn ? RANK_SETTLED : .006)) {
+          if ((restingTurn || settledColumn) && withinRadius(u.x,u.z,slot,restingTurn ? RANK_SETTLED : MOUNTED_RANK_REST)) {
             moves.set(u,{remaining:0,heading:(squad.team ? 0 : Math.PI)+(squad.angle??0),budget:0});
             continue;
           }
         }
-        moveTroop(s,u,slot,0,distanceLimit,moves,steering ? group : undefined,nearby);
-        if (u.type==='cavalry' && moves.has(u)) moves.get(u).targetSpeed=group.anchorSpeed??0;
+        const previous=group.previousRanks;
+        const sameRank=previous && previous.slots===squad.slots && previous.trace===group.state.columnTrace
+          && previous.ids[member.i]===u.id;
+        const lastSlot=sameRank && previous.positions[member.i];
+        const slotSpeed=lastSlot ? Math.hypot(x-lastSlot[0],z-lastSlot[1])/dt : group.anchorSpeed??0;
+        const restingRank=waiting && !group.manualMoveAtStart && (!group.previousAnchor
+          || withinRadius(squad.x,squad.z,group.previousAnchor,timeTolerance));
+        const staticLine=u.type==='cavalry' && squad.formation==='line' && slotSpeed===0
+          && (squad.reforming || restingRank) && !steering && !group.crossings && !linked
+          && !pursuit && !join && !group.fighting && !remainingRallyRoute(s,u);
+        const rankReach=staticLine ? (squad.reforming ? RANK_SETTLED-timeTolerance : MOUNTED_RANK_REST) : 0;
+        moveTroop(s,u,slot,rankReach,distanceLimit,moves,steering ? group : undefined,nearby);
+        if (u.type==='cavalry' && moves.has(u)) moves.get(u).targetSpeed=slotSpeed;
         continue;
       }
     }
