@@ -332,3 +332,102 @@ test('a soft allied foot passage remains open on a long tick',t=>{
   t.diagnostic(JSON.stringify({footZ:foot.z,riderZ:rider.z,gap:foot.z-rider.z}));
   assert.ok(foot.z<rider.z-1.26);
 });
+
+test('a turning mounted Line brakes for the actual pace of its outside rank',t=>{
+  const game=scene();
+  game.villages[0].cavalry.stock.push(5);
+  assert.ok(engine.deploy(game,0,14,32,'cavalry',true,'line'));
+  const squad=game.squads[0],riders=[...game.units];
+  for (let i=0;i<42;i++) engine.step(game,.05);
+  const frames=observe(t,riders);
+  engine.step(game,.05);
+  assert.ok(engine.turnSquad(game,0,squad.id,Math.PI/2).ok);
+  engine.step(game,.05);
+  const [before,turning]=frames;
+  assert.equal(squad.x,14);
+  assert.equal(squad.z,32);
+  const byId=new Map(before.units.map(row=>[row.id,row.plan.slot]));
+  const outside=turning.units.filter(row=>row.intent?.kind==='drive');
+  assert.ok(outside.length>=2);
+  for (const row of outside) {
+    const [x,z]=byId.get(row.id);
+    const pace=Math.hypot(row.rankDrive.slot.x-x,row.rankDrive.slot.z-z)/.05;
+    assert.ok(pace>0);
+    close(row.intent.targetSpeed,pace);
+  }
+});
+
+test('a settled mounted Line lets a delayed rank rejoin and responds to a push and new order',t=>{
+  const game=scene();
+  game.villages[0].cavalry.stock.push(5);
+  assert.ok(engine.deploy(game,0,14,39,'cavalry',true,'line'));
+  const squad=game.squads[0],riders=[...game.units],late=riders[0];
+  const frames=observe(t,riders);
+  assert.ok(engine.rallySquads(game,0,[squad.id],14,24));
+  late.stagger=6;
+  for (let i=0;i<110;i++) engine.step(game,.05);
+  assert.ok(Math.abs(late.z-24)>3);
+  assert.ok(riders.slice(1).some(u=>u.order==='waiting'));
+  for (let i=0;i<390;i++) engine.step(game,.05);
+  assert.ok(riders.every(u=>u.order==='waiting'));
+  const atRest=()=>{
+    for (const {units} of frames.slice(-120)) for (const row of units) {
+      close(row.final.x,row.start.x);
+      close(row.final.z,row.start.z);
+      close(angleDifference(row.final.heading,row.start.heading),0);
+      close(row.retained.speed,0);
+      close(row.retained.travelled,0);
+    }
+  };
+  atRest();
+  const foot=deploy(game,0,'soldier',22,28);
+  Object.assign(foot,{x:late.x,z:late.z+.4});
+  engine.step(game,.05);
+  const pushed=frames.at(-1).units[0];
+  assert.ok(Math.hypot(pushed.contact.x,pushed.contact.z)>.1);
+  close(pushed.retained.travelled,0);
+  assert.ok(engine.rallySquads(game,0,[foot.squad],22,20));
+  for (let i=0;i<500;i++) engine.step(game,.05);
+  atRest();
+  assert.ok(engine.rallySquads(game,0,[squad.id],14,10));
+  for (let i=0;i<10;i++) engine.step(game,.05);
+  assert.ok(frames.at(-1).units.every(row=>row.retained.travelled>0));
+});
+
+test('a mounted Line settles after a barricade reopens its route',t=>{
+  const game=scene(),rider=deploy(game,0,'cavalry',14,43);
+  const frames=observe(t,[rider]);
+  game.barricades.push({id:++game.serial,team:0,x:0,z:34,halfWidth:89,halfDepth:.4,hp:100});
+  assert.ok(engine.rallySquads(game,0,[rider.squad],14,24));
+  for (let i=0;i<200;i++) engine.step(game,.05);
+  assert.ok(rider.z>=35.14-1e-8);
+  game.barricades.length=0;
+  for (let i=0;i<640;i++) engine.step(game,.05);
+  assert.equal(rider.order,'waiting');
+  assert.ok(Math.hypot(rider.x-14,rider.z-24)<=.006+1e-8);
+  const lastMotion=frames.findLast(frame=>Math.hypot(frame.units[0].final.x-frame.units[0].start.x,
+    frame.units[0].final.z-frame.units[0].start.z)>1e-8);
+  t.diagnostic(`Last translation at ${lastMotion?.time.toFixed(2)} s`);
+  for (const {units:[row]} of frames.slice(-120)) {
+    assert.deepEqual(row.final,row.start);
+    assert.equal(row.retained.speed,0);
+    assert.equal(row.retained.travelled,0);
+  }
+});
+
+test('a fresh rally releases a mounted crossing on its next tick',t=>{
+  const game=scene();
+  game.villages[0].cavalry.stock.push(8);
+  assert.ok(engine.deploy(game,0,0,49,'cavalry',true,'column'));
+  game.villages[0].soldier.stock.push(20);
+  assert.ok(engine.deploy(game,0,0,36,'soldier',true,'free'));
+  const [column,foot]=game.squads;
+  const frames=observe(t,game.units.filter(u=>u.squad===column.id));
+  assert.ok(engine.rallySquads(game,0,[column.id],0,10));
+  for (let i=0;i<160 && !frames.at(-1)?.units[0].plan.crossings?.includes(foot.id);i++) engine.step(game,.05);
+  assert.ok(frames.at(-1).units[0].plan.crossings?.includes(foot.id));
+  assert.ok(engine.rallySquads(game,0,[column.id],18,40));
+  engine.step(game,.05);
+  const redirected=frames.at(-1).units;
+  assert.ok(redirected.every(row=>!row.plan.crossings?.includes(foot.id) && row.plan.goal.x===18));
+});

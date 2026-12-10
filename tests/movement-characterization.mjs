@@ -37,7 +37,7 @@ const fixtures={
     }},verify:()=>{
       assert.ok(Math.abs(first.z-10)<.12 && Math.abs(second.z-49)<.12);
       assert.ok(Math.hypot(crowd.x,crowd.z-36)<.65);
-    }};
+    },measure:()=>({heldDrift:Math.hypot(crowd.x,crowd.z-36),cohesive:first.cohesive && second.cohesive})};
   },
   'rest-free':rest('free'),
   'rest-line':rest('line'),
@@ -100,6 +100,17 @@ function seededStep(engine,game,state) {
   };
   try { engine.step(game,dt); }
   finally { Math.random=random; }
+}
+
+function passageTiming(frames,issuedAt) {
+  const entry=frames.find(frame=>frame.passages.some(p=>p.event==='enter'));
+  const exit=frames.findLast(frame=>frame.passages.some(p=>p.event==='exit'));
+  if (!entry || !exit) return;
+  const recovered=frames.find(frame=>frame.time>=exit.time && frame.units.every(row=>
+    row.final?.order==='waiting' && row.plan?.slot && !row.plan.crossings?.length
+    && Math.hypot(row.final.x-row.plan.slot[0],row.final.z-row.plan.slot[1])<=.06));
+  return {approach:entry.time-issuedAt,passage:exit.time-entry.time,
+    recovery:recovered && recovered.time-exit.time,total:recovered && recovered.time-issuedAt};
 }
 
 function sample(frames,name) {
@@ -171,8 +182,17 @@ function sample(frames,name) {
   }
   const window=Object.fromEntries(['distance','maxStep','maxTurn','maxSpeed'].map(key=>[key,
     Math.max(0,...[...paths.values()].map(path=>path[key]))]));
-  return {motion,events,...(name==='reform' && {reform}),...(name==='crossing' && {crossing}),
-    ...(name.startsWith('rest-') && {window}),...(name==='route' && {stages})};
+  const restTiming=name.startsWith('rest-') && {
+    waitingAt:frames.find(frame=>frame.units.every(row=>row.final?.order==='waiting'))?.time,
+    lastMotionAt:frames.findLast(frame=>frame.units.some(row=>row.final
+      && (magnitude(delta(row.final,row.start))>epsilon
+        || Math.abs(angleDifference(row.final.heading,row.start.heading))>epsilon
+        || row.retained?.speed>epsilon || row.retained?.travelled>epsilon)))?.time
+  };
+  return {motion,events,...(name==='reform' && {reform}),...(name==='crossing' && {
+    crossing,passageTiming:passageTiming(frames,42*dt)
+  }),
+    ...(restTiming && {window,restTiming}),...(name==='route' && {stages})};
 }
 
 function increment(counts,key) { counts[key]=(counts[key]??0)+1; }
@@ -208,7 +228,7 @@ async function characterize(engine,name,{trace=false}={}) {
   if (name==='reform') assert.ok(summary.reform.endsAt && summary.reform.rankChanges===0);
   if (name==='pursuit') assert.notEqual(observed.seed,seed,'Le témoin doit exercer le hasard du combat');
   if (trace) for (const frame of frames) console.log(JSON.stringify(frame));
-  else console.log(JSON.stringify({name,ticks:frames.length,...summary}));
+  else console.log(JSON.stringify({name,ticks:frames.length,...summary,...observed.fixture.measure?.()}));
 }
 
 function directCalls() {
@@ -238,6 +258,8 @@ function overtake(engine,start) {
   assert.ok(engine.rallySquads(game,0,[infantry.id],0,17));
   let pass,near,settled,firstHalfSecond,slowest=Infinity,before=[riders.z,infantry.z];
   const state={seed};
+  const frames=[];
+  engine.setProbe?.(createObserver(riders.ids,frame=>frames.push(frame)));
   for (let i=0;i<500;i++) {
     seededStep(engine,game,state);
     const time=(i+1)*dt;
@@ -250,15 +272,17 @@ function overtake(engine,start) {
     if (Math.abs(riders.z-infantry.z)<4 && infantry.z>20) slowest=Math.min(slowest,...progress);
     before=[riders.z,infantry.z];
   }
+  engine.setProbe?.(undefined);
   assert.ok(slowest>.4 && Number.isFinite(slowest) && settled && pass);
   assert.ok(Math.abs(riders.z-9)<.2 && Math.abs(infantry.z-17)<.2 && riders.cohesive && infantry.cohesive);
-  return {start,firstHalfSecond,near,pass,slowest,settled,historicalAssertion:pass.infantryZ>20};
+  return {start,firstHalfSecond,near,pass,slowest,settled,historicalAssertion:pass.infantryZ>20,
+    passageTiming:passageTiming(frames,0)};
 }
 
 async function compareOvertakes() {
   const historical='dfb8f366964b8528161bcd5737b02eef9ee5752d';
   const reference=await loadHistoricalEngine(name=>execFileSync('git',['show',`${historical}:dist/${name}`],{encoding:'utf8'}));
-  for (const [version,engine] of [[historical,reference],['worktree',original]]) {
+  for (const [version,engine] of [[historical,reference],['worktree',await loadProbeEngine()]]) {
     for (const start of [49,45]) {
       const result=overtake(engine,start);
       if (version===historical || start===45) assert.ok(result.historicalAssertion);

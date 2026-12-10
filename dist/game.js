@@ -1166,9 +1166,9 @@ const RANK_SETTLED=.06;
 const MOUNTED_RANK_REST=.006;
 const REFORM_CONTACT=.65;
 
-function rankErrorSquared(squad,i,unit) {
+function rankErrorSquared(squad,i,unit,offset) {
   const [x,z]=orderedSlot(squad,i);
-  return (unit.x-x)**2+(unit.z-z)**2;
+  return (unit.x-x-(offset?.x??0))**2+(unit.z-z-(offset?.z??0))**2;
 }
 
 function inRank(squad,i,unit) {
@@ -1315,7 +1315,11 @@ function advanceAnchor(s,squad,members,state,dt,group) {
     const saturated=(tacticalPace ? spacing : RANK_SETTLED/2+.35/.85*spacing)**2;
     let error=0;
     for (const [i,unit] of members.entries()) {
-      if (unit && !state.contactSince.has(unit.id) && !roleStops(unit)) error=Math.max(error,rankErrorSquared(squad,i,unit));
+      if (unit && !state.contactSince.has(unit.id) && !roleStops(unit)) {
+        // A rider following its planned lane is still keeping pace with its rank.
+        const offset=unit.type==='cavalry' ? group.weaveOffsets?.get(unit.id) : undefined;
+        error=Math.max(error,rankErrorSquared(squad,i,unit,offset));
+      }
       if (error>saturated) break;
     }
     // Let outlying members close on moving ranks at their ordinary speed.
@@ -2206,8 +2210,11 @@ function crowdSteering(unit,group,nearby,waypoint,travelX,travelZ) {
       const along=-(dx*route.dx+dz*route.dz)*direction, across=dx*route.dz-dz*route.dx;
       const clearance=radiusOf(unit)+radiusOf(mate)+.16;
       if (along<-.65 || along>3 || Math.abs(across)>=clearance) continue;
-      const side=Math.abs(across)>.18 ? Math.sign(across) : direction;
-      const pressure=side*(1-Math.abs(across)/clearance)*(1-Math.max(along,0)/3);
+      const mounted=unit.type==='cavalry';
+      // Smooth the side change and the trailing edge of mounted avoidance.
+      const side=mounted ? clamp(across/.18,-1,1) : Math.abs(across)>.18 ? Math.sign(across) : direction;
+      const rearFade=mounted ? clamp((along+.65)/.65,0,1) : 1;
+      const pressure=side*rearFade*(1-Math.abs(across)/clearance)*(1-Math.max(along,0)/3);
       x+=route.dz*pressure;
       z-=route.dx*pressure;
       continue;
