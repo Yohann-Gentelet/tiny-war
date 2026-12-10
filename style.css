@@ -13,7 +13,7 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #board.is-panning,#board.is-ordering{cursor:grabbing}
 
 .match-hud{position:absolute;z-index:4;top:14px;left:var(--edge);right:var(--edge);display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:8px;pointer-events:none}
-.match-identity,.battle-time,.match-hud button,.map-buttons button,.elevation-legend,.tactical-button,.upgrade-meter,#hint{
+.match-identity,.battle-time,.match-hud button,.map-buttons button,.elevation-legend,.tactical-button,.upgrade-meter{
   background:#243427f5;border:1px solid #6d815e;border-radius:4px;
   box-shadow:0 2px 6px #25341e52;
 }
@@ -53,8 +53,9 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #squad-actions label{grid-column:1/-1}
 
 #village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
-.reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px;min-height:23px}
-#hint{width:fit-content;max-width:100%;padding:4px 9px;text-align:center;color:#e3e7d4;font:600 11px/1.25 ui-monospace,Consolas,monospace}
+.reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px}
+.reserve-actions:not(:has(> button:not([hidden]))){position:absolute}
+#hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .reserve-actions button{pointer-events:auto;border-color:#dec286;min-height:36px}
 #houses{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .house{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;background:#29392b;border:1px solid #82946e;border-radius:5px;box-shadow:0 2px 0 #253323,0 4px 8px #25341e66;pointer-events:auto}
