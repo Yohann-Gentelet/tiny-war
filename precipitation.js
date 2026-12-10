@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=field-growth1';
+import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=river-reflections1';
 
 const maxDrops=4600, maxImpacts=480;
 const stormDensityIncrease=.65;
@@ -8,12 +8,15 @@ const cellSize=4;
 const fallCeiling=45;
 const rainFadeIn=.12;
 const rainPace=1.3;
+const nightRainColor=new T.Color(0x0b1528);
 
 export function precipitationSurfaces() {
   const rows=new Map();
   let terrain;
+  const waterAt=(x,z)=>terrain?.river?.depthAt(x,z)>0 ? terrain.river.level : -Infinity;
   return {
     highest:0,
+    waterAt,
     reset(surface) {
       terrain=surface;
       this.highest=terrain ? MAX_TERRAIN_HEIGHT : 0;
@@ -36,8 +39,9 @@ export function precipitationSurfaces() {
         }
       }
     },
-    heightAt(x,z) {
+    heightAt(x,z,includeWater=false) {
       let height=terrain?.heightAt(x,z)??0;
+      if (includeWater && terrain?.river?.level>height) height=Math.max(height,waterAt(x,z));
       const tops=rows.get(Math.floor(z/cellSize))?.get(Math.floor(x/cellSize));
       if (!tops) return height;
       for (const top of tops) {
@@ -69,8 +73,9 @@ function upload(geometry,count) {
 }
 
 function createShower(scene,surfaces,isRain) {
-  const fallColor=new T.Color(isRain ? 0xc2dfef : 0xf0f6ff);
-  const impactColor=new T.Color(isRain ? 0xc0dfef : 0xf4f8ff);
+  const floorAt=(x,z)=>surfaces.heightAt(x,z,!isRain);
+  const fallColor=new T.Color(isRain ? 0x889ba9 : 0xf0f6ff);
+  const impactColor=new T.Color(isRain ? 0x8c9fad : 0xf4f8ff);
   const fallOpacity=isRain ? .68 : .86;
   const fallPaint={color:fallColor,transparent:true,depthWrite:false};
   const falling=isRain
@@ -79,10 +84,10 @@ function createShower(scene,surfaces,isRain) {
   const rainColor=isRain ? new T.BufferAttribute(new Float32Array(8*maxRainDrops).fill(1),4).setUsage(T.DynamicDrawUsage) : null;
   if (rainColor) falling.geometry.setAttribute('color',rainColor);
   const splashGeometry=particleGeometry(2*maxImpacts);
-  const splashColor=new T.BufferAttribute(new Float32Array(8*maxImpacts),4).setUsage(T.DynamicDrawUsage);
+  const splashColor=new T.BufferAttribute(new Float32Array(8*maxImpacts).fill(1),4).setUsage(T.DynamicDrawUsage);
   splashGeometry.setAttribute('color',splashColor);
   const splashes=new T.Points(splashGeometry,new T.PointsMaterial({
-    vertexColors:true,transparent:true,depthWrite:false,sizeAttenuation:false
+    color:impactColor,vertexColors:true,transparent:true,depthWrite:false,sizeAttenuation:false
   }));
   falling.name=isRain ? 'World rain' : 'World snow';
   splashes.name=isRain ? 'Rain impacts' : 'Snow impacts';
@@ -109,7 +114,7 @@ function createShower(scene,surfaces,isRain) {
     drop.x=(random()-.5)*width;
     drop.z=(random()-.5)*depth;
     const ceiling=Math.max(fallCeiling,surfaces.highest+12);
-    const floor=initial ? surfaces.heightAt(drop.x,drop.z) : ceiling;
+    const floor=initial ? floorAt(drop.x,drop.z) : ceiling;
     drop.y=floor+random()*(ceiling-floor+4);
     drop.speed=isRain ? 43+24*random() : 5+6*random();
     drop.wind=isRain ? 9+5*random() : 1+2*random();
@@ -139,20 +144,24 @@ function createShower(scene,surfaces,isRain) {
         const dx=Math.cos(impact.angle)*elapsed*2.7, dz=Math.sin(impact.angle)*elapsed*2.7;
         const rise=elapsed*(2.5-9*elapsed);
         splashPosition.setXYZ(visible,x-dx,y+rise,z-dz);
-        splashColor.setXYZW(visible++,impactColor.r,impactColor.g,impactColor.b,.78*fade);
+        splashColor.setW(visible++,.78*fade);
         splashPosition.setXYZ(visible,x+dx,y+rise,z+dz);
       } else {
         splashPosition.setXYZ(visible,x,y,z);
       }
-      splashColor.setXYZW(visible++,impactColor.r,impactColor.g,impactColor.b,.78*fade);
+      splashColor.setW(visible++,.78*fade);
     }
     upload(splashGeometry,visible);
   }
 
   return {
-    setLight(ambientTint) {
+    setLight(ambientTint,daylight) {
       falling.material.color.copy(fallColor).multiply(ambientTint);
-      splashes.material.color.copy(ambientTint);
+      splashes.material.color.copy(impactColor).multiply(ambientTint);
+      if (isRain) {
+        falling.material.color.lerp(nightRainColor,1-daylight);
+        splashes.material.color.lerp(nightRainColor,1-daylight);
+      }
     },
     reset(mapSeed) {
       seed=mapSeed^(isRain ? 0xe2be7e23 : 0x7d11373b);
@@ -195,18 +204,19 @@ function createShower(scene,surfaces,isRain) {
         const speed=drop.speed+(55-drop.speed)*.9*storm;
         const dx=wind*fallTime, dz=depthDrift*fallTime, fall=speed*fallTime;
         const x=drop.x+dx, y=drop.y-fall, z=drop.z+dz;
-        const floor=y<=surfaces.highest ? surfaces.heightAt(x,z) : -Infinity;
+        const floor=y<=surfaces.highest ? floorAt(x,z) : -Infinity;
         if (y<=floor) {
           if (i%3===0) {
             // Find the contact along the drop's path on sloped terrain and roof edges.
             let before=0, after=1;
             for (let sample=0;sample<4;sample++) {
               const time=(before+after)/2;
-              if (drop.y-fall*time<=surfaces.heightAt(drop.x+dx*time,drop.z+dz*time)) after=time;
+              if (drop.y-fall*time<=floorAt(drop.x+dx*time,drop.z+dz*time)) after=time;
               else before=time;
             }
             const impactX=drop.x+dx*after, impactZ=drop.z+dz*after;
-            hit(impactX,surfaces.heightAt(impactX,impactZ),impactZ,now);
+            const impactY=floorAt(impactX,impactZ);
+            if (isRain || impactY>surfaces.waterAt(impactX,impactZ)) hit(impactX,impactY,impactZ,now);
           }
           spawn(drop,now);
         } else {
@@ -236,8 +246,8 @@ export function createPrecipitation(scene) {
   const rain=createShower(scene,surfaces,true), snow=createShower(scene,surfaces,false);
   return {
     surfaces,
-    setLight(ambientTint) {
-      rain.setLight(ambientTint);
+    setLight(ambientTint,daylight) {
+      rain.setLight(ambientTint,daylight);
       snow.setLight(ambientTint);
     },
     reset(surface,mapSeed=0) {
