@@ -1,6 +1,6 @@
 # Tiny War — Plan de consolidation du moteur de déplacement
 
-**9 décembre 2026 · Phases 0 et 1 validées par Bryan · Phase 2 vérifiée et soumise à validation.**
+**10 décembre 2026 · Phases 0 et 1 validées par Bryan · Correctifs de phase 2 vérifiés et soumis à sa validation.** [Bilan après correction](#bilan-après-correction-de-la-phase-2)
 
 Le chantier vise à faire suivre au cavalier une consigne de déplacement commune, avec son accélération et son braquage propres, puis à vérifier ce qu’il reste des défauts de formation, de traversée et d’arrêt. Ce document porte les décisions, la matrice et les validations du chantier. L’audit conserve les reproductions détaillées. [Audit cavalerie, §§ 2 à 6](cavalry-implementation-audit.md) · [Plan initial](cavalry-implementation-plan.md) · [Conception fonctionnelle](tiny-war-cavalry-design.md) · [Architecture tactique](../tactical-system/06-architecture-technique.md)
 
@@ -169,7 +169,7 @@ Bryan a autorisé l’intégration A–C à partir de `4de1b6d5d909fe3e0d7afc000
 
 #### Matrice réévaluée
 
-Les flèches indiquent la sauvegarde puis le commit architectural. La comparaison appariée relie les mêmes cavaliers à chaque pas, du déploiement jusqu’à la fin de chaque scène. Un écart de pose est une distance en tuiles entre les deux versions au même instant.
+Cette première matrice compare la sauvegarde au commit architectural `51e11af`. La comparaison appariée relie les mêmes cavaliers à chaque pas, du déploiement jusqu’à la fin de chaque scène. Un écart de pose est une distance en tuiles entre les deux versions au même instant. Les verdicts et mesures du candidat corrigé figurent dans le [bilan après correction](#bilan-après-correction-de-la-phase-2).
 
 | Réf. | Verdict de phase 2 | Mesure, attribution et limite |
 |---|---|---|
@@ -202,6 +202,61 @@ node tests/tactical-benchmark.mjs $engine free 11 --extended --without-cavalry -
 node tests/tactical-benchmark.mjs $engine line 11 --extended --without-cavalry --compare ../dist/game.js
 node tests/cavalry-benchmark.mjs $engine 1 --compare ../dist/game.js
 ```
+
+#### Revue indépendante de la phase 2
+
+**Décision — Phase 2 nécessitant des corrections architecturales supplémentaires.** La comparaison de `6356216` avec le moteur de `51e11af`, inchangé dans le commit documentaire `054e490`, confirme la résolution de A. Trois témoins complémentaires exécutés en mémoire par `deploy`, ordre public et `step` limitent les verdicts de la matrice ci-dessus. Chaque escouade est déployée en position tenue avec un seul membre. Les scènes démarrent sans milice et sans vagues ultérieures.
+
+##### 1. Le demi-tour consomme la distance de freinage en s’éloignant du but
+
+**Cause.** À chaque sous-pas, `mountedStep` retranche toute la longueur parcourue de la distance disponible. Pendant le freinage précédant un demi-tour, le cavalier peut ainsi épuiser cette distance en sens opposé au but. [Calcul du freinage](../../dist/mounted-motion.js#L26) · [Consommation de la distance](../../dist/mounted-motion.js#L41)
+
+**Reproduction et preuve.** En combat passif, rallier un cavalier bleu Libre de `(14, 32)` à `(14, 8)`. Après 24 pas de 50 ms, sa vitesse vaut 3,8 tuiles/s. Rallier alors à `(14, z_courant + 3,9)` et avancer de 4 s. La limite de la zone est initialement à 0,50 tuile derrière lui. Le candidat dépense ces 0,50 tuile dans les quatre premiers sous-pas et termine à l’arrêt, encore à 0,994 tuile hors de la zone, en `rally`. La sauvegarde atteint la zone et passe en `waiting`.
+
+**Critère de résolution.** Conserver dans le bilan l’arc réellement parcouru pendant le freinage. Une fois retourné, le cavalier doit pouvoir utiliser le temps restant pour rejoindre la zone dans ce même pas, sous les limites actuelles d’accélération et de braquage.
+
+##### 2. Une arrivée avant la fin du pas conserve une vitesse motrice
+
+**Cause.** Quand le dernier segment atteint un but fixe, la sortie anticipée renvoie la vitesse de ce segment. Au pas suivant, `fight` lit cette vitesse et commande un freinage qui déplace de nouveau le cavalier. [Sortie de l’intégrateur](../../dist/mounted-motion.js#L42) · [Freinage sans intention](../../dist/game.js#L2877)
+
+**Reproduction et preuve.** En combat passif, rallier un cavalier bleu Libre au repos de `(14, 30)` à `(14, 25.3)`. Pendant `step(s, 1)`, il atteint `z = 28,7` au 14e sous-pas et termine en `waiting` avec 1,439 tuile/s retenue. Sans contact ni nouvel ordre, `step(s, 0.05)` le déplace encore de 0,0594 tuile. La sauvegarde reste à 28,7. Le défaut se reproduit aussi en Ligne avec une place fixe à 0,005 tuile devant le cavalier et un premier pas de 100 ms.
+
+**Critère de résolution.** Sur ces arrivées anticipées, la vitesse retenue en fin de pas et la translation au pas suivant doivent être nulles. Vérifier séparément la continuité d’une place mobile et d’une poursuite `through`, qui ont une consigne terminale différente.
+
+##### 3. Le balayage ignore un cavalier engagé que traverse un fantassin allié
+
+**Cause.** Pour une paire alliée mixte, le filtre du balayage examine l’état rigide ou combattant du groupe du fantassin. Il ne consulte celui du cavalier que si l’autre unité est aussi montée. Une fois les disques de nouveau disjoints, la séparation finale ne détecte plus la traversée. [Filtre des paires](../../dist/game.js#L2444) · [Séparation finale](../../dist/game.js#L2941)
+
+**Reproduction et preuve.** En combat actif, déployer en Ligne un cavalier bleu en `(14, 28)`, un soldat bleu en `(14, 35)` et un soldat rouge. Placer ce dernier et son ancre en `(15.23, 28)`, avec `hp = 1000` et `hit = 100`. Ordonner au cavalier d’attaquer le rouge et au soldat bleu de rallier `(14, 15)`. Après 50 ms, avancer de 5 s. Le cavalier engagé reste à `z = 28` et le soldat bleu passe de 34,905 à 25,405 à travers lui, sur les deux versions. Remplacer le soldat bleu par un cavalier arrête le mobile à 29,573.
+
+**Critère de résolution.** Sur la paire mixte, conserver le préfixe de marche admissible et l’ordre des corps sur l’axe z, avec au moins 1,26 tuile entre leurs centres. Conserver les résultats des témoins existants de voisins parallèles et de passage souple.
+
+**Matrice à réévaluer après correction.** Pour **B**, consigner le progrès vers le but pendant le demi-tour, l’arc propulsé et la vitesse retenue à l’arrivée (témoins 1 et 2). Pour **C**, ajouter la paire mixte engagée au verdict sur les contacts durs (témoin 3). Pour **F**, distinguer la reprise de mouvement après une arrivée anticipée en Libre ou en Ligne (témoin 2) de l’entretien d’une intention de place en Ligne sur la fenêtre historique de repos. Les grands pas ci-dessus ne permettent pas d’attribuer les oscillations de D ou les inversions de E observées à 50 ms. Le retard historique de H reste ouvert.
+
+#### Bilan après correction de la phase 2
+
+Le correctif `66eb6b626f2b7aca3398c3a8cb32f8f8fd6d3753` part de `054e49009f3788b4122dd4f4ab35f651b200270f` sur `codex/consolidation-deplacement`. Les deux versions ont été soumises aux mêmes témoins de revue. Les distances sont exprimées en tuiles, les vitesses en tuiles/s et les durées en temps simulé.
+
+| Témoin de revue | Avant · `054e490` | Après · `66eb6b6` |
+|---|---|---|
+| Demi-tour, limite à 0,50000 tuile derrière le cavalier | Écart maximal et final de 0,99358. Progrès net de −0,49358. Arc retenu de 0,50000, vitesse finale nulle, ordre `rally`. | L’écart monte à 1,19172 au freinage puis descend sous 0,00000001. Progrès net de +0,50000. L’arc retenu de 2,12017 égale la somme des segments parcourus. Le cavalier atteint la zone en 1,40 s sur les 4 s disponibles et termine en `waiting` à vitesse nulle. |
+| Arrivée fixe en Libre, pas de 1 s puis 50 ms | Arrivée au 14e sous-pas à `z = 28,7`, arc de 1,30000. Vitesse retenue de 1,43875 puis translation de 0,05944. | Même sous-pas, pose et arc. Vitesse retenue et translation suivante nulles. |
+| Arrivée fixe en Ligne, place à 0,00500 tuile, pas de 100 puis 50 ms | Place atteinte au premier sous-pas, arc de 0,00500. Vitesse retenue de 0,31623 puis translation de 0,00500. | Même sous-pas, pose et arc. Vitesse retenue et translation suivante nulles. |
+| Place mobile rattrapée pendant un pas de 500 ms | À la place, vitesse retenue de 3,63602 pour une ancre à 3,355875. Arc suivant de 0,18590. | À la place, vitesse retenue de 3,355875. Le pas suivant repart à cette vitesse et parcourt 0,17654. |
+| Poursuite `through`, puis cible éloignée de 2 tuiles | Arc de 1,23250 jusqu’à portée, vitesse retenue et arc suivant nuls. | Même arc jusqu’à portée. Vitesse retenue de 3,80000 puis arc de 0,19000 sur 50 ms. |
+| Soldat allié en marche vers le cavalier engagé à `z = 28`, pas de 5 s | De 34,905 à 25,405, soit 9,500 tuiles. Écart signé final de −2,595. | De 34,905 à 29,455, soit 5,450 tuiles de marche admise. Écart signé final de +1,455 pour un minimum de 1,260. Le cavalier reste à 28. |
+
+| Réf. | Verdict après correction | Preuve et limite |
+|---|---|---|
+| B | **Résolu sur les témoins de propulsion et d’arrivée.** | Après chaque segment admis, le moteur recalcule la distance à la portée réelle du but ou du détour. L’arc du freinage reste acquis pendant le demi-tour. Avec un arrêt fixe à 0,01 tuile derrière un cavalier à 3,8, le premier segment passe de 0,01000 à 0,17750 tuile et finit à 3,3. La sonde vérifie les bornes d’accélération, de freinage et de braquage pendant le demi-tour. À l’arrivée, le moteur applique la consigne terminale propre au but fixe, à la place mobile ou à la poursuite. La poussée isolée de 0,43000 tuile conserve zéro propulsion. |
+| C | **Résolu sur les contacts durs reproduits, y compris la paire mixte.** | Le balayage consulte l’état rigide ou combattant de chacun des deux groupes alliés. Le fantassin conserve le préfixe mesuré ci-dessus. Avec un cavalier mobile, l’écart reste de +1,5725 dans les deux versions. Le passage entre alliés souples reste ouvert et les voisins durs parallèles conservent espacement et propulsion. Les tests de rangs opposés, de refus partiel et de reprise après réouverture réussissent. |
+| F | **Arrivée anticipée résolue en Libre et en Ligne. Repos historique en Ligne non résolu.** | Les deux arrivées fixes finissent en `waiting`. La vitesse et l’arc du pas suivant valent zéro. Sur les 120 derniers pas de la scène historique, la Ligne continue à demander sa place. Les maxima avant → après sont de 0,06178 → 0,06283 tuile cumulée par cavalier, 0,00106 → 0,00109 tuile par pas, 0,15 → 0,15 rad par pas et 0,02244 → 0,02280 tuile/s retenue. Libre et Colonne gardent zéro sur les quatre mesures. |
+
+**Rejeu du protocole.** Sous Node 24.22.3, les 226 tests réussissent, dont 23 tests de contrat monté. Les neuf scènes à graine 42 couvrent 4 844 pas et vérifient l’équivalence du moteur ordinaire avec les copies instrumentées, sonde active ou désactivée. Les douze empreintes sans cavalerie correspondent à la sauvegarde en Libre et en Ligne. Les dix scènes du banc monté aboutissent dans les deux camps. Les commandes de [reproduction](#reproduction) utilisent l’archive de phase 1 pour cette comparaison. Pour reproduire la colonne « Avant », extraire `054e490`, y copier uniquement les deux fichiers de test ci-dessous depuis `66eb6b6`, puis lancer `node --test tests/mounted-contract.test.mjs` dans cette copie. Les assertions des défauts reproduits y échouent et les diagnostics donnent les mesures. [Tests du contrat](../../tests/mounted-contract.test.mjs) · [Sonde](../../tests/movement-characterization-probe.mjs)
+
+**Autres lignes du suivi.** La comparaison appariée avec la sauvegarde conserve A. Au pas historique du cavalier 21, la variation du vecteur local vaut 0,04275 → 0,04286 tuile. En D, les observations passent de 323 à 171 pendant la reformation, puis restent à zéro après. La reformation finit à 5,40 s avec une erreur maximale de rang de 0,05968 tuile. En E, les inversions passent de 38 à 35 et les deux flancs arrivent en 20,65 → 19,95 s avec 36 survivants et zéro contact persistant mesuré. Les grands pas de la revue ne suffisent pas à attribuer les observations restantes de D ou de E à 50 ms.
+
+En G, la queue se trouve toujours à (9,57, 26,13) au changement de but de 10,60 s. En H, pour un départ à `z = 49`, le dépassement reste à 8,35 s avec l’infanterie à 19,06600. Pour un départ à `z = 45`, il a lieu à 6,40 s avec l’infanterie à 22,73775. En I, attaque et charge droites gardent la même trajectoire jusqu’au coup du pas 63, avec respectivement 96 et 92 PV restants. La validation de la phase 2 revient à Bryan.
 
 #### Résidus éligibles à la phase 3, soumis à Bryan
 
