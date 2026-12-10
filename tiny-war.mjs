@@ -24,7 +24,7 @@ const admin=choice==='2';
 const port=process.env.PORT || (admin ? '4174' : '4173');
 console.log(`\n${admin ? 'Jeu avec console admin' : 'Jeu'} : http://127.0.0.1:${port}/`);
 console.log('Pour arreter le serveur, appuie sur Ctrl+C dans cette fenetre.');
-const server=spawn(process.execPath,[admin ? 'dev/admin/server.mjs' : 'server.mjs'],{
+const server=spawn(process.execPath,admin ? ['--watch','dev/admin/server.mjs'] : ['server.mjs'],{
   cwd:root,
   stdio:'inherit'
 });

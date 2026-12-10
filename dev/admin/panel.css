@@ -13,6 +13,19 @@
 }
 .tiny-dev:not([open]) { width: max-content; }
 .tiny-dev summary { padding: 8px 11px; cursor: pointer; font-weight: 700; }
+.tiny-dev-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px; }
+.tiny-dev-tabs [role="tab"] { flex: 1 0 auto; white-space: nowrap; cursor: pointer; }
+.tiny-dev-tabs [role="tab"][aria-selected="true"] {
+  color: #1a2a23;
+  background: #d7edbd;
+  border-color: #d7edbd;
+  font-weight: 700;
+}
+.tiny-dev :is([role="tab"], [role="tabpanel"]):focus-visible {
+  outline: 2px solid #f3eddb;
+  outline-offset: 1px;
+}
+.tiny-dev [role="tabpanel"]:focus-visible { outline-offset: -2px; }
 .tiny-dev-content { max-height: min(72vh, 530px); overflow: auto; padding: 0 10px 10px; }
 .tiny-dev fieldset { display: grid; gap: 7px; margin: 0 0 8px; padding: 8px; border: 1px solid #698072; border-radius: 4px; }
 .tiny-dev legend { padding: 0 4px; font-weight: 650; }
@@ -37,5 +50,6 @@
 .tiny-dev [hidden] { display: none; }
 .tiny-dev p { margin: 0; }
 .tiny-dev [role="status"] { min-height: 1.35em; color: #d7edbd; }
+.tiny-dev #dev-seed-status:empty { display: none; }
 .tiny-dev [data-error="true"] { color: #ffd1bf; }
 .tiny-dev-hitboxes { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }

@@ -2,7 +2,7 @@
 
 A pixelated Three.js castle duel. Choose **Play against AI** to command blue against a computer-controlled red castle. For multiplayer, create a room, send the invite to a friend and keep the host tab open during the match.
 
-[Weather and temperature guide](docs/weather.md) covers automatic forecasts, snow buildup, visual effects, and the development controls.
+The guides cover seasonal vegetation, seeded flower mixes, daylight, forecasts and the development controls. [Weather and seasons](docs/weather.md) · [Admin console](dev/admin/README.md)
 
 ## Hosting
 

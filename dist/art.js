@@ -1,12 +1,13 @@
 import * as T from './three.module.min.js';
-import {MINUTES_PER_DAY,timeOfDay} from './day-night.js?v=day-night3';
+import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
-import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=weather-clear1';
+import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=storm-forecast1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,MAX_TERRAIN_HEIGHT,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
-import {snowCoverAt} from './weather.js?v=weather-clear1';
-import {createWeatherBlend,overcastGLSL} from './weather-art.js?v=weather-blend1';
-import {createPrecipitation} from './precipitation.js?v=weather-blend1';
+import {snowCoverAt} from './weather.js?v=storm-forecast1';
+import {createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=storm-rain1';
+import {createPrecipitation} from './precipitation.js?v=rain-fade2';
+import {wildflowerMix,wildflowerShapes} from './wildflowers.js?v=seasons8';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -94,10 +95,11 @@ function soldierModel(team, type='soldier', hold=false, role, planted=false) {
   }
   return figure;
 }
-const clearWeather={cloudCover:0,cloudShadow:0,overcast:0,rain:0,snow:0,haze:new T.Color(0x9da6ae)};
+const clearWeather={cloudCover:0,cloudShadow:0,overcast:0,rain:0,stormRain:0,snow:0,haze:new T.Color(0x9da6ae)};
 const weatherLooks={
  cloudy:{...clearWeather,cloudCover:.72,cloudShadow:1},
  rain:{...clearWeather,cloudCover:.94,cloudShadow:1,overcast:.94,rain:1,haze:new T.Color(0x7d8b98)},
+ thunderstorm:{...clearWeather,cloudCover:1,cloudShadow:1,overcast:1,rain:1,stormRain:1,haze:new T.Color(0x566879)},
  snow:{...clearWeather,cloudCover:.82,cloudShadow:1,overcast:.82,snow:1,haze:new T.Color(0xb7c4ce)}
 };
 
@@ -107,6 +109,15 @@ function battlefieldLighting(scene) {
  sun.shadow.mapSize.set(2048,2048);
  sun.shadow.bias=-.0006;
  sun.shadow.normalBias=.16;
+ const lightning=new T.SpotLight(0xd0e3ff,0,0,Math.PI*.39,.14);
+ lightning.name='Lightning';
+ lightning.visible=false;
+ lightning.castShadow=true;
+ lightning.shadow.mapSize.set(1024,1024);
+ lightning.shadow.bias=-.0006;
+ lightning.shadow.normalBias=.16;
+ lightning.shadow.autoUpdate=false;
+ lightning.shadow.camera.near=8;
  const daySky=sky.color.clone(), dayGround=sky.groundColor.clone(), daySun=sun.color.clone();
  const nightSky=new T.Color(0xafc5ff), nightGround=new T.Color(0x626e93);
  const nightBackdrop=new T.Color(0x303b55), dayBackdrop=new T.Color(0x728b54);
@@ -122,17 +133,16 @@ function battlefieldLighting(scene) {
  const nightHaze=new T.Color(0x414c5b);
  const backdrop=new T.Color(), ambientTint=new T.Color(), hazeColor=new T.Color();
  const neutralFog=new T.Color(0x172327), fog=neutralFog.clone();
- scene.add(sky,sun);
- return {sun,backdrop,fog,ambientTint,hazeColor,update(s,{overcast,haze}) {
-   const angle=2*Math.PI*(timeOfDay(s)/MINUTES_PER_DAY-.25);
-   const arc=Math.sin(angle), east=Math.cos(angle), height=.8*arc;
+ scene.add(sky,sun,lightning);
+ return {sun,lightning,backdrop,fog,ambientTint,hazeColor,update(s,{overcast,haze}) {
+   const {east,height,south}=sunPosition(s);
    const daylight=T.MathUtils.smoothstep(height,-.19,.44);
    const sunStrength=T.MathUtils.smoothstep(height,0,.55);
    // The ambient tint peaks near the horizon and fades into the day and night palettes.
    const twilight=T.MathUtils.smoothstep(height,-.24,-.04)*(1-T.MathUtils.smoothstep(height,.08,.46));
    const palette=east>=0 ? dawn : dusk;
    // The sun rises at +X (east) and sets at -X (west).
-   sun.position.set(east,height,.6*arc).multiplyScalar(420);
+   sun.position.set(east,height,south).multiplyScalar(420);
    const tint=.55*overcast;
    sun.color.copy(palette.sun).lerp(daySun,sunStrength).lerp(paleSun,tint);
    sun.intensity=2.35*sunStrength*(1-.40*overcast);
@@ -147,10 +157,10 @@ function battlefieldLighting(scene) {
  }};
 }
 
-function fitSunShadow(sun,halfWidth,halfDepth) {
- const camera=sun.shadow.camera, forestMargin=27;
- sun.updateMatrixWorld();
- sun.shadow.updateMatrices(sun);
+function fitDirectionalShadow(light,halfWidth,halfDepth) {
+ const camera=light.shadow.camera, forestMargin=27;
+ light.updateMatrixWorld();
+ light.shadow.updateMatrices(light);
  const bounds=new T.Box3(
    new T.Vector3(-halfWidth-forestMargin,-1,-halfDepth-forestMargin),
    new T.Vector3(halfWidth+forestMargin,MAX_TERRAIN_HEIGHT+17,halfDepth+forestMargin)
@@ -232,7 +242,81 @@ function perimeterDistances(map,outline,halfWidth,halfDepth) {
  return {texture,width,depth};
 }
 
-function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snowCover) {
+const battlefieldWindGLSL=`
+ uniform float windTime;
+ const vec2 downwind=vec2(0.8,0.6), crosswind=vec2(-0.6,0.8);
+
+ vec2 windAt(vec2 root) {
+   float travel=dot(root,downwind)-9.0*windTime;
+   float across=dot(root,crosswind);
+   // Curve the advancing gust fronts and break up their strength across the field.
+   float front=sin(0.085*travel+0.9*sin(0.05*across+0.027*travel));
+   float gust=smoothstep(-0.40,0.95,front);
+   float strength=0.72+0.28*sin(0.031*travel-0.058*across);
+   float eddy=sin(0.32*travel+0.23*across);
+   return downwind*(0.12+0.76*gust*strength+eddy*(0.02+0.036*gust))
+     +crosswind*(0.09*gust*sin(0.12*travel-0.12*across));
+ }
+`;
+
+const meadowWindGLSL=`
+ ${battlefieldWindGLSL}
+ const float flowerFlexibility=0.72;
+
+ vec3 meadowBend(vec2 root, float height, float flexibility) {
+   // Roots stay planted while the upper blades and stems bend into the gust.
+   vec2 bend=windAt(root)*(height*flexibility);
+   return height*vec3(bend.x,-0.36*dot(bend,bend),bend.y);
+ }
+`;
+
+const towerFlagShape=new T.PlaneGeometry(1,1,8,1).translate(.5,0,0);
+const castleFlagShape=towerFlagShape.clone();
+const castleCloth=castleFlagShape.getAttribute('position');
+for (let i=0;i<castleCloth.count;i++) {
+ if (castleCloth.getY(i)>0) castleCloth.setY(i,.5-.34*T.MathUtils.smoothstep(castleCloth.getX(i),.78,1));
+}
+
+function windFlagMaterial(material,windTime) {
+ // Apply the same cloth shape in the lit pass and the sun's shadow map.
+ material.onBeforeCompile=shader=>{
+   shader.uniforms.windTime=windTime;
+   shader.vertexShader=`
+     ${battlefieldWindGLSL}
+     vec3 clothPosition(vec3 point, vec2 heading, float pressure, float phase) {
+       float span=point.x;
+       float flex=span*span;
+       float ripple=9.0*span-phase;
+       float wave=sin(ripple);
+       float reach=span*(0.61+0.39*pressure)-0.07*flex*wave;
+       float flutter=(0.08+0.17*pressure)*flex*(wave+0.24*sin(1.65*ripple));
+       vec2 offset=heading*reach+vec2(-heading.y,heading.x)*flutter;
+       float lift=flex*(0.07+0.13*pressure)*cos(ripple);
+       float sag=flex*(0.48-0.37*pressure);
+       return vec3(offset.x,point.y+lift-sag,offset.y);
+     }
+     ${shader.vertexShader.replace('void main() {',`void main() {
+       vec2 root=modelMatrix[3].xz;
+       vec2 wind=windAt(root);
+       float pressure=clamp(length(wind),0.0,1.0);
+       vec2 heading=normalize(0.25*downwind+wind);
+       // The flag may sit on a rotated battlefield. Convert world wind to its local axes.
+       vec2 localHeading=vec2(dot(heading,normalize(modelMatrix[0].xz)),
+         dot(heading,normalize(modelMatrix[2].xz)));
+       float phase=4.8*windTime+dot(root,vec2(0.18,-0.13));
+       vec3 cloth=clothPosition(position,localHeading,pressure,phase);
+     `).replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+       vec3 alongCloth=clothPosition(position+vec3(0.005,0.0,0.0),localHeading,pressure,phase)-cloth;
+       objectNormal=normalize(cross(alongCloth,vec3(0.0,1.0,0.0)));
+     `).replace('#include <begin_vertex>',`#include <begin_vertex>
+       transformed=cloth;
+     `)}
+   `;
+ };
+ return material;
+}
+
+function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime) {
  const mask=new T.Scene(), composite=new T.Scene();
  const makeTarget=filter=>new T.WebGLRenderTarget(1,1,{
    minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
@@ -339,16 +423,19 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
  const uniforms=material.uniforms;
  // Draw flower pixels after tilt-shift and use the field depth to keep them behind scenery.
  const flowerPixels=new T.Points(new T.BufferGeometry(),new T.ShaderMaterial({
-   uniforms:{fieldDepth:uniforms.fieldDepth,pixel:uniforms.pixel,flowerLight:{value:ambientTint},snowCover},
+   uniforms:{fieldDepth:uniforms.fieldDepth,pixel:uniforms.pixel,flowerLight:{value:ambientTint},snowCover,windTime},
    vertexColors:true,
    transparent:true,
    depthWrite:false,
    vertexShader:`
+     attribute vec2 bloomSize;
      varying vec4 bloomColor;
+     ${meadowWindGLSL}
      void main() {
        bloomColor=color;
        gl_PointSize=1.0;
-       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+       vec3 bend=bloomSize.x*meadowBend(position.xz,bloomSize.y,flowerFlexibility);
+       gl_Position=projectionMatrix*modelViewMatrix*vec4(position+bend,1.0);
      }
    `,
    fragmentShader:`
@@ -436,9 +523,9 @@ function grassTexture(colors,random) {
  return texture;
 }
 
-function terrainMaterial(grass,snowCover,stone) {
- const material=new T.MeshLambertMaterial({map:grass,vertexColors:Boolean(stone)});
- material.customProgramCacheKey=()=>stone ? 'snowy-relief' : 'snowy-plane';
+function terrainMaterial(grass,snowCover,stone,{leafLitter=false}={}) {
+ const material=new T.MeshLambertMaterial({map:grass,vertexColors:Boolean(stone)||leafLitter});
+ material.customProgramCacheKey=()=>leafLitter ? 'snowy-leaf-litter' : stone ? 'snowy-relief' : 'snowy-plane';
  material.onBeforeCompile=shader=>{
    shader.uniforms.snowCover=snowCover;
    if (stone) shader.uniforms.stoneMap={value:stone};
@@ -482,7 +569,7 @@ function terrainMaterial(grass,snowCover,stone) {
          float phase=floor(16.0*groundHash(floor(texel*0.25)));
          vec2 offset=vec2(mod(phase,4.0),floor(phase*0.25));
          float coverage=step(bayerDither(texel+offset),settled);
-         diffuseColor.rgb=mix(diffuseColor.rgb,snowColorAt(texel,grain),coverage);
+         ${leafLitter ? 'if (coverage>0.0) discard;' : 'diffuseColor.rgb=mix(diffuseColor.rgb,snowColorAt(texel,grain),coverage);'}
        }
      `)}
    `;
@@ -574,9 +661,9 @@ function elevationMaterial(blockedTerrain) {
  });
 }
 
-function grassTuftGeometry() {
+function grassTuftGeometry(palette) {
  const positions=[], colors=[], indices=[];
- const root=new T.Color('#648144'), leaf=new T.Color('#91aa54'), tip=new T.Color('#b0c468');
+ const [root,leaf,tip]=palette.map(color=>new T.Color(color));
  for (const [heading,height,lean,width] of [
    [0,.62,.32,.17],[1.52,.49,.43,.15],[3.38,.76,.35,.17],[4.81,.69,.34,.15]
  ]) {
@@ -595,58 +682,78 @@ function grassTuftGeometry() {
  return geometry;
 }
 
-const grassBlades=grassTuftGeometry();
-const wildflowerHeadHeight=.9;
+const vegetationPalettes=new Map(Object.entries({
+ spring:{
+   ground:['#8ba95e','#8eae63','#87a45a','#91ad62','#85a05a'],
+   outside:['#718b52','#749054','#6b854f','#78935a','#6e884f'],
+   meadow:'#cceabe', blades:['#648144','#91aa54','#b0c468'], grassTint:['#f5edcd','#e3f7c7'],
+   shrubs:[['#486b40','#5f8249','#739650'],['#526f3c','#678745','#7f9951']],
+   borderShrubs:['#587948','#718f4d'], borderGrass:['#728952','#8ca05e','#6f884d']
+ },
+ fall:{
+   ground:['#9b8d5f','#9b9567','#a7996c','#979363','#93815b','#a18e62'],
+   outside:['#837651','#8d7f58','#878059','#918361','#7e7450'],
+   meadow:'#eadbb0', blades:['#787348','#a59a57','#c4b575'], grassTint:['#f6e2b9','#d2dbab'],
+   shrubs:[['#765333','#926636','#aa7f43'],['#794537','#985441','#ae6e4b'],['#67613d','#807342','#9b874d']],
+   borderShrubs:['#77543a','#986341'], borderGrass:['#8a7850','#aa935e','#7f7448']
+ },
+ summer:{
+   ground:['#889452','#8b9454','#858f50','#96915b','#a49864','#7d9255'],
+   outside:['#6d7849','#75804e','#65764a','#817d50','#7b8152'],
+   meadow:'#c5dda2', blades:['#68723c','#8f9b4d','#bbae6c'], grassTint:['#f3d9aa','#dceeb7'],
+   shrubs:[['#365238','#486338','#60783e'],['#414f30','#546438','#6b7942']],
+   borderShrubs:['#415c35','#60773d'], borderGrass:['#78814a','#9d9960','#73834b']
+ },
+ winter:{
+   ground:['#80765e','#897d64','#736c5e','#8b836b','#7b735e'],
+   outside:['#69685a','#716e5f','#66665b','#777464','#6c695c'],
+   meadow:'#b7bda0', blades:['#665e49','#948568','#b4a482'], grassTint:['#ead9bd','#bac39e'],
+   shrubs:[['#3c4d42','#4f6051','#627366'],['#655e50','#796f60','#8b7e6a'],['#4b5344','#5c6652','#72806a']],
+   borderShrubs:['#515748','#696a58'], borderGrass:['#807357','#9c8d6e','#746b53']
+ }
+}).map(([season,{blades,grassTint,meadow,...palette}])=>[season,{
+ ...palette, grassBlades:grassTuftGeometry(blades), meadow:new T.Color(meadow),
+ grassTint:grassTint.map(color=>new T.Color(color))
+}]));
+const defaultVegetation=vegetationPalettes.get('spring');
 
-function wildflowerGeometry() {
- const positions=[], colors=[], indices=[];
- const stem=new T.Color('#708d47'), petal=new T.Color('#ffffff'), center=new T.Color('#f3c769');
- function vertex(x,y,z,shade) {
-   positions.push(x,y,z);
-   colors.push(shade.r,shade.g,shade.b);
+const taperedWood=box.clone();
+const taperedTop=.52;
+const woodPositions=taperedWood.getAttribute('position');
+for (let i=0;i<woodPositions.count;i++) {
+ if (woodPositions.getY(i)>0) {
+   woodPositions.setX(i,taperedTop*woodPositions.getX(i));
+   woodPositions.setZ(i,taperedTop*woodPositions.getZ(i));
  }
- for (const [x,z] of [[.055,0],[0,.055]]) {
-   const first=positions.length/3;
-   vertex(-x,0,-z,stem);
-   vertex(x,0,z,stem);
-   vertex(x,.86,z,stem);
-   vertex(-x,.86,-z,stem);
-   indices.push(first,first+1,first+2,first,first+2,first+3);
- }
- const petals=[
-   [-.10,-.31],[.10,-.31],[.14,-.12],[.31,-.10],[.31,.10],[.14,.12],
-   [.10,.31],[-.10,.31],[-.14,.12],[-.31,.10],[-.31,-.10],[-.14,-.12]
- ];
- const top=positions.length/3, headScale=.68;
- vertex(0,.84,0,petal);
- petals.forEach(([x,z],i)=>{
-   vertex(x*headScale,wildflowerHeadHeight,z*headScale,petal);
-   indices.push(top,top+1+(i+1)%petals.length,top+1+i);
- });
- const disk=positions.length/3;
- for (const [x,z] of [[-.105,-.105],[-.105,.105],[.105,.105],[.105,-.105]]) {
-   vertex(x*headScale,.921,z*headScale,center);
- }
- indices.push(disk,disk+1,disk+2,disk,disk+2,disk+3);
- const geometry=new T.BufferGeometry();
- geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
- geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
- geometry.setIndex(indices);
- geometry.computeVertexNormals();
- return geometry;
 }
+taperedWood.computeVertexNormals();
 
-const wildflowerShape=wildflowerGeometry();
+const litterPalette=['#a45a2d','#b87031','#8d4730','#c49946','#a8803a'].map(color=>new T.Color(color));
+const leafOutline=[[-.54,0],[-.2,-.27],[.18,-.3],[.52,.04],[.18,.3],[-.18,.23]];
 
-function meadowMaterial(snowCover,groundLight=false) {
+function meadowMaterial(snowCover,windTime,groundLight=false) {
  const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
  material.customProgramCacheKey=()=>groundLight ? 'meadow-dither-ground-light' : 'meadow-dither';
  material.onBeforeCompile=shader=>{
    shader.uniforms.snowCover=snowCover;
+   shader.uniforms.windTime=windTime;
    shader.vertexShader=`attribute float meadowOpacity;
      varying float vMeadowOpacity;
+     ${meadowWindGLSL}
      ${shader.vertexShader.replace('#include <begin_vertex>',
-       '#include <begin_vertex>\nvMeadowOpacity = meadowOpacity;')}`;
+       `#include <begin_vertex>
+       vMeadowOpacity = meadowOpacity;
+       vec3 bend = meadowBend(instanceMatrix[3].xz, position.y, ${groundLight ? '1.0' : 'flowerFlexibility'});
+       // Instance transforms use uniform scale and rotate each plant around Y.
+       transformed += vec3(dot(instanceMatrix[0].xyz,bend),dot(instanceMatrix[1].xyz,bend),
+         dot(instanceMatrix[2].xyz,bend)) / instanceMatrix[1].y;
+       ${groundLight ? 'vColor.rgb *= 1.0 + 0.18 * length(bend.xz);' : ''}`)}`;
+   if (!groundLight) {
+     // Keep the stem and center colors when the petals receive their instance tint.
+     shader.vertexShader=`attribute float petalTint;
+       ${shader.vertexShader.replace('#include <color_vertex>',
+         '#include <color_vertex>\n vColor.rgb = mix(color, vColor.rgb, petalTint);')}`;
+   }
    shader.fragmentShader=`varying float vMeadowOpacity;
      uniform float snowCover;
      ${bayerDitherGLSL}
@@ -675,23 +782,24 @@ export function battlefield(canvas,{header,reserves}){
  renderer.shadowMap.type=T.PCFSoftShadowMap;
  renderer.shadowMap.autoUpdate=false;
  const scene=new T.Scene(), lighting=battlefieldLighting(scene);
- const {sun}=lighting;
+ const {sun,lightning}=lighting;
  const precipitation=createPrecipitation(scene);
  const weatherBlend=createWeatherBlend(clearWeather);
  const snowCover={value:0};
+ const windTime={value:0};
  const arena=new T.Group();
  scene.add(arena);
  const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
  const batches=new Map();
- function tile(x,y,z,w,h,d,color,snowy=false) {
-   const key=snowy ? `${color}:snow` : color;
-   if (!batches.has(key)) batches.set(key,{color,snowy,tiles:[]});
-   batches.get(key).tiles.push([x,y,z,w,h,d]);
+ function tile(x,y,z,w,h,d,color,snowy=false,tilt,geometry=box) {
+   const key=`${color}:${snowy}:${geometry.id}`;
+   if (!batches.has(key)) batches.set(key,{color,snowy,geometry,tiles:[]});
+   batches.get(key).tiles.push([x,y,z,w,h,d,tilt]);
  }
  let seed=367;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
  const groundShape=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
- const outsideGrass=grassTexture(['#718b52','#749054','#6b854f','#78935a','#6e884f'],rand);
- const grass=grassTexture(['#8ba95e','#8eae63','#87a45a','#91ad62','#85a05a'],rand);
+ const outsideGrass=grassTexture(defaultVegetation.outside,rand);
+ const grass=grassTexture(defaultVegetation.ground,rand);
  const outside=new T.Mesh(groundShape,terrainMaterial(outsideGrass,snowCover));
  const clearing=new T.Mesh(groundShape,terrainMaterial(grass,snowCover));
  outside.position.y=-.03;
@@ -699,9 +807,14 @@ export function battlefield(canvas,{header,reserves}){
  scene.add(outside,clearing,scenery);
  arena.add(structures);
  const naturalOutside=outside.material;
- const flatBackdrop=naturalOutside.map, forestBackdrop=grass.clone();
  const forestTint=new T.Color('#d4dbdf');
  const stone=grassTexture(['#8b816d','#928773','#817865','#9b8e79','#777563'],rand);
+ const landscapeTextures=new Map([[defaultVegetation,{ground:grass,outside:outsideGrass,forest:grass.clone()}]]);
+ for (const palette of vegetationPalettes.values()) {
+   if (palette===defaultVegetation) continue;
+   const ground=grassTexture(palette.ground,rand);
+   landscapeTextures.set(palette,{ground,outside:grassTexture(palette.outside,rand),forest:ground.clone()});
+ }
  stone.magFilter=T.LinearFilter;
  stone.minFilter=T.LinearMipmapLinearFilter;
  const naturalTerrain=terrainMaterial(grass,snowCover,stone);
@@ -731,7 +844,7 @@ export function battlefield(canvas,{header,reserves}){
    elevationColors.uniforms.terrainSize.value.set(2*halfWidth,2*halfDepth);
    const positions=[], uvs=[], shades=[], indices=[];
    const low=new T.Color('#ffffff'), high=new T.Color('#dad4a7'), shade=new T.Color(), tint=new T.Color();
-   const meadowTint=new T.Color('#cceabe'), noiseSeed=map.seed^0x7d42ee6b;
+   const meadowTint=layoutVegetation.meadow, noiseSeed=map.seed^0x7d42ee6b;
    for (let row=0;row<rows;row++) {
      for (let column=0;column<columns;column++) {
        const index=row*columns+column, height=heights[index];
@@ -763,27 +876,131 @@ export function battlefield(canvas,{header,reserves}){
    map.repeat.set(width/24,depth/24);
    map.offset.set((1-map.repeat.x)/2,(1-map.repeat.y)/2);
  }
-const leaves=[
+ const pineNeedles=[
    ['#385b3c','#426b40','#517947','#61864b'],
    ['#41683d','#527846','#618849','#729450'],
    ['#3b5f48','#48704a','#568052','#68905a']
  ];
- const shrubLeaves=[
-   ['#486b40','#5f8249','#739650'],
-   ['#526f3c','#678745','#7f9951']
+ const winterPineNeedles=[
+   ['#344542','#435450','#51615b','#5d6e65'],
+   ['#35433d','#46534a','#526154','#637060'],
+   ['#344546','#43565a','#506467','#5c7072']
  ];
- function tree(x,z,scale){
-   const y=surface?.heightAt(x,z)??0;
-   tile(x,y+.57*scale,z,.48*scale,1.15*scale,.48*scale,'#715136');
-   const shades=leaves[Math.floor(rand()*leaves.length)];
-   for(let i=0;i<4;i++){
-     const w=(2.65-i*.54)*scale;
-     tile(x,y+(1.18+i*.47)*scale,z,w,.66*scale,w,shades[i],true);
+ const crownLeaves=[
+   ['#41603a','#557641','#6b8749'],
+   ['#385c3b','#4a7447','#5f8750'],
+   ['#465b32','#61743c','#7e8847']
+ ];
+ const fallLeaves=[
+   ['#843728','#a2482d','#ba6039'],
+   ['#943c36','#ae4d3e','#c56545'],
+   ['#8c4629','#b65b32','#cb753d']
+ ];
+ const winterBark=[['#695141','#806452'],['#64564c','#88796a'],['#6f5543','#896e55']];
+ const litter={positions:[],colors:[],indices:[]};
+ let litterSeed;
+ function litterRandom() {
+   litterSeed=(Math.imul(litterSeed,1664525)+1013904223)>>>0;
+   return litterSeed/2**32;
+ }
+ function scatterLeafLitter(x,z,scale) {
+   const {positions,colors,indices}=litter;
+   const count=Math.round(23*scale);
+   for (let i=0;i<count;i++) {
+     const angle=litterRandom()*Math.PI*2, radius=(.45+3.1*litterRandom()**1.5)*scale;
+     const cx=x+.4*scale+radius*Math.cos(angle), cz=z+radius*Math.sin(angle);
+     const size=(.32+.46*litterRandom())*Math.sqrt(scale);
+     const heading=litterRandom()*Math.PI*2, dx=size*Math.cos(heading), dz=size*Math.sin(heading);
+     const color=litterPalette[Math.floor(litterRandom()*litterPalette.length)];
+     const center=positions.length/3;
+     positions.push(cx,(surface?.heightAt(cx,cz)??0)+.033,cz);
+     colors.push(color.r,color.g,color.b);
+     leafOutline.forEach(([u,v],edge)=>{
+       const px=cx+u*dx-v*dz, pz=cz+u*dz+v*dx;
+       positions.push(px,(surface?.heightAt(px,pz)??0)+.025,pz);
+       colors.push(.85*color.r,.85*color.g,.85*color.b);
+       indices.push(center,center+1+(edge+1)%leafOutline.length,center+1+edge);
+     });
    }
+ }
+ function emitLeafLitter() {
+   const {positions,colors,indices}=litter;
+   if (!indices.length) return;
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+   geometry.setIndex(indices);
+   geometry.computeVertexNormals();
+   const mesh=new T.Mesh(geometry,terrainMaterial(null,snowCover,null,{leafLitter:true}));
+   mesh.name='Fallen leaves';
+   mesh.receiveShadow=true;
+   scenery.add(mesh);
+   positions.length=colors.length=indices.length=0;
+ }
+ function branch(x,y,z,dx,dy,dz,width,bark,geometry) {
+   tile(x+dx/2,y+dy/2,z+dz/2,width,Math.hypot(dx,dy,dz),width,bark,false,[dx,dy,dz],geometry);
+ }
+ function bareTree(x,y,z,scale,style,palette) {
+   const [bark,twigs]=winterBark[palette];
+   const heading=style*3*Math.PI*2, variation=(style*9)%1;
+   const leanX=.16*Math.cos(heading), leanZ=.16*Math.sin(heading);
+   const height=3.5+.55*variation;
+   function stem(from,to,width,color) {
+     const [a,b,c]=from, [d,e,f]=to;
+     branch(x+a*scale,y+b*scale,z+c*scale,(d-a)*scale,(e-b)*scale,(f-c)*scale,width*scale,color,taperedWood);
+   }
+   const fork=[1.6*leanX,1.6,1.6*leanZ], top=[height*leanX,height,height*leanZ];
+   stem([0,-.12,0],fork,.58,bark);
+   stem(fork,top,.35,bark);
+   stem(top,[top[0]-.28,top[1]+.47,top[2]+.16],.16,twigs);
+   for (const [i,baseHeight] of [1.25,1.76,2.23,2.64].entries()) {
+     const angle=heading+i*2.4, turn=i%2 ? -1 : 1;
+     const dx=Math.cos(angle), dz=Math.sin(angle);
+     const reach=1.42+.4*variation-.16*i, rise=.6-.045*i;
+     const [bx,bz]=[baseHeight*leanX,baseHeight*leanZ];
+     const elbow=[bx+.61*reach*dx,baseHeight+rise,bz+.61*reach*dz];
+     stem([bx,baseHeight,bz],elbow,.32-.037*i,bark);
+     stem(elbow,[bx+reach*dx,baseHeight+rise+.5,bz+reach*dz],.18-.02*i,twigs);
+     stem(elbow,[elbow[0]+.23*dx-turn*.46*dz,elbow[1]+.63,elbow[2]+.23*dz+turn*.46*dx],.14-.015*i,twigs);
+   }
+ }
+ function tree(x,z,scale,map){
+   const y=surface?.heightAt(x,z)??0;
+   // A single roll keeps the scatter and the tree's shape stable across seasons.
+   const style=rand(), palette=Math.floor(style*9)%3, bark='#715136';
+   const winter=layoutSeason==='winter';
+   if (style<1/3 || !layoutSeason) {
+     tile(x,y+.57*scale,z,.48*scale,1.15*scale,.48*scale,bark);
+     const tiers=winter ? taperedWood : box;
+     const needles=(winter ? winterPineNeedles : pineNeedles)[palette];
+     for (let i=0;i<4;i++) {
+       const w=(2.65-i*.54)*scale;
+       tile(x,y+(1.18+i*.47)*scale,z,w,.66*scale,w,needles[i],true,undefined,tiers);
+     }
+     return;
+   }
+   if (winter) {
+     bareTree(x,y,z,scale,style,palette);
+     return;
+   }
+   const fall=layoutSeason==='fall';
+   const shades=(fall ? fallLeaves : crownLeaves)[palette];
+   tile(x,y+1.19*scale,z,.43*scale,2.4*scale,.43*scale,bark);
+   tile(x,y+2.49*scale,z,2.12*scale,1.19*scale,1.96*scale,shades[1],true);
+   tile(x-.18*scale,y+3.1*scale,z+.14*scale,1.42*scale,.71*scale,1.35*scale,shades[2],true);
+   for (let i=0;i<3;i++) {
+     const angle=(style+i/3)*Math.PI*2;
+     const dx=Math.cos(angle)*scale, dz=Math.sin(angle)*scale;
+     const base=y+(1.48+i*.22)*scale, rise=.76*scale;
+     branch(x,base,z,dx,rise,dz,.23*scale,bark);
+     tile(x+.87*dx,base+rise,z+.87*dz,1.49*scale,1.04*scale,1.42*scale,shades[i],true);
+   }
+   if (fall && onBattlefieldWorld(map,x,z,-10)) scatterLeafLitter(x,z,scale);
  }
  function bush(x,z,scale) {
    const y=surface?.heightAt(x,z)??0;
-   const shades=shrubLeaves[Math.floor(rand()*shrubLeaves.length)];
+   const palettes=layoutVegetation.shrubs;
+   const shades=palettes[Math.floor(rand()*palettes.length)];
    const heading=rand()*Math.PI*2;
    tile(x,y+.34*scale,z,1.85*scale,.68*scale,1.6*scale,shades[0],true);
    for (let i=0;i<3;i++) {
@@ -795,7 +1012,7 @@ const leaves=[
    }
  }
  const meadowBatches=[];
- function addMeadowPlants(name,geometry,material,plants,colorAt,pixels) {
+ function addMeadowPlants(name,geometry,material,plants,colorAt,bloomHeight=0) {
    const mesh=new T.InstancedMesh(geometry.clone(),material,plants.length);
    const opacity=new T.InstancedBufferAttribute(new Float32Array(plants.length),1).setUsage(T.DynamicDrawUsage);
    mesh.geometry.setAttribute('meadowOpacity',opacity);
@@ -813,7 +1030,7 @@ const leaves=[
      plant.y=(surface?.heightAt(plant.x,plant.z)??0)+.025;
      plant.color=colorAt(plant);
    }
-   meadowBatches.push({mesh,plants,opacity,pixels});
+   meadowBatches.push({mesh,plants,opacity,bloomHeight});
    scenery.add(mesh);
  }
  function innerVegetation(s,halfWidth,halfDepth) {
@@ -868,7 +1085,7 @@ const leaves=[
      const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
      if (rand()>=canopy**2*openLane || occupiedNear(x,z,2.3) || !clearOf(site,clearings,1.4)) return;
      markPlant(x,z);
-     tree(x,z,.72+rand()*.62);
+     tree(x,z,.72+rand()*.62,map);
    });
    scatter(2.4,3,(x,z,site)=>{
      const {woodland,scrub}=cover(x,z);
@@ -891,45 +1108,59 @@ const leaves=[
      tufts.push({x,z,patch,scale:.77+.43*rand()+.39*patch,heading:rand()*Math.PI*2});
    });
    if (!tufts.length) return;
-   const dry=new T.Color('#f5edcd'), lush=new T.Color('#e3f7c7');
-   addMeadowPlants('Grass tufts',grassBlades,meadowMaterial(snowCover,true),tufts,({patch})=>dry.clone().lerp(lush,patch));
+   const {grassBlades,grassTint:[dry,lush]}=layoutVegetation;
+   addMeadowPlants('Grass tufts',grassBlades,
+     meadowMaterial(snowCover,windTime,true),tufts,({patch})=>dry.clone().lerp(lush,patch));
    scatterWildflowers(map,tufts,noiseSeed);
  }
  function scatterWildflowers(map,tufts,noiseSeed) {
+   const varieties=wildflowerMix(map?.seed,layoutSeason??'spring').map(({kind,colors})=>({
+     kind, colors:colors.map(color=>new T.Color(color)), plants:[]
+   }));
+   if (!varieties.length) return;
    const flowerSeed=noiseSeed^0xe975a4c5;
-   const blooms=[];
+   const spring=layoutSeason==='spring';
+   let bloomCount=0;
+   const pick=(options,roll)=>options[T.MathUtils.clamp(Math.floor(roll*options.length),0,options.length-1)];
    seed=flowerSeed;
    for (const {x,z,patch} of tufts) {
      const bloom=.79*perlin(flowerSeed,x,z,48)+.21*perlin(flowerSeed^0x821f789b,x,z,15);
-     const density=T.MathUtils.smoothstep(bloom,.085,.27);
-     if (rand()>=density**1.5*(.66+.34*patch) || !onBattlefieldWorld(map,x,z,2)) continue;
-     blooms.push({x,z,heading:rand()*Math.PI*2,scale:.82+.4*rand()});
+     const density=T.MathUtils.smoothstep(bloom,spring ? -.18 : .085,spring ? .16 : .27);
+     const chance=rand(), heading=rand()*Math.PI*2, scale=.82+.4*rand();
+     const kindRoll=rand(), colorRoll=rand();
+     if (chance>=density**1.5*(.66+.34*patch) || !onBattlefieldWorld(map,x,z,2)) continue;
+     const neighborhood=perlin(flowerSeed^0x4511287d,x,z,24);
+     const warmth=perlin(flowerSeed^0x692df118,x,z,59);
+     const {colors,plants}=pick(varieties,kindRoll+.8*neighborhood);
+     plants.push({x,z,heading,scale,color:pick(colors,colorRoll+.25*warmth)});
+     bloomCount++;
    }
-   if (!blooms.length) return;
+   if (!bloomCount) return;
    const {geometry:pixels}=effects.flowerPixels;
-   pixels.setAttribute('position',new T.BufferAttribute(new Float32Array(3*blooms.length),3).setUsage(T.DynamicDrawUsage));
-   pixels.setAttribute('color',new T.BufferAttribute(new Float32Array(4*blooms.length),4).setUsage(T.DynamicDrawUsage));
-   addMeadowPlants('Wildflowers',wildflowerShape,meadowMaterial(snowCover),blooms,({x,z})=>{
-     // Keep a regional color bias while giving each bloom its own color.
-     const warmth=.25*T.MathUtils.clamp(perlin(flowerSeed^0x692df118,x,z,59),-.5,.5);
-     const pick=rand()+warmth;
-     return new T.Color(pick<1/3 ? '#d2afd8' : pick<2/3 ? '#f4edce' : '#f6ce65');
-   },pixels);
+   pixels.setAttribute('position',new T.BufferAttribute(new Float32Array(3*bloomCount),3).setUsage(T.DynamicDrawUsage));
+   pixels.setAttribute('color',new T.BufferAttribute(new Float32Array(4*bloomCount),4).setUsage(T.DynamicDrawUsage));
+   pixels.setAttribute('bloomSize',new T.BufferAttribute(new Float32Array(2*bloomCount),2).setUsage(T.DynamicDrawUsage));
+   for (const {kind,plants} of varieties) {
+     if (!plants.length) continue;
+     const {geometry,height}=wildflowerShapes.get(kind);
+     addMeadowPlants(`Wildflower ${kind}`,geometry,meadowMaterial(snowCover,windTime),plants,({color})=>color,height);
+   }
  }
  function borderDetail(x,z) {
    const size=.45+rand()*.95, detail=rand();
    const height=surface?.heightAt(x,z)??0;
+   const {borderShrubs,borderGrass}=layoutVegetation;
    if (detail<.34) {
      tile(x,height+.16*size,z,size,.32*size,.73*size,'#8a907a');
      tile(x+.48*size,height+.08*size,z-.24*size,.51*size,.16*size,.52*size,'#a4a68c');
      tile(x-.32*size,height+.06*size,z+.41*size,.33*size,.12*size,.38*size,'#7c8566');
    } else if (detail<.72) {
-     tile(x,height+.28*size,z,1.08*size,.56*size,.88*size,'#587948');
-     tile(x-.18*size,height+.55*size,z+.09*size,.73*size,.42*size,.6*size,'#718f4d');
+     tile(x,height+.28*size,z,1.08*size,.56*size,.88*size,borderShrubs[0]);
+     tile(x-.18*size,height+.55*size,z+.09*size,.73*size,.42*size,.6*size,borderShrubs[1]);
    } else {
-     tile(x,height+.12*size,z,.19*size,.24*size,.2*size,'#728952');
-     tile(x+.18*size,height+.17*size,z-.24*size,.16*size,.34*size,.14*size,'#8ca05e');
-     tile(x-.22*size,height+.09*size,z+.18*size,.24*size,.18*size,.21*size,'#6f884d');
+     tile(x,height+.12*size,z,.19*size,.24*size,.2*size,borderGrass[0]);
+     tile(x+.18*size,height+.17*size,z-.24*size,.16*size,.34*size,.14*size,borderGrass[1]);
+     tile(x-.22*size,height+.09*size,z+.18*size,.24*size,.18*size,.21*size,borderGrass[2]);
    }
  }
  function forest(outline,map) {
@@ -946,7 +1177,7 @@ const leaves=[
            const drift=margin+rand()*(row===0 ? 2.8 : 3.5);
            const shift=(rand()-.5)*1.6;
            const tx=x+(dz*drift+dx*shift)/length, tz=z+(dz*shift-dx*drift)/length;
-           if (!onBattlefieldWorld(map,tx,tz,-1.5)) tree(tx,tz,.71+rand()*.82);
+           if (!onBattlefieldWorld(map,tx,tz,-1.5)) tree(tx,tz,.71+rand()*.82,map);
          }
          if (row===0 && rand()<.78) {
            const drift=1.5+rand()*2.2;
@@ -963,7 +1194,7 @@ const leaves=[
      const drift=1.27+rand()*.65;
      for (let j=0;j<4;j++) {
        const tx=point.x*drift+rand()*7-3.5, tz=point.z*drift+rand()*7-3.5;
-       if (!onBattlefieldWorld(map,tx,tz,-1.5)) tree(tx,tz,.75+rand()*.63);
+       if (!onBattlefieldWorld(map,tx,tz,-1.5)) tree(tx,tz,.75+rand()*.63,map);
      }
    }
  }
@@ -977,7 +1208,10 @@ const leaves=[
  for(const a of [-.45,.45])for(const q of [-.45,.45])b(x+a,3.19,d+q,.42,.52,.42,'#d6ccaa');
  b(x,1.92,d+.575,.18,.55,.04,'#585747');b(x,.5,d+.57,.9,.2,.04,'#aea68a');}
  for(const x of [-1.2,-.6,0,.6,1.2])b(x,2.27,1.22,.32,.47,.36,'#dbcfac');
- b(0,3.44,-.25,.12,2.9,.12,'#665942',false);b(.47,4.55,-.25,.9,.65,.09,c,false);b(.95,4.43,-.25,.26,.45,.09,c,false);
+ b(0,3.44,-.25,.12,2.9,.12,'#665942',false);
+ const flag=castleFlags[team];
+ flag.position.set(0,base+4.55*scale,z-.25*front*scale);
+ flag.scale.set(1.08*scale,.65*scale,1.08*scale);
  for(const x of [-1.05,1.05]){b(x,1.47,1.45,.52,.85,.1,c,false);b(x,1.0,1.46,.27,.2,.1,c,false);}
  }
  const dummy=new T.Object3D();
@@ -987,7 +1221,7 @@ const leaves=[
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
  const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
  const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
- const effects=battlefieldEffects(renderer,targetPaint.color,lighting,snowCover);
+ const effects=battlefieldEffects(renderer,targetPaint.color,lighting,snowCover,windTime);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
  function troopPart(geometry,material,parent=arena) {
@@ -1071,7 +1305,18 @@ const leaves=[
  const towerModels=new Map(), barricadeModels=new Map();
  const fieldPaint=color=>new T.MeshBasicMaterial({color,transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide});
  const towerStone=snowyBoxMaterial(snowCover,{color:'#c6b898',flatShading:true});
- const neutralFlag=new T.MeshLambertMaterial({color:'#e4d7a4'});
+ const flagPaint=[...colors,'#e4d7a4'].map(color=>
+   windFlagMaterial(new T.MeshLambertMaterial({color,side:T.DoubleSide}),windTime));
+ const flagDepth=windFlagMaterial(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide}),windTime);
+ const castleFlags=colors.map((_,team)=>addWindFlag(arena,castleFlagShape,flagPaint[team]));
+ function addWindFlag(parent,geometry,paint) {
+   const mesh=new T.Mesh(geometry,paint);
+   mesh.customDepthMaterial=flagDepth;
+   mesh.castShadow=mesh.receiveShadow=true;
+   mesh.frustumCulled=false;
+   parent.add(mesh);
+   return mesh;
+ }
  const redFlag=soldierPaint[1], blueFlag=soldierPaint[0];
  const teamFlag=[blueFlag,redFlag];
  const rallyFlags=new Map(), rallyPaint=colors.map(fieldPaint);
@@ -1112,7 +1357,9 @@ const leaves=[
        part(building,box,towerStone,offset,2.3,0,2,.28,2);
        for (const x of [-.7,.7]) for (const z of [-.7,.7]) part(building,box,towerStone,offset+x,2.58,z,.42,.46,.42);
        part(building,box,timberPaint,offset,2.95,0,.1,1.7,.1);
-       const flag=part(building,box,neutralFlag,offset+.47,3.54,0,.94,.55,.09);
+       const flag=addWindFlag(building,towerFlagShape,flagPaint[2]);
+       flag.position.set(offset,3.54,0);
+       flag.scale.set(.94,.55,.94);
        castModelShadow(building);
        const capture=part(group,towerCaptureRing.clone(),fieldPaint('#eed79a'),0,.13,0,tower.radius,1,tower.radius);
        const progress=part(group,towerCaptureRing.clone(),fieldPaint('#eed79a'),0,.16,0,tower.radius,1,tower.radius);
@@ -1142,7 +1389,7 @@ const leaves=[
          drapeRing(ring,spawnRing,tower.x,tower.z);
        }
      }
-     model.flag.material=teamFlag[tower.owner]??neutralFlag;
+     model.flag.material=flagPaint[tower.owner??2];
      model.capture.material.color.set(tower.contested ? '#ffd37f' : colors[tower.owner]??'#eed79a');
      model.flag.visible=unlocked;
      model.capture.visible=unlocked;
@@ -1197,20 +1444,23 @@ const leaves=[
      barricadeModels.delete(id);
    }
  }
+ const branchUp=new T.Vector3(0,1,0), branchDirection=new T.Vector3();
  function emitScenery(parent,castShadow=true) {
-   dummy.rotation.set(0,0,0);
    const colliderCosine=parent===structures ? cosine : 1;
    const colliderSine=parent===structures ? sine : 0;
-   for (const {color,snowy,tiles} of batches.values()) {
+   for (const {color,snowy,geometry,tiles} of batches.values()) {
      const material=snowy ? snowyBoxMaterial(snowCover,{color}) : new T.MeshLambertMaterial({color});
-     const mesh=new T.InstancedMesh(box,material,tiles.length);
+     const mesh=new T.InstancedMesh(geometry,material,tiles.length);
      mesh.castShadow=mesh.receiveShadow=castShadow;
-     tiles.forEach(([x,y,z,w,h,d],i)=>{
+     const top=geometry===taperedWood ? taperedTop : 1;
+     tiles.forEach(([x,y,z,w,h,d,tilt],i)=>{
+       if (tilt) dummy.quaternion.setFromUnitVectors(branchUp,branchDirection.fromArray(tilt).normalize());
+       else dummy.quaternion.identity();
        dummy.position.set(x,y,z);
        dummy.scale.set(w,h,d);
        dummy.updateMatrix();
        mesh.setMatrixAt(i,dummy.matrix);
-       if (castShadow) precipitation.surfaces.add(x,y+h/2,z,w,d,colliderCosine,colliderSine);
+       if (castShadow && !tilt) precipitation.surfaces.add(x,y+h/2,z,w*top,d*top,colliderCosine,colliderSine);
      });
      parent.add(mesh);
    }
@@ -1230,11 +1480,14 @@ const leaves=[
    for (let i=0;i+1<edges.length;i+=2) spans.push([edges[i],edges[i+1]]);
    return spans;
  }
- let layoutSeed=null, layoutRelief, layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
+ let layoutSeed=null, layoutRelief, layoutSeason, layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
+ let layoutVegetation=defaultVegetation;
  function drawLayout(s) {
-   if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief) return false;
+   if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutSeason===s.season) return false;
    layoutSeed=s.map?.seed;
    layoutRelief=s.map?.relief;
+   layoutSeason=s.season;
+   layoutVegetation=vegetationPalettes.get(layoutSeason)??defaultVegetation;
    arena.rotation.y=maskArena.rotation.y=s.map?.angle??0;
    cosine=Math.cos(arena.rotation.y);
    sine=Math.sin(arena.rotation.y);
@@ -1249,11 +1502,13 @@ const leaves=[
    const localOutline=outline.map(({x,z})=>rotateBattlefieldPoint(x,z,-arena.rotation.y));
    layoutOutline=localOutline;
    clearing.visible=!s.map?.relief;
-   naturalOutside.map=clearing.visible ? flatBackdrop : forestBackdrop;
+   const {ground:groundMap,outside:outsideMap,forest:forestMap}=landscapeTextures.get(layoutVegetation);
+   naturalOutside.map=clearing.visible ? outsideMap : forestMap;
    if (clearing.visible) naturalOutside.color.set('#ffffff');
    else naturalOutside.color.copy(forestTint);
-   grass.repeat.set(layoutWidth/24,layoutDepth/24);
-   grass.offset.set((1-grass.repeat.x)/2,(1-grass.repeat.y)/2);
+   naturalClearing.map=naturalTerrain.map=groundMap;
+   groundMap.repeat.set(layoutWidth/24,layoutDepth/24);
+   groundMap.offset.set((1-groundMap.repeat.x)/2,(1-groundMap.repeat.y)/2);
    if (clearing.visible) {
      if (clearing.geometry!==groundShape) clearing.geometry.dispose();
      const shape=new T.Shape(outline.map(({x,z})=>new T.Vector2(x,-z)));
@@ -1263,21 +1518,23 @@ const leaves=[
      for (let i=0;i<vertices.count;i++) uv.setXY(i,vertices.getX(i)/layoutWidth+.5,.5-vertices.getZ(i)/layoutDepth);
    }
    drawRelief(s.map);
-   for (const {mesh} of meadowBatches) mesh.geometry.dispose();
    meadowBatches.length=0;
    effects.flowerPixels.geometry.dispose();
    effects.flowerPixels.geometry=new T.BufferGeometry();
    effects.flowerPixels.geometry.setDrawRange(0,0);
    for (const parent of [scenery,structures]) {
      for (const mesh of parent.children) {
+       if (mesh.geometry!==box && mesh.geometry!==taperedWood) mesh.geometry.dispose();
        mesh.material.dispose();
-       mesh.dispose();
+       mesh.dispose?.();
      }
      parent.clear();
    }
    seed=367;
+   litterSeed=(layoutSeed??367)^0xae240bc7;
    forest(outline,s.map);
    innerVegetation(s,halfWidth,halfDepth);
+   emitLeafLitter();
    emitScenery(scenery);
    const limit=deploymentLine(s);
    for (const side of [-1,1]) {
@@ -1566,9 +1823,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    meadowViewDirty=false;
    meadowFrustum.setFromProjectionMatrix(meadowClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
    const sideSign=facing===1 ? -1 : 1;
-   for (const {mesh,plants,opacity,pixels} of meadowBatches) {
-     const pixelPositions=pixels?.getAttribute('position'), pixelColors=pixels?.getAttribute('color');
-     let count=0, pixelCount=0;
+   const {geometry:pixels}=effects.flowerPixels;
+   const pixelPositions=pixels.getAttribute('position'), pixelColors=pixels.getAttribute('color');
+   const pixelSizes=pixels.getAttribute('bloomSize');
+   let pixelCount=0;
+   for (const {mesh,plants,opacity,bloomHeight} of meadowBatches) {
+     let count=0;
      for (const {x,y,z,heading,scale,rank,color} of plants) {
        // Orthographic zoom changes apparent distance without moving the camera.
        const depth=sideSign*(meadowFocus.z-z)+(meadowFocus.y-y)*groundProjection/depthProjection;
@@ -1579,12 +1839,13 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        plantBounds.center.set(x,y,z);
        if (!meadowFrustum.intersectsSphere(plantBounds)) continue;
        const plantScale=scale*(1+1.2*lod);
-       const distanceOpacity=pixels ? 1-.7*lod : 1;
+       const distanceOpacity=bloomHeight ? 1-.7*lod : 1;
        // Stagger the switch across blooms to avoid a band of flowers changing at once.
-       if (pixels && lod>=.70+.17*heading/(2*Math.PI)) {
+       if (bloomHeight && lod>=.70+.17*heading/(2*Math.PI)) {
          if (rank<density) {
-           pixelPositions.setXYZ(pixelCount,x,y+wildflowerHeadHeight*plantScale,z);
+           pixelPositions.setXYZ(pixelCount,x,y+bloomHeight*plantScale,z);
            pixelColors.setXYZW(pixelCount,color.r,color.g,color.b,distanceOpacity);
+           pixelSizes.setXY(pixelCount,plantScale,bloomHeight);
            pixelCount++;
          }
          continue;
@@ -1604,13 +1865,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
          uploadPlantAttribute(attribute,count);
        }
      }
-     if (pixels) {
-       pixels.setDrawRange(0,pixelCount);
-       if (pixelCount) {
-         uploadPlantAttribute(pixelPositions,pixelCount);
-         uploadPlantAttribute(pixelColors,pixelCount);
-       }
-     }
+   }
+   pixels.setDrawRange(0,pixelCount);
+   if (pixelCount) {
+     uploadPlantAttribute(pixelPositions,pixelCount);
+     uploadPlantAttribute(pixelColors,pixelCount);
+     uploadPlantAttribute(pixelSizes,pixelCount);
    }
  }
  function updateProjection(){
@@ -1690,6 +1950,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  resize(0);
  let shadowTime=-Infinity, shadowUnits=-1, shadowWalls=-1;
  let lightTime, lightSeed, lightStart, lightWeather;
+ let stormStartedAt, lightningTimeline, lightningStrike, lightningStroke, lightningPower=0;
  let showElevation=false;
  return {draw(s,side,preview={},selection){
    const changed=drawLayout(s);
@@ -1711,14 +1972,37 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
    const timeRewound=s.time<shadowTime;
    const now=performance.now()/1000;
+   windTime.value=now;
    const targetWeather=weatherLooks[s.weather?.kind]??clearWeather;
    if (changed || s.time<lightTime) {
      const openingWeather=s.weather?.since===0 ? weatherLooks[s.weather.previousKind]??targetWeather : targetWeather;
      weatherBlend.reset(openingWeather);
+     stormStartedAt=undefined;
    }
    const blendedWeather=weatherBlend.draw(targetWeather,now);
    const weather=showElevation ? clearWeather : blendedWeather;
-   if (s.time!==lightTime || newLightStart || weather!==lightWeather || (!showElevation && weatherBlend.active)) {
+   if (s.weather?.kind!=='thunderstorm') stormStartedAt=undefined;
+   else if (stormStartedAt===undefined) {
+     stormStartedAt=now;
+     const stormSeed=(s.map?.seed??0)^Math.imul(Math.round(s.weather.since*1000),0x9e3779b1);
+     lightningTimeline=createLightningTimeline(stormSeed);
+     lightningStrike=undefined;
+   }
+   lightning.visible=stormStartedAt!==undefined && !showElevation && !reducedMotion.matches;
+   const flash=lightning.visible ? lightningTimeline(now-stormStartedAt) : null;
+   const newStrike=flash && flash.strike!==lightningStrike;
+   if (newStrike) {
+     lightningStrike=flash.strike;
+     const {x,height,z}=flash.source;
+     const mapRadius=Math.hypot(layoutWidth,layoutDepth)/2;
+     lightning.position.set(x*layoutWidth/2,MAX_TERRAIN_HEIGHT+height*mapRadius,z*layoutDepth/2);
+     lightning.shadow.camera.far=4*mapRadius;
+     lightning.shadow.camera.updateProjectionMatrix();
+     // Keep light intensity comparable across maps with different source distances.
+     lightningPower=3.2*mapRadius**2;
+   }
+   lightning.intensity=lightningPower*(flash?.intensity??0);
+   if (changed || s.time!==lightTime || newLightStart || weather!==lightWeather || (!showElevation && weatherBlend.active)) {
      lighting.update(s,weather);
      precipitation.setLight(lighting.ambientTint);
      lightTime=s.time;
@@ -1726,14 +2010,20 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      lightStart=s.dayStart;
      lightWeather=weather;
    }
-   if (sun.castShadow && (changed || newLightStart || timeRewound || s.time-shadowTime>=1/30
-     || s.units.length!==shadowUnits || walls!==shadowWalls)) {
-     fitSunShadow(sun,layoutWidth/2,layoutDepth/2);
+   const shadowGeometryChanged=changed || newLightStart || timeRewound || s.time-shadowTime>=1/30
+     || s.units.length!==shadowUnits || walls!==shadowWalls;
+   if (shadowGeometryChanged && (sun.castShadow || flash)) {
+     if (sun.castShadow) fitDirectionalShadow(sun,layoutWidth/2,layoutDepth/2);
      renderer.shadowMap.needsUpdate=true;
      shadowTime=s.time;
      shadowUnits=s.units.length;
      shadowWalls=walls;
    }
+   if (flash && (newStrike || flash.stroke!==lightningStroke || shadowGeometryChanged)) {
+     lightning.shadow.needsUpdate=true;
+     renderer.shadowMap.needsUpdate=true;
+   }
+   lightningStroke=flash?.stroke;
    renderer.setClearColor(showElevation ? lowElevationColor : lighting.backdrop);
    const cover=snowCoverAt(s);
    // Keep the ground bare while the console rounds the cover down to 0%.

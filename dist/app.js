@@ -1,15 +1,15 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=weather-clear1';
+  previewFormationResize} from './game.js?v=storm-forecast1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=weather-clear1';
-import {battlefield} from './art.js?v=weather-clear1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=storm-forecast1';
+import {battlefield} from './art.js?v=storm-forecast1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=weather-clear1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=storm-forecast1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=weather-clear1';
+import {createOpponent} from './opponent.js?v=ai-teams1';
 import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
 import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
 
@@ -289,6 +289,7 @@ function invite() {
   });
 }
 async function start() {
+  if (team===0) reset();
   dialog('Connecting', 'Setting up your peer-to-peer duel…');
   function showInvite(id, address) {
     const link = new URL(location.href);
@@ -333,12 +334,14 @@ function reset() {
   ended = myVote = theirVote = false;
   menu.close();
 }
+function restartDuel() {
+  round++;
+  reset();
+  send({type:'restart',round});
+  sendState();
+}
 function rematch() {
-  if (team === 0 && myVote && theirVote) {
-    round++;
-    reset();
-    send({type:'restart',round});
-  }
+  if (team === 0 && myVote && theirVote) restartDuel();
 }
 function result() {
   ended = true;
