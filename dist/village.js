@@ -1,8 +1,8 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=storm-forecast1';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=combat-audio1-river-reflections1';
 import {SPECIALIZATIONS} from './specializations.js?v=field-growth1';
 
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
-export const squadNames = {soldier:'Soldiers',archer:'Archers',cavalry:'Cavalry'};
+export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry'};
 const formatStat = value => Number(value.toFixed(2));
 
 export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize}) {

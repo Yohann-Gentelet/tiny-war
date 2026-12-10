@@ -2,98 +2,359 @@ import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
-import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=storm-forecast1';
-import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,MAX_TERRAIN_HEIGHT,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
+import {PIKE_SETUP} from './specializations.js?v=infantry-animation1';
+import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=combat-audio1-river-reflections1';
+import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,MAX_TERRAIN_HEIGHT,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
+import {onRiverbed} from './rivers.js?v=river-reflections1';
+import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
-import {createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=storm-rain1';
-import {createPrecipitation} from './precipitation.js?v=rain-fade2';
+import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=wind-waves1';
+import {createPrecipitation} from './precipitation.js?v=night-rain1-river-reflections1-river-snow1';
 import {wildflowerMix,wildflowerShapes} from './wildflowers.js?v=seasons8';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
 const militiaPaint = ['#648d8b','#a67868'].map(color=>new T.MeshLambertMaterial({color,flatShading:true}));
+const militiaIron = new T.MeshLambertMaterial({color:'#78858a',flatShading:true});
 const metalPaint = new T.MeshLambertMaterial({color:'#d2c4a0',flatShading:true});
+const knightSteel = new T.MeshLambertMaterial({color:'#a7bacc',flatShading:true});
+const knightDark = new T.MeshLambertMaterial({color:'#293640',flatShading:true});
 const timberPaint = new T.MeshLambertMaterial({color:'#73543a',flatShading:true});
-const horsePaint = new T.MeshLambertMaterial({color:'#4c3021',flatShading:true});
+const facePaint = new T.MeshLambertMaterial({color:'#d6aa79',flatShading:true});
+const horsePaint = new T.MeshLambertMaterial({color:'#704a36',flatShading:true});
+const manePaint = new T.MeshLambertMaterial({color:'#382820',flatShading:true});
 const round = new T.SphereGeometry(1, 12, 8);
 
-// A single curved profile gives the pawn a rounded helmet and a short brim.
-const helmet = new T.LatheGeometry([
-  [0, -.16], [.38, -.16], [.50, -.10], [.51, -.05],
-  [.44, 0], [.38, .17], [.23, .29], [0, .34]
-].map(([radius, height]) => new T.Vector2(radius, height)), 12);
+const kettleHat = new T.LatheGeometry([
+  [0,-.055],[.415,-.055],[.46,-.005],[.441,.045],
+  [.313,.073],[.288,.216],[.20,.271],[0,.271]
+].map(([radius,height])=>new T.Vector2(radius,height)),8).rotateY(Math.PI/8);
+const cudgel = new T.LatheGeometry([
+  [0,-.16],[.041,-.16],[.045,.03],[.092,.17],[.101,.32],[.062,.37],[0,.37]
+].map(([radius,height])=>new T.Vector2(radius,height)),5);
 
-const hood = new T.ConeGeometry(.48,.64,8);
-const bow = new T.TorusGeometry(.46,.075,4,10,Math.PI);
+const greatHelm = new T.LatheGeometry([
+  [0,-.26], [.20,-.26], [.32,-.15], [.34,.13], [.24,.28], [0,.28]
+].map(([radius,height])=>new T.Vector2(radius,height)),6).rotateY(Math.PI/6);
+const shoulderPlate = new T.CylinderGeometry(.70,.40,1,4).rotateY(Math.PI/4);
+const knightCrest = new T.IcosahedronGeometry(1,0);
+const heaterShieldOutline = new T.Shape()
+  .moveTo(-.20,.30).lineTo(.20,.30).lineTo(.25,.24)
+  .lineTo(.22,-.09).lineTo(0,-.34)
+  .lineTo(-.22,-.09).lineTo(-.25,.24).closePath();
+const heaterShield = new T.ExtrudeGeometry(heaterShieldOutline,{
+  depth:.045,bevelEnabled:false
+});
+const swordOutline = new T.Shape()
+  .moveTo(-.065,-.32).lineTo(.065,-.32).lineTo(.05,.24)
+  .lineTo(0,.37).lineTo(-.05,.24).closePath();
+const swordBlade = new T.ExtrudeGeometry(swordOutline,{depth:.07,bevelEnabled:false});
+
+const hood = new T.LatheGeometry([
+  [0,-.30],[.21,-.30],[.34,-.16],[.36,.10],[.26,.24],[.085,.36],[0,.36]
+].map(([radius,height])=>new T.Vector2(radius,height)),6).rotateY(Math.PI/6);
+const hoodOpening = new T.ShapeGeometry(new T.Shape()
+  .moveTo(-.15,.07).lineTo(0,.15).lineTo(.15,.07)
+  .lineTo(.13,-.10).lineTo(0,-.17).lineTo(-.13,-.10).closePath());
+const tunic = new T.CylinderGeometry(.56,.71,1,4).rotateY(Math.PI/4);
+const quiver = new T.CylinderGeometry(.11,.085,.47,5);
+const bowOutline = new T.Shape()
+  .moveTo(.01,.46).lineTo(.075,.46).lineTo(.207,.29).lineTo(.265,.12)
+  .lineTo(.265,-.12).lineTo(.207,-.29).lineTo(.075,-.46).lineTo(.01,-.46)
+  .lineTo(.153,-.26).lineTo(.203,-.10).lineTo(.203,.10).lineTo(.153,.26).closePath();
+const bow = new T.ExtrudeGeometry(bowOutline,{depth:.07,bevelEnabled:false});
+const horseBody = new T.SphereGeometry(1,8,4);
+const horseMuzzle = new T.CylinderGeometry(.36,.44,1,6).rotateX(Math.PI/2);
+const scoutPennantOutline = new T.Shape()
+  .moveTo(-.30,-.10).lineTo(0,-.11).lineTo(0,.13).closePath();
+const scoutPennant = new T.ExtrudeGeometry(scoutPennantOutline,{depth:.035,bevelEnabled:false})
+  .rotateY(-Math.PI/2);
 const arrowShape = new T.ConeGeometry(.105,.64,5);
 const arrowPaint = new T.MeshBasicMaterial({color:0xffe5a0});
 const holdRing = new T.RingGeometry(.33,.46,12).rotateX(-Math.PI/2);
+const teamRing = new T.RingGeometry(.55,1,16).rotateX(-Math.PI/2);
+const teamRingPaint = colors.map(color=>new T.MeshBasicMaterial({color}));
 const captureRing = new T.RingGeometry(.94,1,48).rotateX(-Math.PI/2);
 const towerRingSegments=144;
 const towerCaptureRing=new T.RingGeometry(.94,1,towerRingSegments).rotateX(-Math.PI/2);
 const spawnRing = new T.RingGeometry(.98,1,towerRingSegments).rotateX(-Math.PI/2);
 const shieldShape = new T.CylinderGeometry(.56,.56,.15,6).rotateX(Math.PI/2);
 const postShape = new T.ConeGeometry(.19,.44,5);
-function soldierModel(team, type='soldier', hold=false, role, planted=false) {
+function troopModel(team,type,hold,role) {
   const figure = new T.Group();
-  function part(geometry, x, y, z, width, height, depth, material=role==='militia' ? militiaPaint[team] : soldierPaint[team]) {
+  const paint=role==='militia' ? militiaPaint[team] : soldierPaint[team];
+  function part(geometry, x, y, z, width, height, depth, material=paint, parent=figure) {
     const mesh = new T.Mesh(geometry,material);
     mesh.position.set(x, y, z);
     mesh.scale.set(width, height, depth);
     figure.add(mesh);
+    if (parent!==figure) parent.attach(mesh);
     return mesh;
   }
+  function joint(x,y,z,parent=figure) {
+    const pivot=new T.Group();
+    pivot.position.set(x,y,z);
+    figure.add(pivot);
+    if (parent!==figure) parent.attach(pivot);
+    return pivot;
+  }
   if (type === 'cavalry') {
-    for (const x of [-.23,.23]) for (const z of [-.38,.38]) part(box,x,.26,z,.18,.50,.20,horsePaint);
-    part(round,0,.63,0,.40,.34,.76,horsePaint);
-    part(box,0,.94,.46,.34,.59,.31,horsePaint);
-    part(round,0,1.19,.66,.23,.25,.35,horsePaint);
-    for (const x of [-.17,.17]) part(hood,x,1.44,.55,.18,.40,.18,horsePaint);
-    part(round,0,1.15,-.13,.28,.39,.26);
-    part(helmet,0,1.56,-.10,.81,.82,.77);
-    part(box,0,.56,-.70,.16,.5,.16,horsePaint);
+    const legs=[];
+    const head=joint(0,.82,.32), tail=joint(0,.60,-.65);
+    const rider=joint(0,.93,-.18), weapon=joint(.32,1.25,-.18,rider);
+    for (const side of [-1,1]) {
+      for (const z of [-.40,.38]) {
+        const x=side*.23;
+        const hip=joint(x,.53,z), knee=joint(x,.26,z,hip);
+        part(box,x,.40,z,.19,.29,.21,horsePaint,hip);
+        part(box,x,.19,z,.14,.18,.16,horsePaint,knee);
+        part(box,x,.085,z+.025,.21,.14,.25,manePaint,knee);
+        legs.push({hip,knee,front:z>0,offset:(z>0 ? Math.PI : 0)+(side>0 ? .9 : 0)});
+      }
+      part(box,side*.33,.66,-.13,.13,.39,.75);
+      part(box,side*.37,.85,-.13,.15,.25,.29,knightDark);
+      part(postShape,side*.16,1.43,.57,.53,.59,.53,horsePaint,head).rotation.z=-side*.25;
+      part(box,side*.233,1.19,.76,.045,.095,.105,manePaint,head).rotation.y=-side*.24;
+    }
+    part(horseBody,0,.60,-.04,.39,.35,.74,horsePaint);
+    part(shoulderPlate,0,.88,.40,.51,.73,.60,horsePaint,head).rotation.x=.37;
+    part(horseBody,0,1.13,.63,.30,.31,.38,horsePaint,head);
+    part(horseMuzzle,0,1.00,.87,.61,.52,.33,timberPaint,head);
+    part(horseBody,0,1.15,.397,.106,.37,.13,manePaint,head).rotation.x=.38;
+    part(horseBody,0,.47,-.74,.11,.38,.16,manePaint,tail).rotation.x=-.40;
+
+    part(tunic,0,1.13,-.18,.52,.49,.43,paint,rider);
+    part(shoulderPlate,0,1.35,-.18,.61,.18,.44,knightSteel,rider);
+    part(box,-.24,1.20,-.05,.15,.18,.28,knightSteel,rider).rotation.x=-.24;
+    part(box,.33,1.20,-.09,.24,.18,.31,knightSteel,weapon).rotation.x=-.24;
+    part(greatHelm,0,1.60,-.19,1.03,1.04,.92,knightSteel,rider);
+    part(box,0,1.64,.087,.33,.083,.05,knightDark,rider);
+    part(knightCrest,0,1.92,-.27,.11,.16,.24,paint,rider).rotation.x=.38;
+
     if (role==='scout') {
-      part(box,.32,1.53,-.42,.06,1.06,.06,timberPaint);
-      part(box,.32,1.95,-.63,.07,.29,.45);
+      part(box,.40,1.54,-.22,.065,1.17,.065,timberPaint,weapon);
+      part(scoutPennant,.42,1.97,-.22,1,1,1,paint,weapon);
+    } else {
+      part(box,.43,1.19,.35,.074,.074,1.54,timberPaint,weapon).rotation.x=-.12;
+      part(postShape,.43,1.29,1.23,.54,.81,.54,knightSteel,weapon).rotation.x=Math.PI/2-.12;
     }
     if (role==='heavy') {
-      for (const x of [-.36,.36]) part(box,x,.69,-.02,.16,.48,.97,metalPaint);
-      part(helmet,0,1.33,.68,.58,.75,.53,metalPaint);
+      for (const x of [-.39,.39]) part(shoulderPlate,x,.65,-.13,.14,.39,.86,knightSteel);
+      part(horseBody,0,1.16,.73,.285,.28,.285,knightSteel,head);
     }
-    return figure;
+    return {figure,rig:{legs,head,tail,rider,weapon}};
   }
-  for (const x of [-.23, .23]) part(round, x, .18, .07, .18, .18, .24);
-  part(round, 0, .64, 0, .42, .50, .34);
-  if (type === 'archer') {
+  const torso=joint(0,.43,0);
+  const head=joint(0,.83,0,torso);
+  const left=joint(-.27,.63,0,torso), right=joint(.27,.63,0,torso);
+  const rig={torso,head,left,right,feet:[]};
+  const archer=type==='archer', lightBoots=archer || role==='militia';
+  for (const side of [-1,1]) {
+    const x=side*(lightBoots ? .14 : .15);
+    const foot=joint(x,0,0);
+    if (lightBoots) part(box,x,.12,.08,.23,.23,.31,knightDark,foot);
+    else part(box,x,.15,.07,.24,.29,.36,knightSteel,foot);
+    rig.feet.push(foot);
+  }
+  if (role==='militia') {
+    part(tunic,0,.48,0,.54,.50,.46,paint,torso);
+    part(box,0,.38,0,.53,.082,.47,timberPaint,torso);
+    part(box,0,.38,.244,.10,.079,.04,metalPaint,torso);
+    part(shoulderPlate,0,.72,.01,.46,.115,.40,timberPaint,torso);
+    part(greatHelm,0,1.01,.035,1.03,.86,.92,facePaint,head);
+    for (const x of [-.091,.091]) part(box,x,1.052,.31,.043,.039,.022,knightDark,head);
+    part(box,0,.99,.313,.076,.068,.075,facePaint,head);
+    part(kettleHat,0,1.17,.01,1,1.1,.94,militiaIron,head);
+    part(box,-.28,.53,.055,.15,.25,.19,paint,left).rotation.z=-.20;
+    part(box,-.302,.411,.069,.128,.13,.15,facePaint,left);
+    part(box,.30,.54,.07,.17,.22,.21,paint,right).rotation.x=-.48;
+    part(box,.341,.479,.173,.13,.13,.15,facePaint,right);
+    part(cudgel,.341,.479,.173,1,1,1,timberPaint,right).rotation.set(2.06,0,-.21);
+    return {figure,rig};
+  }
+  if (archer) {
     if (hold) figure.add(new T.Mesh(holdRing,arrowPaint));
-    part(hood, 0, 1.16, 0, 1, 1, 1);
+    part(box,-.24,.49,.08,.135,.28,.23,paint,left).rotation.z=-.19;
+    part(box,-.19,.49,.19,.10,.11,.11,facePaint,left);
+    part(box,.35,.55,.16,.13,.29,.19,paint,right).rotation.z=-.91;
+    part(tunic,0,.46,0,.51,.48,.46,paint,torso);
+    part(box,0,.39,0,.48,.075,.46,timberPaint,torso);
+    part(shoulderPlate,0,.68,0,.58,.16,.53,paint,torso);
+    part(hood,0,1.08,-.015,1.08,1.12,.99,paint,head);
+    part(hoodOpening,0,1.075,.296,1,1,1,knightDark,head).rotation.x=.15;
+    part(hoodOpening,0,1.042,.305,.77,.71,1,facePaint,head).rotation.x=.15;
+
     const bowSize=role==='longbow' ? 1.45 : role==='skirmisher' ? .74 : 1;
-    part(bow,.41,.67,.22,1,.76*bowSize,bowSize).rotation.z=-Math.PI/2;
-    part(box,.41,.67,.22,.038,.92*bowSize,.04,timberPaint);
-    if (role==='skirmisher') part(box,-.25,.78,-.31,.24,.64,.24,timberPaint).rotation.z=-.42;
+    const halfString=.455*bowSize;
+    part(bow,.32,.61,.23,1,bowSize,1,timberPaint,right);
+    rig.string=[-1,1].map(side=>{
+      const end=joint(.357,.61+side*halfString,.26,right);
+      part(box,.357,.61+side*halfString/2,.26,.027,halfString+.01,.03,metalPaint,end);
+      return end;
+    });
+    rig.halfString=halfString;
+    part(box,.51,.61,.26,.12,.13,.14,facePaint,right);
+    part(quiver,-.20,.69,-.25,1,1,1,role==='skirmisher' ? knightDark : timberPaint,torso).rotation.z=.34;
+    for (const x of [-.32,-.24]) {
+      part(box,x,.92,-.25,.035,.30,.038,timberPaint,torso).rotation.z=.34;
+      part(box,x-.033,1.02,-.25,.065,.09,.075,metalPaint,torso).rotation.z=.34;
+    }
   } else {
-    part(helmet,0,1.12,.03,1.1,1,.94,role==='militia' ? militiaPaint[team] : metalPaint);
+    // The oversized crest and helmet define the knight's silhouette from above.
+    part(shoulderPlate,-.28,.63,.025,.28,.33,.41,knightSteel,left).rotation.z=-.23;
+    part(shoulderPlate,.28,.63,.025,.28,.33,.41,knightSteel,right).rotation.z=.23;
+    part(box,0,.49,0,.51,.47,.42,paint,torso);
+    part(box,0,.34,0,.52,.085,.44,knightDark,torso);
+    part(greatHelm,0,1.12,.025,1.30,1.28,1.10,knightSteel,head);
+    part(box,0,1.17,.35,.43,.09,.055,knightDark,head);
+    part(knightCrest,0,1.51,-.12,.15,.22,.33,paint,head).rotation.x=.38;
+
     if (role==='shieldbearer') {
-      part(shieldShape,0,.72,.49,.93,1.17,1,metalPaint);
-      part(shieldShape,0,.72,.57,.72,.92,.35);
-      part(round,0,.72,.66,.15,.15,.09,metalPaint);
-    }
-    if (role==='pikeman') {
-      if (planted) {
-        part(box,.32,.6,.87,.075,.075,2.38,timberPaint).rotation.x=.29;
-        part(postShape,.32,.96,2.14,.55,.92,.55,metalPaint).rotation.x=Math.PI/2-.29;
-      } else {
-        part(box,.35,1.05,.27,.075,1.92,.075,timberPaint).rotation.z=-.23;
-        part(postShape,.6,2.04,.27,.55,.92,.55,metalPaint).rotation.z=-.23;
-      }
-    }
-    if (role==='engineer') {
-      part(box,-.24,.73,-.37,.52,.55,.33,timberPaint);
-      part(box,.41,.73,.32,.09,.91,.09,timberPaint).rotation.z=.28;
-      part(box,.29,1.18,.32,.38,.15,.22,metalPaint);
+      part(shieldShape,0,.60,.49,.93,.99,1,metalPaint,left);
+      part(shieldShape,0,.60,.57,.72,.78,.35,paint,left);
+      part(round,0,.60,.66,.15,.15,.09,metalPaint,left);
+    } else if (role==='pikeman') {
+      rig.pike=joint(.33,.63,.25,right);
+      part(box,.33,.97,.25,.075,2.02,.075,timberPaint,rig.pike);
+      part(postShape,.33,2.04,.25,.55,.92,.55,metalPaint,rig.pike);
+    } else if (role==='engineer') {
+      part(box,-.18,.51,-.30,.46,.39,.29,timberPaint,torso);
+      part(box,.42,.58,.33,.09,.77,.09,timberPaint,right).rotation.z=.28;
+      part(box,.32,.96,.33,.38,.16,.22,metalPaint,right);
+    } else {
+      part(heaterShield,-.28,.55,.28,1.10,.97,1,knightSteel,left);
+      part(heaterShield,-.28,.55,.325,.89,.79,1,paint,left);
+      part(swordBlade,.47,.79,.24,1.12,.91,1,knightSteel,right).rotation.z=-.37;
+      part(box,.37,.51,.28,.27,.11,.14,metalPaint,right).rotation.z=-.37;
+      part(box,.335,.43,.28,.09,.17,.11,knightDark,right).rotation.z=-.37;
     }
   }
-  return figure;
+  return {figure,rig};
+}
+
+function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
+  const {speed:fullSpeed,interval}=troops[unit.type];
+  if (time!==pose.sampleTime) {
+    const elapsed=time-(pose.sampleTime??time);
+    const distance=Math.hypot(unit.x-(pose.x??unit.x),unit.z-(pose.z??unit.z));
+    const speed=elapsed>0 && elapsed<.25 ? distance/elapsed : 0;
+    pose.pace=speed<7 ? T.MathUtils.smoothstep(speed,.25,fullSpeed) : 0;
+    pose.sampleTime=time;
+  }
+  // The cooldown resets on a strike, including in a guest's buffered view.
+  const attacked=unit.hit>(pose.hit??0);
+  const built=pose.engineerReady===true && unit.engineerReady===false;
+  if (attacked || built) pose.strikeAt=built ? time : time-(interval-unit.hit);
+  pose.hit=unit.hit;
+  pose.engineerReady=unit.engineerReady;
+  const elapsed=Math.min(.1,animationTime-(pose.animationTime??animationTime));
+  const previousBrace=pose.brace??0;
+  pose.brace=unit.planted ? 1 : 0;
+  if (unit.role==='pikeman' && !reducedMotion && !unit.planted) {
+    pose.brace=unit.planting ? T.MathUtils.smoothstep(unit.setup??0,0,PIKE_SETUP) : previousBrace*Math.exp(-elapsed*18);
+    if (pose.brace<.002) pose.brace=0;
+  }
+  const escorting=unit.escort!==undefined;
+  const changed=pose.reducedMotion!==reducedMotion || pose.escorting!==escorting || pose.brace!==previousBrace
+    || (!reducedMotion && (elapsed>0 || attacked || built));
+  pose.escorting=escorting;
+  pose.reducedMotion=reducedMotion;
+  pose.animationTime=animationTime;
+  pose.travelGait=reducedMotion ? 0 : T.MathUtils.lerp(pose.travelGait??0,pose.pace,1-Math.exp(-elapsed*14));
+  if (pose.travelGait<.002) pose.travelGait=0;
+  const age=animationTime-(pose.strikeAt??-Infinity);
+  pose.attackAge=reducedMotion || age<0 ? Infinity : age;
+  // Plant the feet before full extension and keep them planted through the strike.
+  const plant=T.MathUtils.smoothstep(age,0,.05)*(1-T.MathUtils.smoothstep(age,.20,.33));
+  pose.gait=pose.travelGait*(1-plant)*(1-pose.brace);
+  const cycles=mounted ? .9+1.55*pose.gait : .65+1.2*pose.gait;
+  pose.phase=((pose.phase??unit.id*.83)+elapsed*cycles*Math.PI*2)%(Math.PI*2);
+  pose.strike=reducedMotion ? 0 : T.MathUtils.smoothstep(age,.015,.075)*(1-T.MathUtils.smoothstep(age,.075,.33));
+  pose.idle=reducedMotion ? 0 : Math.sin(animationTime*2.7+unit.id*1.7);
+  return changed;
+}
+
+function poseCavalry({head,tail,rider,weapon,legs},{gait,phase,idle,strike}) {
+  const stride=Math.sin(phase);
+  for (const {hip,knee,front,offset} of legs) {
+    const step=phase+offset;
+    hip.rotation.x=.74*gait*Math.sin(step);
+    knee.rotation.x=(front ? 1 : -1)*.84*gait*Math.max(0,Math.cos(step));
+  }
+  head.rotation.x=.09*idle*(1-gait)+.19*gait*stride-.18*strike;
+  tail.rotation.x=-gait*(.30+.17*stride);
+  tail.rotation.z=.17*idle*(1-.65*gait);
+  rider.rotation.x=gait*(.13-.09*stride)+.29*strike;
+  weapon.rotation.x=-.10*gait*stride-.18*strike;
+  weapon.position.z=.27*strike;
+}
+
+function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role) {
+  const {gait,phase,idle,strike,brace,attackAge,escorting}=pose;
+  const stride=gait*Math.sin(phase);
+  const swing=gait*Math.cos(phase);
+  feet[0].position.z=.22*stride;
+  feet[1].position.z=-.22*stride;
+  feet[0].position.y=.16*Math.max(0,swing);
+  feet[1].position.y=.16*Math.max(0,-swing);
+  feet[0].rotation.x=-.30*Math.max(0,swing);
+  feet[1].rotation.x=-.30*Math.max(0,-swing);
+  torso.position.y=.43+.075*Math.abs(swing)+.014*idle*(1-gait)-.06*brace;
+  torso.rotation.set(.08*gait+.05*stride+.14*brace,.14*stride,0);
+  head.rotation.x=-.07*gait+.10*idle*(1-gait);
+  head.rotation.y=-.09*stride;
+  left.rotation.x=.24*stride;
+  right.rotation.x=-.24*stride;
+
+  if (string) {
+    // At release, the drawn string snaps straight before the archer lowers the bow.
+    const aim=1-T.MathUtils.smoothstep(attackAge,.10,.43);
+    const draw=1-T.MathUtils.smoothstep(attackAge,.025,.12);
+    const pull=.29*draw;
+    const angle=Math.atan2(pull,halfString);
+    string[0].rotation.x=-angle;
+    string[1].rotation.x=angle;
+    string[0].scale.y=string[1].scale.y=Math.hypot(pull,halfString)/halfString;
+    torso.rotation.y-=.40*aim;
+    const shoulderHeight=.20+.12*aim;
+    right.rotation.x=-.12*stride-.43*aim+.16*draw;
+    right.position.set(.27-.13*aim,shoulderHeight,.27*aim);
+    left.rotation.x=.12*stride-.35*aim;
+    left.position.set(-.27+.32*aim,shoulderHeight,-.17*draw);
+    return;
+  }
+
+  switch (role) {
+    case 'shieldbearer':
+      left.rotation.x=.09*stride-.23*Number(escorting)-.31*strike;
+      left.position.z=.12*Number(escorting)+.24*strike;
+      torso.rotation.x+=.22*strike;
+      break;
+    case 'pikeman':
+      right.rotation.x=-.12*stride*(1-brace);
+      pike.rotation.x=.10*stride*(1-brace)+1.16*brace+.24*strike*(1-brace);
+      pike.rotation.z=-.20*(1-brace);
+      pike.position.z=.25+.31*brace+.24*strike;
+      torso.rotation.x+=.13*strike;
+      break;
+    case 'engineer': {
+      const swingHammer=strike*(1.55*T.MathUtils.smoothstep(attackAge,.02,.15)-.75);
+      right.rotation.x+=swingHammer;
+      torso.rotation.x+=.27*strike;
+      break;
+    }
+    case 'militia': {
+      const swingCudgel=strike*(1.9*T.MathUtils.smoothstep(attackAge,.03,.13)-.75);
+      right.rotation.x+=swingCudgel;
+      right.position.z=.18*strike;
+      torso.rotation.x+=.28*strike;
+      break;
+    }
+    default:
+      right.rotation.x+=1.02*strike;
+      right.rotation.y=-.85*strike*T.MathUtils.smoothstep(attackAge,0,.12);
+      torso.rotation.y-=.36*strike;
+  }
 }
 const clearWeather={cloudCover:0,cloudShadow:0,overcast:0,rain:0,stormRain:0,snow:0,haze:new T.Color(0x9da6ae)};
 const weatherLooks={
@@ -103,17 +364,17 @@ const weatherLooks={
  snow:{...clearWeather,cloudCover:.82,cloudShadow:1,overcast:.82,snow:1,haze:new T.Color(0xb7c4ce)}
 };
 
-function battlefieldLighting(scene) {
+function battlefieldLighting(scene,lightGraphics) {
  const sky=new T.HemisphereLight(0xfff8db,0x85917b,1.8);
  const sun=new T.DirectionalLight(0xffefd2,2.35);
- sun.shadow.mapSize.set(2048,2048);
+ sun.shadow.mapSize.setScalar(lightGraphics ? 1024 : 2048);
  sun.shadow.bias=-.0006;
  sun.shadow.normalBias=.16;
  const lightning=new T.SpotLight(0xd0e3ff,0,0,Math.PI*.39,.14);
  lightning.name='Lightning';
  lightning.visible=false;
  lightning.castShadow=true;
- lightning.shadow.mapSize.set(1024,1024);
+ lightning.shadow.mapSize.setScalar(lightGraphics ? 512 : 1024);
  lightning.shadow.bias=-.0006;
  lightning.shadow.normalBias=.16;
  lightning.shadow.autoUpdate=false;
@@ -154,6 +415,7 @@ function battlefieldLighting(scene) {
    hazeColor.copy(nightHaze).lerp(haze,daylight);
    backdrop.copy(nightBackdrop).lerp(dayBackdrop,daylight).lerp(palette.backdrop,twilight).lerp(hazeColor,.22*overcast);
    fog.copy(neutralFog).lerp(palette.fog,twilight).lerp(hazeColor,.13*overcast);
+   return daylight;
  }};
 }
 
@@ -242,23 +504,6 @@ function perimeterDistances(map,outline,halfWidth,halfDepth) {
  return {texture,width,depth};
 }
 
-const battlefieldWindGLSL=`
- uniform float windTime;
- const vec2 downwind=vec2(0.8,0.6), crosswind=vec2(-0.6,0.8);
-
- vec2 windAt(vec2 root) {
-   float travel=dot(root,downwind)-9.0*windTime;
-   float across=dot(root,crosswind);
-   // Curve the advancing gust fronts and break up their strength across the field.
-   float front=sin(0.085*travel+0.9*sin(0.05*across+0.027*travel));
-   float gust=smoothstep(-0.40,0.95,front);
-   float strength=0.72+0.28*sin(0.031*travel-0.058*across);
-   float eddy=sin(0.32*travel+0.23*across);
-   return downwind*(0.12+0.76*gust*strength+eddy*(0.02+0.036*gust))
-     +crosswind*(0.09*gust*sin(0.12*travel-0.12*across));
- }
-`;
-
 const meadowWindGLSL=`
  ${battlefieldWindGLSL}
  const float flowerFlexibility=0.72;
@@ -316,13 +561,14 @@ function windFlagMaterial(material,windTime) {
  return material;
 }
 
-function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime) {
+function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime,lightGraphics) {
  const mask=new T.Scene(), composite=new T.Scene();
  const makeTarget=filter=>new T.WebGLRenderTarget(1,1,{
    minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
  });
  const field=makeTarget(T.LinearFilter), marks=makeTarget(T.NearestFilter), pixel=new T.Vector2();
  const material=new T.ShaderMaterial({
+   defines:lightGraphics ? {LIGHT_GRAPHICS:1} : {},
    uniforms:{
      fieldColor:{value:field.texture},fieldDepth:{value:field.depthTexture},
      markColor:{value:marks.texture},markDepth:{value:marks.depthTexture},
@@ -364,12 +610,15 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
        // Keep the blur circular in framebuffer pixels at any aspect ratio.
        vec2 offset=4.5*blur*pixel;
        vec2 inner=offset*0.36;
-       vec2 diagonal=offset*0.7071;
        color*=4.0;
        color+=3.0*(texture2D(fieldColor,uv+vec2(inner.x,0.0))
                   +texture2D(fieldColor,uv-vec2(inner.x,0.0))
                   +texture2D(fieldColor,uv+vec2(0.0,inner.y))
                   +texture2D(fieldColor,uv-vec2(0.0,inner.y)));
+       #ifdef LIGHT_GRAPHICS
+       return color/16.0;
+       #else
+       vec2 diagonal=offset*0.7071;
        color+=texture2D(fieldColor,uv+vec2(offset.x,0.0))
              +texture2D(fieldColor,uv-vec2(offset.x,0.0))
              +texture2D(fieldColor,uv+vec2(0.0,offset.y))
@@ -378,6 +627,7 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
                   +texture2D(fieldColor,uv+vec2(diagonal.x,-diagonal.y))
                   +texture2D(fieldColor,uv+vec2(-diagonal.x,diagonal.y)));
        return color/28.0;
+       #endif
      }
 
      vec2 visibleMark(vec2 uv, float limit) {
@@ -410,6 +660,8 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
          mist=mix(mist,0.5,overcast);
          float veil=smoothstep(0.12,0.78,perimeter+(mist-0.5)*0.18);
          float opacity=veil*mix(0.62,0.94,smoothstep(0.30,1.0,perimeter));
+         // Let the distant river reaches disappear into the same haze as their banks.
+         opacity=mix(opacity,1.0,smoothstep(0.52,0.98,perimeter));
          gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*(0.78+0.46*mist),opacity);
        }
        #include <colorspace_fragment>
@@ -523,6 +775,8 @@ function grassTexture(colors,random) {
  return texture;
 }
 
+const riverSurfaceEpsilon=.008;
+
 function terrainMaterial(grass,snowCover,stone,{leafLitter=false}={}) {
  const material=new T.MeshLambertMaterial({map:grass,vertexColors:Boolean(stone)||leafLitter});
  material.customProgramCacheKey=()=>leafLitter ? 'snowy-leaf-litter' : stone ? 'snowy-relief' : 'snowy-plane';
@@ -531,16 +785,18 @@ function terrainMaterial(grass,snowCover,stone,{leafLitter=false}={}) {
    if (stone) shader.uniforms.stoneMap={value:stone};
    shader.vertexShader=`
      varying vec3 groundPosition, groundNormal;
+     ${stone ? 'attribute float waterDepth; varying float groundWaterDepth;' : ''}
      ${shader.vertexShader.replace('#include <begin_vertex>',`
        #include <begin_vertex>
        groundPosition=(modelMatrix*vec4(position,1.0)).xyz;
        groundNormal=objectNormal;
+       ${stone ? 'groundWaterDepth=waterDepth;' : ''}
      `)}
    `;
    shader.fragmentShader=`
      varying vec3 groundPosition, groundNormal;
      uniform float snowCover;
-     ${stone ? 'uniform sampler2D stoneMap;' : ''}
+     ${stone ? 'uniform sampler2D stoneMap; varying float groundWaterDepth;' : ''}
      ${groundNoiseGLSL}
      ${snowTextureGLSL}
      ${bayerDitherGLSL}
@@ -558,7 +814,7 @@ function terrainMaterial(grass,snowCover,stone,{leafLitter=false}={}) {
        ` : ''}
      `).replace('#include <color_fragment>',`
        #include <color_fragment>
-       if (snowCover>0.0) {
+       if (snowCover>0.0${stone ? ` && groundWaterDepth<=${riverSurfaceEpsilon}` : ''}) {
          vec2 texel=snowTexel(ground);
          vec2 pixelPosition=(texel+0.5)*0.25;
          float grain=groundNoise(pixelPosition*0.38);
@@ -571,6 +827,81 @@ function terrainMaterial(grass,snowCover,stone,{leafLitter=false}={}) {
          float coverage=step(bayerDither(texel+offset),settled);
          ${leafLitter ? 'if (coverage>0.0) discard;' : 'diffuseColor.rgb=mix(diffuseColor.rgb,snowColorAt(texel,grain),coverage);'}
        }
+     `)}
+   `;
+ };
+ return material;
+}
+
+function riverMaterial(lighting) {
+ const material=new T.MeshLambertMaterial({color:'#15536d',transparent:true,depthWrite:false});
+ material.customProgramCacheKey=()=> 'channel-flow-water';
+ material.onBeforeCompile=shader=>{
+   Object.assign(shader.uniforms,lighting);
+   shader.uniforms.shallows={value:new T.Color('#4a868b')};
+   shader.vertexShader=`
+     attribute float waterDepth;
+     attribute vec4 riverFlow;
+     varying float depthInRiver;
+     varying vec2 waterPosition;
+     varying vec4 channelFlow;
+     ${shader.vertexShader.replace('#include <begin_vertex>',`
+       #include <begin_vertex>
+       depthInRiver=waterDepth;
+       waterPosition=position.xz;
+       channelFlow=riverFlow;
+     `)}
+   `;
+   shader.fragmentShader=`
+     varying float depthInRiver;
+     varying vec2 waterPosition;
+     varying vec4 channelFlow;
+     uniform vec3 shallows;
+     uniform float riverTime;
+     uniform vec3 riverView, riverSun, riverSunlight;
+     ${groundNoiseGLSL}
+     ${shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',`
+       #include <shadowmap_pars_fragment>
+       #include <shadowmask_pars_fragment>
+     `).replace('#include <color_fragment>',`
+       #include <color_fragment>
+       if (depthInRiver<=${riverSurfaceEpsilon}) discard;
+       vec2 pixel=(floor(waterPosition*3.0)+0.5)/3.0;
+       float tick=floor(riverTime*12.0)/12.0;
+       vec2 along=dot(channelFlow.zw,channelFlow.zw)>0.00001 ? normalize(channelFlow.zw) : vec2(1.0,0.0);
+       vec2 across=vec2(-along.y,along.x);
+       vec2 pixelOffset=pixel-waterPosition;
+       vec2 streamPixel=channelFlow.xy+vec2(dot(pixelOffset,along),dot(pixelOffset,across));
+       vec2 drift=streamPixel-vec2(tick*2.25,0.0);
+       vec2 waveUv=drift*vec2(0.83,0.34);
+       vec2 warp=vec2(groundNoise(waveUv*0.32+vec2(11.9,27.1)),
+                      groundNoise(waveUv*0.38+vec2(-23.6,6.8)))-0.5;
+       vec2 wave=waveUv+warp*0.95;
+       float waveHeight=groundNoise(wave);
+       float reflectionVariation=groundNoise(drift*vec2(0.16,0.23)+vec2(18.6,8.3));
+       float mottling=groundNoise(pixel*0.83);
+       float ripples=step(0.71,waveHeight+0.12*reflectionVariation);
+       float depthTint=clamp(floor(depthInRiver*14.0)/7.0,0.0,1.0);
+       diffuseColor.rgb=mix(shallows,diffuseColor.rgb,depthTint);
+       diffuseColor.rgb*=0.90+0.20*mottling;
+       diffuseColor.rgb+=ripples*vec3(0.017,0.033,0.038);
+       diffuseColor.a=mix(0.18,0.51,depthTint);
+     `).replace('#include <opaque_fragment>',`
+       // Moving wave slopes reflect the directional sun in discrete pixels.
+       float slopeAlong=groundNoise(wave-vec2(0.28,0.0))-groundNoise(wave+vec2(0.28,0.0));
+       float slopeAcross=groundNoise(wave-vec2(0.0,0.32))-groundNoise(wave+vec2(0.0,0.32));
+       vec2 fine=vec2(groundNoise(drift*vec2(1.86,0.97)+vec2(37.1,11.3)),
+                      groundNoise(drift*vec2(1.46,1.31)+vec2(-8.2,21.4)))-0.5;
+       vec2 slope=vec2(0.82*slopeAlong,0.64*slopeAcross)+0.49*fine;
+       vec2 normalXZ=along*slope.x+across*slope.y;
+       vec3 rippleNormal=normalize(vec3(normalXZ.x,1.0,normalXZ.y));
+       vec3 reflection=reflect(-riverSun,rippleNormal);
+       float alignment=dot(reflection,riverView);
+       float sunGlint=0.16*step(0.946,alignment)+0.32*step(0.979,alignment)+0.57*step(0.995,alignment);
+       float reflectionMask=sunGlint*(0.30+0.92*reflectionVariation)*getShadowMask();
+       outgoingLight+=riverSunlight*reflectionMask;
+       diffuseColor.a+=0.23*reflectionMask*max(riverSunlight.r,max(riverSunlight.g,riverSunlight.b));
+       #include <opaque_fragment>
      `)}
    `;
  };
@@ -775,16 +1106,18 @@ function meadowPatch(seed,x,z) {
  return T.MathUtils.smoothstep(moisture,.019,.24);
 }
 
-export function battlefield(canvas,{header,reserves}){
+export function battlefield(canvas,{header,reserves,weatherAudio}){
+ const lightGraphics=matchMedia('(hover: none) and (pointer: coarse)').matches;
  const renderer=new T.WebGLRenderer({canvas,antialias:false});
  renderer.setClearColor('#728b54');
  renderer.shadowMap.enabled=true;
  renderer.shadowMap.type=T.PCFSoftShadowMap;
  renderer.shadowMap.autoUpdate=false;
- const scene=new T.Scene(), lighting=battlefieldLighting(scene);
+ const scene=new T.Scene(), lighting=battlefieldLighting(scene,lightGraphics);
  const {sun,lightning}=lighting;
  const precipitation=createPrecipitation(scene);
  const weatherBlend=createWeatherBlend(clearWeather);
+ const audibleTrees=[];
  const snowCover={value:0};
  const windTime={value:0};
  const arena=new T.Group();
@@ -824,18 +1157,42 @@ export function battlefield(canvas,{header,reserves}){
  const elevationBackdrop=new T.MeshBasicMaterial({color:lowElevationColor});
  const naturalClearing=clearing.material;
  const relief=new T.Mesh(new T.BufferGeometry(),naturalTerrain);
+ const riverLighting={
+   riverTime:{value:0}, riverView:{value:new T.Vector3(0,1,0)},
+   riverSun:{value:new T.Vector3(0,1,0)}, riverSunlight:{value:new T.Color(0)}
+ };
+ const water=new T.Mesh(new T.BufferGeometry(),riverMaterial(riverLighting));
  outside.receiveShadow=clearing.receiveShadow=true;
  relief.castShadow=relief.receiveShadow=true;
+ water.receiveShadow=true;
+ water.renderOrder=-1;
  naturalTerrain.shadowSide=elevationColors.shadowSide=T.FrontSide;
- scene.add(relief);
+ scene.add(relief,water);
  let surface, cosine=1, sine=0;
  function groundY(x,z) {
    return surface ? surface.heightAt(x*cosine+z*sine,z*cosine-x*sine) : 0;
+ }
+ function footstepSurface(x,z,cover,rain) {
+   const worldX=x*cosine+z*sine, worldZ=z*cosine-x*sine;
+   if ((surface?.river?.depthAt(worldX,worldZ)??0)>.04) return 'water';
+   const patch=perlin((layoutSeed??0)^0xa799abe3,worldX,worldZ,14);
+   if (cover>.72-.22*patch) return 'snow';
+   if (surface) {
+     const dx=surface.heightAt(worldX+1,worldZ)-surface.heightAt(worldX-1,worldZ);
+     const dz=surface.heightAt(worldX,worldZ+1)-surface.heightAt(worldX,worldZ-1);
+     if (dx*dx+dz*dz>1.3) return 'gravel';
+   }
+   if (rain>.65 && patch<.12) return 'mud';
+   return patch>.035 ? 'grass' : 'earth';
  }
  function drawRelief(map) {
    relief.geometry.dispose();
    relief.geometry=new T.BufferGeometry();
    relief.visible=Boolean(surface);
+   water.geometry.dispose();
+   water.geometry=new T.BufferGeometry();
+   const river=surface?.river;
+   water.visible=Boolean(river) && !showElevation;
    if (!surface) return;
    const {heights,pace,columns,rows,spacing,halfWidth,halfDepth}=surface;
    // Each texel records one movement cell. The shader softens the mask at cell boundaries.
@@ -843,7 +1200,13 @@ export function battlefield(canvas,{header,reserves}){
    blockedTerrain.needsUpdate=true;
    elevationColors.uniforms.terrainSize.value.set(2*halfWidth,2*halfDepth);
    const positions=[], uvs=[], shades=[], indices=[];
+   const waterPositions=[];
+   // The relief and the water mesh share the same shoreline, including partially submerged tiles.
+   const waterDepths=new Float32Array(heights.length);
+   if (river) for (const index of river.triangles) waterDepths[index]=river.level-heights[index];
+   const waterDepth=new T.BufferAttribute(waterDepths,1);
    const low=new T.Color('#ffffff'), high=new T.Color('#dad4a7'), shade=new T.Color(), tint=new T.Color();
+   const silt=new T.Color('#bda987');
    const meadowTint=layoutVegetation.meadow, noiseSeed=map.seed^0x7d42ee6b;
    for (let row=0;row<rows;row++) {
      for (let column=0;column<columns;column++) {
@@ -856,6 +1219,11 @@ export function battlefield(canvas,{header,reserves}){
        if (map.relief && !onBattlefieldWorld(map,x,z,2)) {
          shade.multiply(tint.copy(forestTint).lerp(low,onBattlefieldWorld(map,x,z,-3) ? .45 : 0));
        }
+       if (river) {
+         const shore=1-T.MathUtils.smoothstep(river.banks[index],-.8,2.4);
+         shade.multiply(tint.copy(low).lerp(silt,.78*shore));
+         waterPositions.push(x,river.level,z);
+       }
        shades.push(shade.r,shade.g,shade.b);
        if (column===columns-1 || row===rows-1) continue;
        const b=index+1, c=index+columns, d=c+1;
@@ -866,8 +1234,16 @@ export function battlefield(canvas,{header,reserves}){
    relief.geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
    relief.geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
    relief.geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+   relief.geometry.setAttribute('waterDepth',waterDepth);
    relief.geometry.setIndex(indices);
    relief.geometry.computeVertexNormals();
+   if (river) {
+     water.geometry.setAttribute('position',new T.Float32BufferAttribute(waterPositions,3));
+     water.geometry.setAttribute('waterDepth',waterDepth);
+     water.geometry.setAttribute('riverFlow',new T.BufferAttribute(riverFlowAttributes(river,surface),4));
+     water.geometry.setIndex(river.triangles);
+     water.geometry.computeVertexNormals();
+   }
  }
  grass.repeat.set(W/24,H/24);
  grass.offset.set((1-grass.repeat.x)/2,(1-grass.repeat.y)/2);
@@ -912,6 +1288,7 @@ export function battlefield(canvas,{header,reserves}){
      const size=(.32+.46*litterRandom())*Math.sqrt(scale);
      const heading=litterRandom()*Math.PI*2, dx=size*Math.cos(heading), dz=size*Math.sin(heading);
      const color=litterPalette[Math.floor(litterRandom()*litterPalette.length)];
+     if (onRiverbed(surface?.river,cx,cz)) continue;
      const center=positions.length/3;
      positions.push(cx,(surface?.heightAt(cx,cz)??0)+.033,cz);
      colors.push(color.r,color.g,color.b);
@@ -969,6 +1346,7 @@ export function battlefield(canvas,{header,reserves}){
    // A single roll keeps the scatter and the tree's shape stable across seasons.
    const style=rand(), palette=Math.floor(style*9)%3, bark='#715136';
    const winter=layoutSeason==='winter';
+   if (weatherAudio?.available) audibleTrees.push({x,z,canopy:scale*(winter && style>=1/3 ? .23 : 1)});
    if (style<1/3 || !layoutSeason) {
      tile(x,y+.57*scale,z,.48*scale,1.15*scale,.48*scale,bark);
      const tiers=winter ? taperedWood : box;
@@ -1083,7 +1461,8 @@ export function battlefield(canvas,{header,reserves}){
    scatter(3,4,(x,z,site)=>{
      const {woodland}=cover(x,z), openLane=T.MathUtils.smoothstep(Math.abs(site.x),9,23);
      const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
-     if (rand()>=canopy**2*openLane || occupiedNear(x,z,2.3) || !clearOf(site,clearings,1.4)) return;
+     if (rand()>=canopy**2*openLane || occupiedNear(x,z,2.3) || !clearOf(site,clearings,1.4)
+       || onRiverbed(surface?.river,x,z,1.5)) return;
      markPlant(x,z);
      tree(x,z,.72+rand()*.62,map);
    });
@@ -1092,7 +1471,7 @@ export function battlefield(canvas,{header,reserves}){
      const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
      const brush=T.MathUtils.smoothstep(scrub,.15,.28);
      const amount=brush**2*(1-.5*canopy);
-     if (rand()>=amount || occupiedNear(x,z,1.65) || !clearOf(site,clearings,1)) return;
+     if (rand()>=amount || occupiedNear(x,z,1.65) || !clearOf(site,clearings,1) || onRiverbed(surface?.river,x,z,1)) return;
      markPlant(x,z);
      bush(x,z,.73+rand()*.64);
    });
@@ -1104,7 +1483,7 @@ export function battlefield(canvas,{header,reserves}){
      const meadow=T.MathUtils.smoothstep(perlin(noiseSeed^0xb2ba67e1,x,z,22),-.12,.27);
      const patch=meadowPatch(noiseSeed,x,z);
      const amount=.17+.16*meadow+.17*canopy+.07*brush+.72*patch;
-     if (rand()>=amount || occupiedNear(x,z,.8) || !clearOf(site,footprints,.3)) return;
+     if (rand()>=amount || occupiedNear(x,z,.8) || !clearOf(site,footprints,.3) || onRiverbed(surface?.river,x,z)) return;
      tufts.push({x,z,patch,scale:.77+.43*rand()+.39*patch,heading:rand()*Math.PI*2});
    });
    if (!tufts.length) return;
@@ -1164,6 +1543,7 @@ export function battlefield(canvas,{header,reserves}){
    }
  }
  function forest(outline,map) {
+   const river=surface?.river;
    for (let row=0;row<5;row++) {
      const spacing=row<2 ? 2.45 : 3.4;
      const margin=2.7+row*3.1;
@@ -1177,12 +1557,12 @@ export function battlefield(canvas,{header,reserves}){
            const drift=margin+rand()*(row===0 ? 2.8 : 3.5);
            const shift=(rand()-.5)*1.6;
            const tx=x+(dz*drift+dx*shift)/length, tz=z+(dz*shift-dx*drift)/length;
-           if (!onBattlefieldWorld(map,tx,tz,-1.5)) tree(tx,tz,.71+rand()*.82,map);
+           if (!onBattlefieldWorld(map,tx,tz,-1.5) && !onRiverbed(river,tx,tz,1)) tree(tx,tz,.71+rand()*.82,map);
          }
          if (row===0 && rand()<.78) {
            const drift=1.5+rand()*2.2;
            const tx=x+dz/length*drift, tz=z-dx/length*drift;
-           if (!onBattlefieldWorld(map,tx,tz,-.8)) borderDetail(tx,tz);
+           if (!onBattlefieldWorld(map,tx,tz,-.8) && !onRiverbed(river,tx,tz,.6)) borderDetail(tx,tz);
          }
          next+=spacing;
        }
@@ -1194,7 +1574,7 @@ export function battlefield(canvas,{header,reserves}){
      const drift=1.27+rand()*.65;
      for (let j=0;j<4;j++) {
        const tx=point.x*drift+rand()*7-3.5, tz=point.z*drift+rand()*7-3.5;
-       if (!onBattlefieldWorld(map,tx,tz,-1.5)) tree(tx,tz,.75+rand()*.63,map);
+       if (!onBattlefieldWorld(map,tx,tz,-1.5) && !onRiverbed(river,tx,tz,1)) tree(tx,tz,.75+rand()*.63,map);
      }
    }
  }
@@ -1216,27 +1596,53 @@ export function battlefield(canvas,{header,reserves}){
  }
  const dummy=new T.Object3D();
  const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
- const troopShapes=new Map(), troopBatches=new Map(), worldPart=new T.Matrix4();
+ const troopShapes=new Map(), troopBatches=new Map(), troopPoses=new Map();
+ let troopFrame=0;
+ let troopTime, troopTimeAt, troopAnimationTime;
  const selectedPaint=new T.MeshBasicMaterial({color:'#fff1ab'});
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
  const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
  const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
- const effects=battlefieldEffects(renderer,targetPaint.color,lighting,snowCover,windTime);
+ const effects=battlefieldEffects(renderer,targetPaint.color,lighting,snowCover,windTime,lightGraphics);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
  function troopPart(geometry,material,parent=arena) {
    const key=geometry.id+':'+material.id;
-   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,parent,matrices:[],count:0});
+   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,parent,slots:[],count:0,firstChanged:Infinity,lastChanged:0});
    return troopBatches.get(key);
  }
- function addTroopPart(batch,transform) {
+ const teamRings=teamRingPaint.map(paint=>troopPart(teamRing,paint));
+ function addTroopPart(batch,transform,local,revision) {
    const index=batch.count++;
-   if (!batch.matrices[index]) batch.matrices[index]=new T.Matrix4();
-   batch.matrices[index].copy(transform);
+   const slot=batch.slots[index]??={matrix:new T.Matrix4()};
+   if (slot.transform===transform && slot.local===local && slot.revision===revision) return;
+   slot.transform=transform;
+   slot.local=local;
+   slot.revision=revision;
+   if (local) slot.matrix.multiplyMatrices(transform,local);
+   else slot.matrix.copy(transform);
+   batch.firstChanged=Math.min(batch.firstChanged,index);
+   batch.lastChanged=index+1;
  }
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
- function drawTroops(s,side,preview) {
-   for (const batch of troopBatches.values()) batch.count=0;
+ function drawTroops(s,side,preview,terrainChanged,now) {
+   troopFrame++;
+   if (s.time<troopTime) {
+     troopPoses.clear();
+     troopAnimationTime=s.time;
+   }
+   if (s.time!==troopTime) {
+     troopTime=s.time;
+     troopTimeAt=now;
+   }
+   // Keep the gait smooth between host ticks and stop it when the match clock stops.
+   troopAnimationTime=Math.max(troopAnimationTime??s.time,s.time+Math.min(now-troopTimeAt,.05));
+   const reduce=reducedMotion.matches;
+   for (const batch of troopBatches.values()) {
+     batch.count=0;
+     batch.firstChanged=Infinity;
+     batch.lastChanged=0;
+   }
    const focus=new Set();
    if (s.winner===null) for (const unit of s.units) {
      if (unit.team===side && unit.hp>0 && unit.order==='focus') focus.add(unit.destination);
@@ -1244,37 +1650,90 @@ export function battlefield(canvas,{header,reserves}){
    let outlined=false;
    for (const unit of s.units) {
      const role=unit.militia ? 'militia' : unit.role;
-     const key=[unit.team,unit.type,unit.hold,role,unit.planted].join('|');
+     const mounted=unit.type==='cavalry';
+     const key=[unit.team,unit.type,unit.hold,role].join('|');
      if (!troopShapes.has(key)) {
-       const model=soldierModel(unit.team,unit.type,unit.hold,role,unit.planted);
-       troopShapes.set(key,model.children.map(part=>{
-         part.updateMatrix();
-         return {matrix:part.matrix,batch:troopPart(part.geometry,part.material)};
-       }));
+       const {figure,rig}=troopModel(unit.team,unit.type,unit.hold,role);
+       const parts=[], joints=[], indices=new Map();
+       figure.traverse(part=>{
+         if (part===figure) return;
+         const parent=indices.get(part.parent);
+         if (part.isMesh) {
+           part.updateMatrix();
+           parts.push({matrix:part.matrix,batch:troopPart(part.geometry,part.material),joint:parent});
+         } else {
+           indices.set(part,joints.length);
+           joints.push({part,parent});
+         }
+       });
+       troopShapes.set(key,{parts,joints,rig});
      }
-     const stationary=(unit.hold && unit.escort===undefined)||unit.planting||unit.order==='guard'||unit.order==='waiting';
-     const bob=stationary || reducedMotion.matches ? 0 : .055*Math.abs(Math.sin(s.time*9+unit.id));
-     const height=groundY(unit.x,unit.z);
-     dummy.position.set(unit.x,height+.12+bob,unit.z);
-     dummy.rotation.set(unit.hit>.67?.15:0,unit.heading,0);
-     dummy.scale.set(1,1,1);
-     dummy.updateMatrix();
+     const shape=troopShapes.get(key);
+     const {parts,joints,rig}=shape;
+     let pose=troopPoses.get(unit.id);
+     if (!pose) {
+       pose={body:new T.Matrix4(),ring:new T.Matrix4(),teamRing:new T.Matrix4(),revision:0,positionRevision:0};
+       troopPoses.set(unit.id,pose);
+     }
+     pose.frame=troopFrame;
+     const animated=advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted);
+     const bob=mounted ? pose.gait*(.08+.08*Math.cos(pose.phase)) : 0;
+     const tilt=mounted ? .10*pose.gait*Math.sin(pose.phase) : 0;
+     const moved=terrainChanged || unit.x!==pose.x || unit.z!==pose.z || unit.type!==pose.type;
+     if (moved) {
+       const {x,z,type}=unit;
+       pose.x=x;
+       pose.z=z;
+       pose.type=type;
+       pose.height=groundY(x,z);
+       pose.ring.makeTranslation(x,pose.height+.125,z);
+       const radius=troops[type].radius+.4;
+       // Follow the local slope while keeping the ring circular from above.
+       const riseX=(groundY(x+radius,z)-groundY(x-radius,z))/2;
+       const riseZ=(groundY(x,z+radius)-groundY(x,z-radius))/2;
+       pose.teamRing.set(radius,0,0,x, riseX,1,riseZ,pose.height+.16, 0,0,radius,z, 0,0,0,1);
+       pose.positionRevision++;
+     }
+     const bodyChanged=moved || unit.heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
+     if (bodyChanged) {
+       pose.heading=unit.heading;
+       pose.tilt=tilt;
+       pose.bob=bob;
+       dummy.position.set(unit.x,pose.height+.12+bob,unit.z);
+       dummy.rotation.set(tilt,unit.heading,0,'YXZ');
+       dummy.scale.set(1,1,1);
+       dummy.updateMatrix();
+       pose.body.copy(dummy.matrix);
+     }
+     if (animated || bodyChanged || pose.shape!==shape) {
+       if (mounted) poseCavalry(rig,pose);
+       else poseFootTroop(rig,pose,role);
+       const matrices=pose.joints??=[];
+       for (let index=0;index<joints.length;index++) {
+         const {part,parent}=joints[index];
+         part.updateMatrix();
+         (matrices[index]??=new T.Matrix4()).multiplyMatrices(matrices[parent]??pose.body,part.matrix);
+       }
+       pose.revision++;
+     }
+     pose.shape=shape;
      const enemy=unit.team!==side && (focus.has(rallySquadKey(unit)) || (preview.enemy && sameTroopGroup(unit,preview.enemy)));
      const mask=enemy ? enemyMask : preview.hoveredSquad && sameTroopGroup(unit,preview.hoveredSquad) ? hoverMask : null;
-     for (const {batch,matrix} of troopShapes.get(key)) {
-       worldPart.multiplyMatrices(dummy.matrix,matrix);
-       addTroopPart(batch,worldPart);
+     for (const {batch,matrix,joint} of parts) {
+       const transform=joint===undefined ? pose.body : pose.joints[joint];
+       addTroopPart(batch,transform,matrix,pose.revision);
        if (mask && batch.geometry!==holdRing) {
-         addTroopPart(troopPart(batch.geometry,mask,maskArena),worldPart);
+         addTroopPart(troopPart(batch.geometry,mask,maskArena),transform,matrix,pose.revision);
          outlined=true;
        }
      }
+     addTroopPart(teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
      if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
        || preview.movementSquads?.has(unit.squad) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
-       worldPart.makeTranslation(unit.x,height+.125,unit.z);
-       addTroopPart(troopPart(holdRing,selectedPaint),worldPart);
+       addTroopPart(troopPart(holdRing,selectedPaint),pose.ring,undefined,pose.positionRevision);
      }
    }
+   for (const [id,pose] of troopPoses) if (pose.frame!==troopFrame) troopPoses.delete(id);
    for (const batch of troopBatches.values()) {
      if (!batch.count) {
        if (batch.mesh) batch.mesh.count=0;
@@ -1286,12 +1745,21 @@ export function battlefield(canvas,{header,reserves}){
        batch.mesh=new T.InstancedMesh(batch.geometry,batch.material,batch.capacity);
        batch.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
        batch.mesh.frustumCulled=false;
-       if (batch.parent===arena && batch.geometry!==holdRing) batch.mesh.castShadow=batch.mesh.receiveShadow=true;
+       if (batch.parent===arena && batch.geometry!==holdRing && batch.geometry!==teamRing) {
+         batch.mesh.castShadow=batch.mesh.receiveShadow=true;
+       }
        batch.parent.add(batch.mesh);
+       batch.firstChanged=0;
+       batch.lastChanged=batch.count;
      }
      batch.mesh.count=batch.count;
-     for (let i=0;i<batch.count;i++) batch.mesh.setMatrixAt(i,batch.matrices[i]);
-     batch.mesh.instanceMatrix.needsUpdate=true;
+     if (batch.firstChanged<batch.lastChanged) {
+       for (let i=batch.firstChanged;i<batch.lastChanged;i++) batch.mesh.setMatrixAt(i,batch.slots[i].matrix);
+       const attribute=batch.mesh.instanceMatrix;
+       attribute.clearUpdateRanges();
+       attribute.addUpdateRange(batch.firstChanged*attribute.itemSize,(batch.lastChanged-batch.firstChanged)*attribute.itemSize);
+       attribute.needsUpdate=true;
+     }
    }
    return outlined;
  }
@@ -1480,12 +1948,13 @@ export function battlefield(canvas,{header,reserves}){
    for (let i=0;i+1<edges.length;i+=2) spans.push([edges[i],edges[i+1]]);
    return spans;
  }
- let layoutSeed=null, layoutRelief, layoutSeason, layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
+ let layoutSeed=null, layoutRelief, layoutRiverbeds, layoutSeason, layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
  let layoutVegetation=defaultVegetation;
  function drawLayout(s) {
-   if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutSeason===s.season) return false;
+   if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutRiverbeds===s.map?.riverbeds && layoutSeason===s.season) return false;
    layoutSeed=s.map?.seed;
    layoutRelief=s.map?.relief;
+   layoutRiverbeds=s.map?.riverbeds;
    layoutSeason=s.season;
    layoutVegetation=vegetationPalettes.get(layoutSeason)??defaultVegetation;
    arena.rotation.y=maskArena.rotation.y=s.map?.angle??0;
@@ -1518,6 +1987,7 @@ export function battlefield(canvas,{header,reserves}){
      for (let i=0;i<vertices.count;i++) uv.setXY(i,vertices.getX(i)/layoutWidth+.5,.5-vertices.getZ(i)/layoutDepth);
    }
    drawRelief(s.map);
+   audibleTrees.length=0;
    meadowBatches.length=0;
    effects.flowerPixels.geometry.dispose();
    effects.flowerPixels.geometry=new T.BufferGeometry();
@@ -1886,8 +2356,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    ray.setFromCamera(focusPoint.set(0,focusY),camera);
    const ground=pickGround();
    if (ground) {
-     effects.setFocusPlane(ground,facing===1 ? -1 : 1,focusRange/zoom);
+     const sideSign=facing===1 ? -1 : 1;
+     effects.setFocusPlane(ground,sideSign,focusRange/zoom);
      meadowFocus.copy(ground);
+     weatherAudio?.setListener(ground,sideSign,zoom,audibleTrees,halfWidth/zoom,surface?.river);
    }
    meadowViewDirty=true;
  }
@@ -1912,6 +2384,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    precipitation.resize(2*halfWidth+24,terrainDepth);
    const distance=terrainDepth+10;
    camera.position.set(0,distance*groundProjection,(side===1?-1:1)*distance*depthProjection);
+   riverLighting.riverView.value.copy(camera.position).normalize();
    camera.lookAt(0,0,0);
    camera.far=distance*2;
    camera.updateMatrixWorld();
@@ -1952,6 +2425,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  let lightTime, lightSeed, lightStart, lightWeather;
  let stormStartedAt, lightningTimeline, lightningStrike, lightningStroke, lightningPower=0;
  let showElevation=false;
+ function lightningPosition({x,height,z}) {
+   return {x:x*layoutWidth/2,y:MAX_TERRAIN_HEIGHT+height*Math.hypot(layoutWidth,layoutDepth)/2,z:z*layoutDepth/2};
+ }
+ function soundStrike(source,age) {
+   weatherAudio?.thunder(lightningPosition(source),age);
+ }
  return {draw(s,side,preview={},selection){
    const changed=drawLayout(s);
    if (side!==facing || changed) {
@@ -1965,14 +2444,15 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    drawOrderRoutes(s,side);
    drawPreview(s,preview);
    drawRallies(s,side);
-   const outlined=drawTroops(s,side,preview);
+   const now=performance.now()/1000;
+   const outlined=drawTroops(s,side,preview,changed,now);
    drawArrows(s);
    drawInspection(selection,s.units);
    const walls=s.barricades?.length??0;
    const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
    const timeRewound=s.time<shadowTime;
-   const now=performance.now()/1000;
    windTime.value=now;
+   riverLighting.riverTime.value=reducedMotion.matches ? 0 : now;
    const targetWeather=weatherLooks[s.weather?.kind]??clearWeather;
    if (changed || s.time<lightTime) {
      const openingWeather=s.weather?.since===0 ? weatherLooks[s.weather.previousKind]??targetWeather : targetWeather;
@@ -1980,6 +2460,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      stormStartedAt=undefined;
    }
    const blendedWeather=weatherBlend.draw(targetWeather,now);
+   weatherAudio?.setWeather(blendedWeather.rain,blendedWeather.stormRain,windTime.value);
+   const cover=snowCoverAt(s);
+   weatherAudio?.updateBattleAudio(s,(x,z)=>footstepSurface(x,z,cover,blendedWeather.rain));
    const weather=showElevation ? clearWeather : blendedWeather;
    if (s.weather?.kind!=='thunderstorm') stormStartedAt=undefined;
    else if (stormStartedAt===undefined) {
@@ -1989,13 +2472,14 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      lightningStrike=undefined;
    }
    lightning.visible=stormStartedAt!==undefined && !showElevation && !reducedMotion.matches;
-   const flash=lightning.visible ? lightningTimeline(now-stormStartedAt) : null;
+   const stroke=stormStartedAt!==undefined ? lightningTimeline(now-stormStartedAt,soundStrike) : null;
+   const flash=lightning.visible ? stroke : null;
    const newStrike=flash && flash.strike!==lightningStrike;
    if (newStrike) {
      lightningStrike=flash.strike;
-     const {x,height,z}=flash.source;
      const mapRadius=Math.hypot(layoutWidth,layoutDepth)/2;
-     lightning.position.set(x*layoutWidth/2,MAX_TERRAIN_HEIGHT+height*mapRadius,z*layoutDepth/2);
+     const {x,y,z}=lightningPosition(flash.source);
+     lightning.position.set(x,y,z);
      lightning.shadow.camera.far=4*mapRadius;
      lightning.shadow.camera.updateProjectionMatrix();
      // Keep light intensity comparable across maps with different source distances.
@@ -2003,8 +2487,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
    lightning.intensity=lightningPower*(flash?.intensity??0);
    if (changed || s.time!==lightTime || newLightStart || weather!==lightWeather || (!showElevation && weatherBlend.active)) {
-     lighting.update(s,weather);
-     precipitation.setLight(lighting.ambientTint);
+     const daylight=lighting.update(s,weather);
+     riverLighting.riverSun.value.copy(sun.position).normalize();
+     riverLighting.riverSunlight.value.copy(sun.color).multiplyScalar(sun.intensity/2.35*(1-.65*weather.cloudCover));
+     precipitation.setLight(lighting.ambientTint,daylight);
      lightTime=s.time;
      lightSeed=s.map?.seed;
      lightStart=s.dayStart;
@@ -2025,7 +2511,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
    lightningStroke=flash?.stroke;
    renderer.setClearColor(showElevation ? lowElevationColor : lighting.backdrop);
-   const cover=snowCoverAt(s);
    // Keep the ground bare while the console rounds the cover down to 0%.
    snowCover.value=showElevation || Math.round(cover*100)===0 ? 0 : cover;
    effects.setWeather(weather,sun,s.map?.seed);
@@ -2035,6 +2520,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  setElevationVisible(visible){
    showElevation=visible;
    relief.material=visible ? elevationColors : naturalTerrain;
+   water.visible=!visible && Boolean(surface?.river);
    clearing.material=visible ? elevationBackdrop : naturalClearing;
    outside.material=visible ? elevationBackdrop : naturalOutside;
    scenery.visible=!visible;

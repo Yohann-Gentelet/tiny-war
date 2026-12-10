@@ -1,3 +1,5 @@
+import {riverCandidates,shapeRiverTiles,submergedRiverTriangles} from './rivers.js?v=river-reflections1';
+
 export const W = 180, H = 120;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
 export const TOWER_RADIUS = 5, TOWER_SPAWN_RADIUS = 6;
@@ -19,7 +21,7 @@ export const towerBuildingX = (map,x) => x+Math.sign(x)*2.8*towerScale(map);
 export const MAX_TERRAIN_HEIGHT = 20;
 
 const elevationSpacing=2;
-const elevationHalfWidth=W+44, elevationHalfDepth=H+44;
+const elevationHalfWidth=W+64, elevationHalfDepth=H+64;
 const elevationColumns=2*elevationHalfWidth/elevationSpacing+1, elevationRows=2*elevationHalfDepth/elevationSpacing+1;
 const maxNeighborRise=.5;
 export const CLIFF_RISE = 3;
@@ -220,6 +222,74 @@ function fillLegacyTerraces(map,heights) {
   }
 }
 
+function slowRowRanges(pace) {
+  const stride=elevationColumns-1;
+  const rows=[];
+  for (let row=0;row<elevationRows-1;row++) {
+    let first=stride, last=-1;
+    for (let column=0;column<stride;column++) {
+      if (pace[row*stride+column]===1) continue;
+      first=Math.min(first,column);
+      last=column;
+    }
+    rows.push({first,last});
+  }
+  return rows;
+}
+
+function heightOnGrid(heights,x,z,outside=0) {
+  const gx=(x+elevationHalfWidth)/elevationSpacing, gz=(z+elevationHalfDepth)/elevationSpacing;
+  const column=Math.floor(gx), row=Math.floor(gz);
+  if (column<0 || row<0 || column>=elevationColumns-1 || row>=elevationRows-1) return outside;
+  const dx=gx-column, dz=gz-row, index=row*elevationColumns+column;
+  const a=heights[index], b=heights[index+1], c=heights[index+elevationColumns], d=heights[index+elevationColumns+1];
+  // Interpolate on the same two triangles used to draw each square.
+  if (dx+dz<=1) return a+(b-a)*dx+(c-a)*dz;
+  return d+(c-d)*(1-dx)+(b-d)*(1-dz);
+}
+
+function fillRiverLandforms(map,surface) {
+  const {heights,pace}=surface;
+  const landmarks=[-1,1].flatMap(side=>[
+    {...rotateBattlefieldPoint(0,side*map.castleDepth,map.angle),radius:5*castleScale(map)},
+    {...rotateBattlefieldPoint(towerBuildingX(map,side*map.towerX),side*map.towerZ,map.angle),radius:2.7*towerScale(map)}
+  ]);
+  const candidates=riverCandidates(map.seed,{
+    halfWidth:surface.halfWidth,halfDepth:surface.halfDepth,
+    shoreline(heading) {
+      const x=Math.cos(heading), z=Math.sin(heading);
+      const scale=extent(borderProfile(map),x,z);
+      return {x:x*W/scale,z:z*H/scale};
+    },
+    contains:(x,z,margin)=>surface.heightAt(x,z)>=1 && onBattlefieldWorld(map,x,z,margin),
+    onField:(x,z)=>onBattlefieldWorld(map,x,z),
+    heightAt:surface.heightAt,
+    landmarks
+  });
+  let graded;
+  for (const river of candidates) {
+    const {bed,banks}=shapeRiverTiles(river,surface);
+    graded??=new Float32Array(pace.length);
+    gradeLandforms(bed,graded);
+    const stride=elevationColumns-1;
+    if (graded.some((speed,index)=>{
+      if (speed || !pace[index]) return false;
+      const x=(index%stride+.5)*elevationSpacing-elevationHalfWidth;
+      const z=(Math.floor(index/stride)+.5)*elevationSpacing-elevationHalfDepth;
+      return onBattlefieldWorld(map,x,z,1.5);
+    })) continue;
+    const bankAt=(x,z)=>heightOnGrid(banks,x,z,Infinity);
+    if (river.paths.some(path=>path.slice(1,-1).some(({x,z})=>heightOnGrid(bed,x,z)>=river.level))) continue;
+    heights.set(bed);
+    pace.set(graded);
+    surface.slowRows=slowRowRanges(pace);
+    const triangles=submergedRiverTriangles(surface,banks,river.level);
+    surface.river={...river,banks,bankAt,triangles,
+      depthAt:(x,z)=>bankAt(x,z)<.7 ? Math.max(0,river.level-heightOnGrid(heights,x,z)) : 0};
+    return;
+  }
+}
+
 export function battlefieldElevation(map) {
   if (!map) return null;
   if (elevations.has(map)) return elevations.get(map);
@@ -228,47 +298,37 @@ export function battlefieldElevation(map) {
   else fillLegacyTerraces(map,heights);
   const stride=elevationColumns-1;
   const pace=new Float32Array(stride*(elevationRows-1)).fill(1);
-  const slowRows=[];
   if (map.relief) {
     gradeLandforms(heights,pace);
     keepLandformsConnected(map,heights,pace);
-    for (let row=0;row<elevationRows-1;row++) {
-      let first=stride, last=-1;
-      for (let column=0;column<stride;column++) {
-        if (pace[row*stride+column]===1) continue;
-        first=Math.min(first,column);
-        last=column;
-      }
-      slowRows.push({first,last});
-    }
   }
   const surface={
-    heights, pace, slowRows, spacing:elevationSpacing, columns:elevationColumns, rows:elevationRows,
+    heights, pace, slowRows:map.relief ? slowRowRanges(pace) : [],
+    spacing:elevationSpacing, columns:elevationColumns, rows:elevationRows,
     halfWidth:elevationHalfWidth, halfDepth:elevationHalfDepth,
-    heightAt(x,z) {
-      const gx=(x+elevationHalfWidth)/elevationSpacing, gz=(z+elevationHalfDepth)/elevationSpacing;
-      const column=Math.floor(gx), row=Math.floor(gz);
-      if (column<0 || row<0 || column>=elevationColumns-1 || row>=elevationRows-1) return 0;
-      const dx=gx-column, dz=gz-row, index=row*elevationColumns+column;
-      const a=heights[index], b=heights[index+1], c=heights[index+elevationColumns], d=heights[index+elevationColumns+1];
-      // Interpolate on the same two triangles used to draw each square.
-      if (dx+dz<=1) return a+(b-a)*dx+(c-a)*dz;
-      return d+(c-d)*(1-dx)+(b-d)*(1-dz);
-    }
+    heightAt:(x,z)=>heightOnGrid(heights,x,z)
   };
+  if (map.relief && map.riverbeds) fillRiverLandforms(map,surface);
   elevations.set(map,surface);
   return surface;
 }
 
 function gridPoint(map,point) {
-  const world=rotateBattlefieldPoint(point.x,point.z,map.angle);
-  return {x:(world.x+elevationHalfWidth)/elevationSpacing,z:(world.z+elevationHalfDepth)/elevationSpacing};
+  return worldGridPoint(rotateBattlefieldPoint(point.x,point.z,map.angle));
+}
+
+function worldGridPoint({x,z}) {
+  return {x:(x+elevationHalfWidth)/elevationSpacing,z:(z+elevationHalfDepth)/elevationSpacing};
 }
 
 export function elevationPace(map,from,to=from,radius=0) {
   if (!map?.relief) return 1;
   const {pace,slowRows}=battlefieldElevation(map);
   const a=gridPoint(map,from), b=from===to ? a : gridPoint(map,to);
+  return sweepPace(pace,slowRows,a,b,radius);
+}
+
+function sweepPace(pace,slowRows,a,b,radius) {
   const clearance=radius/elevationSpacing;
   const near=Math.min(a.z,b.z)-clearance, far=Math.max(a.z,b.z)+clearance;
   const start=a.z<=b.z ? a : b, end=start===a ? b : a;
@@ -479,7 +539,7 @@ export function generateMap(seed) {
   const random=seededRandom(seed);
   // Only gameplay coordinates rotate. The field outline stays in world coordinates.
   const angle=(random()-.5)*Math.PI*.65;
-  const map={seed,angle,relief:4};
+  const map={seed,angle,relief:4,riverbeds:true};
   const sides=[-1,1];
   const reach=Math.hypot(2*W,2*H);
   const castleLimit=Math.min(...sides.map(side=>Math.abs(clampToBattlefield(map,0,side*reach,4).z)));

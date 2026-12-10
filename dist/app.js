@@ -1,20 +1,27 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=storm-forecast1';
+  previewFormationResize} from './game.js?v=combat-audio1-river-reflections1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=field-growth1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=storm-forecast1';
-import {battlefield} from './art.js?v=storm-forecast1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=duel-performance1-river-reflections1';
+import {battlefield} from './art.js?v=wind-waves1-river-reflections1-channel-flow1-river-snow1-stereo-pan1-unit-rings1-low-poly-troops1-cavalry-animation2-infantry-animation2-militia1-river-audio1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=wind-waves1-stereo-pan1-arrow-whistle2-river-audio1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=storm-forecast1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=duel-performance1-river-reflections1-knight1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=ai-teams1';
-import {createGuestPlayback} from './guest-playback.js?v=guest-motion1';
-import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=field-growth1';
+import {createOpponent} from './opponent.js?v=duel-performance1-river-reflections1';
+import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
+import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
+import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
+const settings=el('settings'), audioSettings=el('audio-settings');
+const muteSound=audioSettings.querySelector('input[name="muted"]');
+const volumeSliders=[...audioSettings.querySelectorAll('input[type="range"]')];
+const audioSettingsKey='tiny-war-audio';
+const audioSettingsVersion=2;
 const zoomIn = el('zoom-in'), zoomOut = el('zoom-out'), zoomReset = el('zoom-reset');
 const elevationToggle = el('show-elevation'), elevationLegend = el('elevation-legend');
 const tooltip = el('troop-stats');
@@ -40,8 +47,11 @@ const newMatch = () => team===0 ? create({mapSeed:Math.floor(Math.random()*2**32
 let game = newMatch(), send, inviteLink, disconnectReason, ended = false;
 let view = game;
 const guestPlayback = team===1 ? createGuestPlayback() : null;
+const stateSender = team===0 ? createStateSender() : null;
+const stateReceiver = team===1 ? createStateReceiver() : null;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
+let soundUntil=Infinity;
 let selected = null;
 let squadSelection = null, dragPointer = null;
 let aim=null, touchAim=false, boardPointerType='', holdArchers=true;
@@ -54,6 +64,7 @@ const linkSelected=el('link-selected'), unlinkSelected=el('unlink-selected');
 const fieldSquadActions=el('field-squad-actions'), linkField=el('link-field');
 let ready=false, handshake, round=0, orderSerial=0, processGuestOrder=hostOrders(1,round);
 const pendingOrders=new Map();
+const weatherAudio=createWeatherAudio();
 let previewKey, previewValue;
 let opponent = null;
 const playing = () => Boolean(opponent || ready);
@@ -117,7 +128,7 @@ const houses = village(el('houses'),{
   onSpecialize:(type,role)=>issue('specialize',{troop:type,role})
 });
 try {
-  renderer = battlefield(board,{header:document.querySelector('.match-hud'),reserves:el('village')});
+  renderer = battlefield(board,{header:document.querySelector('.match-hud'),reserves:el('village'),weatherAudio});
 } catch { /* Display a rendering error in the lobby. */ }
 el('map-controls').hidden = !renderer;
 elevationLegend.style.setProperty('--elevation-colors',elevationRamp.join(','));
@@ -232,6 +243,7 @@ function resetControls() {
   cancelFieldOrder();
 }
 function dialog(title, description) {
+  settings.close();
   hoverPointer = null;
   clearAim();
   endGesture();
@@ -252,6 +264,25 @@ function action(label, run) {
   };
   actions.append(b);
 }
+function settingsAction() {
+  if (!weatherAudio.available) return;
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent='Settings';
+  button.setAttribute('aria-haspopup','dialog');
+  button.onclick=()=>settings.showModal();
+  actions.append(button);
+}
+function applyAudioSettings() {
+  const levels=Object.fromEntries(volumeSliders.map(slider=>{
+    const percent=slider.value+'%';
+    slider.previousElementSibling.value=percent;
+    slider.setAttribute('aria-valuetext',percent);
+    return [slider.name,slider.valueAsNumber/100];
+  }));
+  weatherAudio.setVolumes(levels);
+  return levels;
+}
 function lobby() {
   dialog(inviteId ? 'Join castle duel' : 'Choose your opponent', inviteId
     ? 'Command the red castle on this device. The duel begins when both players connect.'
@@ -261,6 +292,7 @@ function lobby() {
     return;
   }
   if (!inviteId) action('Play against AI', startSolo);
+  settingsAction();
   if (!window.RTCPeerConnection) {
     el('mdesc').textContent = inviteId ? 'Joining a room requires WebRTC.' : 'Play against the AI on this device. Multiplayer requires WebRTC.';
     return;
@@ -328,6 +360,11 @@ function versionMismatch() {
 }
 function reset() {
   view = game = newMatch();
+  settings.close();
+  weatherAudio.reset();
+  soundUntil=Infinity;
+  stateSender?.reset();
+  stateReceiver?.reset();
   guestPlayback?.reset();
   resetControls();
   noteUntil = 0;
@@ -368,12 +405,13 @@ function receive(msg) {
       ready=true;
       clearTimeout(handshake);
       el('players').textContent=names[team]+' · Connected';
+      settings.close();
       menu.close();
     }
     return;
   }
   if (!ready) {
-    if (msg.type==='state') versionMismatch();
+    if (msg.type==='state' || msg.type==='state-delta') versionMismatch();
     return;
   }
   if (team===0 && msg.type==='order') {
@@ -383,11 +421,14 @@ function receive(msg) {
       send(reply);
     }
   }
-  if (team===1 && msg.type==='state' && msg.round===round) {
-    if (!Array.isArray(msg.game?.towers) || !Array.isArray(msg.game?.squads)
-      || !Array.isArray(msg.game?.recruitPoints)) return versionMismatch();
-    game = msg.game;
-    guestPlayback.push(game);
+  if (team===1 && (msg.type==='state' || msg.type==='state-delta') && msg.round===round) {
+    if (msg.type==='state' && (!Array.isArray(msg.game?.towers) || !Array.isArray(msg.game?.squads)
+      || !Array.isArray(msg.game?.recruitPoints) || !Array.isArray(msg.game?.units))) return versionMismatch();
+    const state=stateReceiver.update(msg);
+    if (state) {
+      game=state;
+      guestPlayback.push(game);
+    }
   }
   if (team===1 && msg.type==='order-result' && msg.round===round && pendingOrders.has(msg.id)) {
     const {action,success,selection}=pendingOrders.get(msg.id);
@@ -405,7 +446,7 @@ function receive(msg) {
   }
 }
 function sendState() {
-  send({type:'state',round,game:snapshot(game)});
+  send(stateSender.update(round,snapshot(game)));
 }
 function pointAt(e) {
   return document.elementFromPoint(e.clientX,e.clientY)===board ? renderer.point(e) : null;
@@ -1078,6 +1119,7 @@ board.onclick=e=>{
   suppressClick=false;
 };
 window.addEventListener('keydown',e=>{
+  if (settings.open) return;
   if (e.key==='Escape') {
     hoverPointer=null;
     suppressClick=Boolean(gesture);
@@ -1128,6 +1170,7 @@ el('options').onclick = () => {
   if (game.winner !== null) return result();
   dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');
   action('Resume duel', () => menu.close());
+  settingsAction();
   action('Leave duel', () => location.assign(location.pathname));
 };
 let ticks = 0;
@@ -1181,7 +1224,8 @@ function updateField() {
   }
 }
 function frame(now) {
-  view = guestPlayback?.sample(now) ?? game;
+  const remoteView=guestPlayback?.sample(now);
+  view = remoteView ?? game;
   let squad=[], record;
   if (squadSelection) {
     const id=squadSelection.unit.squad;
@@ -1197,6 +1241,9 @@ function frame(now) {
   if (squadMode.getAttribute('aria-pressed')!==modePressed) squadMode.setAttribute('aria-pressed',modePressed);
   setLabel(squadMode,managingSquads ? 'Squad Management' : 'Normal Mode');
   const selection=updateSquadOrders();
+  // Give the final impact time to play on the same timeline the player is watching.
+  if (view.winner!==null && soundUntil===Infinity) soundUntil=now+350;
+  weatherAudio.setActive(playing() && (!guestPlayback || Boolean(remoteView)) && now<soundUntil && !muteSound.checked && !document.hidden);
   renderer?.draw(view,team,preview,selection);
   updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
@@ -1210,6 +1257,34 @@ function frame(now) {
   }
   if (playing() && game.winner !== null && !ended) result();
   requestAnimationFrame(frame);
+}
+if (renderer && weatherAudio.available) {
+  try {
+    const saved=JSON.parse(localStorage.getItem(audioSettingsKey));
+    muteSound.checked=saved?.muted===true;
+    for (const slider of volumeSliders) {
+      const level=saved?.levels?.[slider.name];
+      if (!Number.isFinite(level)) continue;
+      const scale=saved.version===audioSettingsVersion ? 1 : weatherVolumeScale[slider.name];
+      slider.value=String(Math.round(Math.min(1,Math.max(0,level/scale))*100));
+    }
+  } catch { /* Audio controls still work with browser storage disabled. */ }
+  applyAudioSettings();
+  audioSettings.addEventListener('input',()=>{
+    const levels=applyAudioSettings();
+    if (muteSound.checked) weatherAudio.setActive(false);
+    else weatherAudio.unlock();
+    try { localStorage.setItem(audioSettingsKey,JSON.stringify({version:audioSettingsVersion,muted:muteSound.checked,levels})); }
+    catch { /* Keep the current settings for this tab. */ }
+  });
+  function unlockAudio(event) {
+    if (event.isTrusted && !muteSound.checked) weatherAudio.unlock();
+  }
+  document.addEventListener('click',unlockAudio,{capture:true});
+  document.addEventListener('keydown',unlockAudio,{capture:true});
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) weatherAudio.setActive(false);
+  });
 }
 lobby();
 requestAnimationFrame(frame);
