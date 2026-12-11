@@ -110,6 +110,7 @@ export function setPassiveMode(enabled) {
   if (enabled) {
     game.passiveCombat=true;
     game.arrows=[];
+    game.stones=[];
   } else delete game.passiveCombat;
 }
 

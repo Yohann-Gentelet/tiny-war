@@ -135,9 +135,10 @@ function instrumentEngine(code) {
     b.stopped=true;`],
     ['      blocked.add(group);',`      probe?.group(group.squad.id,{reason:'relative-rank',unit:unit.id,other:other.id});
       blocked.add(group);`],
-    ['      position.accepted=accepted;',`      probe?.unit(unit,'accepted',accepted ? point(position) : point(unit));
-      if (!accepted) probe?.unit(unit,'refusal',unit.stagger>0 ? 'stagger' : 'relative-rank');
-      position.accepted=accepted;`],
+    [`    const accepted=!(unit.stagger>0) && !blockedRanks.has(membership.get(unit.id)?.group);`,
+      `    const accepted=!(unit.stagger>0) && !blockedRanks.has(membership.get(unit.id)?.group);
+    probe?.unit(unit,'accepted',accepted ? point(position) : point(unit));
+    if (!accepted) probe?.unit(unit,'refusal',unit.stagger>0 ? 'stagger' : 'relative-rank');`],
     ['  for (const unit of units) keepOnGround(s,unit);','  for (const unit of units) projectGround(s,unit);'],
     ['    for (const {unit} of candidates) keepOnGround(s,unit);','    for (const {unit} of candidates) projectGround(s,unit);'],
     ['            Object.assign(unit,unitPush);',

@@ -1,9 +1,9 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
-import {PIKE_SETUP} from './specializations.js?v=river-mounted1';
-import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=river-mounted1';
+import {isCrowdFormation} from './formations.js?v=catapult1';
+import {PIKE_SETUP} from './specializations.js?v=catapult1';
+import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=catapult1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,MAX_TERRAIN_HEIGHT,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
 import {onRiverbed} from './rivers.js?v=river-reflections1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
@@ -11,6 +11,7 @@ import {snowCoverAt} from './weather.js?v=storm-forecast1';
 import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=river-mounted1';
 import {createPrecipitation} from './precipitation.js?v=night-rain1-river-reflections1-river-snow1';
 import {wildflowerMix,wildflowerShapes} from './wildflowers.js?v=seasons8';
+import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from './catapult.js?v=catapult1';
 const box = new T.BoxGeometry();
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
@@ -24,6 +25,10 @@ const facePaint = new T.MeshLambertMaterial({color:'#d6aa79',flatShading:true});
 const horsePaint = new T.MeshLambertMaterial({color:'#704a36',flatShading:true});
 const manePaint = new T.MeshLambertMaterial({color:'#382820',flatShading:true});
 const round = new T.SphereGeometry(1, 12, 8);
+const wheelShape = new T.CylinderGeometry(1,1,1,12).rotateZ(Math.PI/2);
+const stoneShape = new T.DodecahedronGeometry(stoneRadius);
+const stonePaint = new T.MeshLambertMaterial({color:'#919088',flatShading:true});
+const ropePaint = new T.MeshLambertMaterial({color:'#c6a575'});
 
 const kettleHat = new T.LatheGeometry([
   [0,-.055],[.415,-.055],[.46,-.005],[.441,.045],
@@ -98,6 +103,7 @@ function troopModel(team,type,hold,role) {
     if (parent!==figure) parent.attach(pivot);
     return pivot;
   }
+  if (type==='catapult') return {figure,rig:catapultRig(team,part,joint)};
   if (type === 'cavalry') {
     const legs=[];
     const head=joint(0,.82,.32), tail=joint(0,.60,-.65);
@@ -221,7 +227,7 @@ function troopModel(team,type,hold,role) {
       part(box,-.18,.51,-.30,.46,.39,.29,timberPaint,torso);
       part(box,.42,.58,.33,.09,.77,.09,timberPaint,right).rotation.z=.28;
       part(box,.32,.96,.33,.38,.16,.22,metalPaint,right);
-    } else {
+    } else if (role!=='siegeCrew') {
       part(heaterShield,-.28,.55,.28,1.10,.97,1,knightSteel,left);
       part(heaterShield,-.28,.55,.325,.89,.79,1,paint,left);
       part(swordBlade,.47,.79,.24,1.12,.91,1,knightSteel,right).rotation.z=-.37;
@@ -230,6 +236,102 @@ function troopModel(team,type,hold,role) {
     }
   }
   return {figure,rig};
+}
+
+function catapultRig(team,part,joint) {
+  const wheels=[], crew=[];
+  for (const side of [-1,1]) {
+    const rail=side*.72;
+    part(box,rail,.42,0,.24,.23,2.38,timberPaint);
+    part(box,rail,.73,.11,.17,.73,.19,timberPaint).rotation.x=.67;
+    part(box,rail,.73,.55,.17,.73,.19,timberPaint).rotation.x=-.67;
+    part(box,side*.88,.60,0,.07,.07,2.22,knightDark);
+    for (const end of [-1,1]) {
+      const z=end*.78;
+      const wheel=joint(side*.94,.38,z);
+      wheels.push(wheel);
+      part(wheelShape,side*.94,.38,z,.18,.38,.38,knightDark,wheel);
+      part(wheelShape,side*1.034,.38,z,.025,.32,.32,timberPaint,wheel);
+      part(wheelShape,side*1.063,.38,z,.08,.102,.102,metalPaint,wheel);
+      for (let spoke=0;spoke<4;spoke++) {
+        part(box,side*1.054,.38,z,.033,.60,.056,ropePaint,wheel).rotation.x=spoke*Math.PI/4;
+      }
+
+      const pivot=joint(0,0,0);
+      const {figure,rig}=troopModel(team,'soldier',false,'siegeCrew');
+      pivot.add(figure);
+      figure.scale.setScalar(.78);
+      const loader=side<0 && end<0, cutter=side>0 && end<0;
+      const payload=loader ? new T.Mesh(stoneShape,stonePaint) : undefined;
+      if (payload) {
+        payload.position.set(0,.64,.38);
+        figure.add(payload);
+      }
+      if (cutter) {
+        const blade=new T.Mesh(swordBlade,knightSteel);
+        blade.position.set(.03,-.12,.16);
+        blade.scale.set(.55,.53,.52);
+        blade.rotation.x=-1.05;
+        rig.right.add(blade);
+      }
+      crew.push({side,end,pivot,rig,loader,cutter,payload});
+    }
+  }
+  for (const z of [-.78,.78]) part(wheelShape,0,.38,z,1.9,.095,.095,knightDark);
+  part(box,0,.49,0,1.34,.14,1.69,timberPaint);
+  part(box,0,.60,.68,1.37,.19,.29,soldierPaint[team]);
+  const {pivotHeight,pivotZ,stoneY,stoneZ}=siegeArm;
+  part(wheelShape,0,pivotHeight,pivotZ,1.63,.105,.105,knightDark);
+  const arm=joint(0,pivotHeight,pivotZ);
+  part(box,0,pivotHeight,pivotZ-.31,.19,.18,1.89,timberPaint,arm);
+  part(box,0,pivotHeight,pivotZ+.54,.47,.42,.29,knightDark,arm);
+  part(box,0,pivotHeight+.03,pivotZ+stoneZ,.53,.16,.50,timberPaint,arm);
+  for (const side of [-1,1]) part(box,side*.22,pivotHeight+.12,pivotZ+stoneZ,.09,.13,.51,metalPaint,arm);
+  const stone=joint(0,pivotHeight+stoneY,pivotZ+stoneZ,arm);
+  part(stoneShape,0,pivotHeight+stoneY,pivotZ+stoneZ,1,1,1,stonePaint,stone);
+  const ropeEnd=joint(.14,.59,-.76);
+  part(box,.14,1.09,-.76,.045,1,.045,ropePaint,ropeEnd);
+  return {wheels,crew,arm,stone,ropeEnd};
+}
+
+function poseCatapult({wheels,crew,arm,stone,ropeEnd},pose,unit,time,reducedMotion) {
+  const age=time-(unit.siegeAt??Infinity);
+  const {placed,cut,release,recoil,end}=siegeCycle;
+  const ease=(from,to)=>T.MathUtils.smoothstep(age,from,to);
+  const cycling=age>=0 && age<end;
+  const returning=ease(recoil,end);
+  const loaded=ease(.16,.71);
+  const swing=ease(cut,release), settling=ease(release,recoil+.18);
+  const rest=.48;
+  const {pivotHeight,pivotZ,stoneZ,releaseAngle}=siegeArm;
+  arm.rotation.x=cycling ? rest*(1-loaded)+releaseAngle*swing-(releaseAngle-rest)*settling : rest;
+  stone.scale.setScalar(cycling && age>=placed && age<release ? 1 : 0);
+  const ropeY=pivotHeight-stoneZ*Math.sin(arm.rotation.x);
+  const ropeZ=pivotZ+stoneZ*Math.cos(arm.rotation.x)+.20;
+  const dy=ropeY-ropeEnd.position.y, dz=ropeZ-ropeEnd.position.z;
+  ropeEnd.rotation.x=Math.atan2(dz,dy);
+  ropeEnd.scale.y=cycling && age>=cut ? 0 : Math.hypot(dy,dz);
+  for (const wheel of wheels) wheel.rotation.x=reducedMotion ? 0 : pose.roll;
+
+  const stepping=cycling ? (ease(0,.13)-ease(.28,.44)+ease(recoil,recoil+.12)-ease(end-.14,end))*.75 : pose.gait;
+  for (const {side,end:front,pivot,rig,loader,cutter,payload} of crew) {
+    const visit=ease(0,.43)*(1-returning);
+    pivot.position.set(T.MathUtils.lerp(side*1.27,side*(front>0 ? .98 : .69),visit),0,
+      T.MathUtils.lerp(front*.78,front>0 ? .23 : -1.26,visit));
+    const workHeading=front>0 ? -side*Math.PI/2 : -side*.8;
+    pivot.rotation.y=workHeading*visit;
+    poseFootTroop(rig,{gait:reducedMotion ? 0 : stepping,phase:pose.phase+front,
+      idle:0,strike:0,brace:0,attackAge:Infinity},'siegeCrew');
+    const pushing=(1-visit)*(cycling ? 0 : pose.gait);
+    const working=ease(.38,.57)*(1-ease(recoil,recoil+.2));
+    const cutting=cutter ? ease(cut-.16,cut)*(1-ease(cut,release+.07)) : 0;
+    const lifting=loader ? ease(.17,.43)*(1-ease(placed,placed+.11)) : 0;
+    const winding=front>0 && age<cut ? working*(reducedMotion ? .6 : .6+.35*Math.sin(23*age+side)) : 0;
+    rig.left.rotation.x-=.40*pushing+.67*lifting+.67*winding;
+    rig.right.rotation.x-=.44*pushing+.70*lifting+.85*winding+1.5*cutting;
+    rig.torso.rotation.x+=.10*pushing+.20*working;
+    if (payload) payload.scale.setScalar(age>=.23 && age<placed ? 1 : 0);
+  }
 }
 
 function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
@@ -1651,6 +1753,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    for (const unit of s.units) {
      const role=unit.militia ? 'militia' : unit.role;
      const mounted=unit.type==='cavalry';
+     const siege=unit.type==='catapult';
      const key=[unit.team,unit.type,unit.hold,role].join('|');
      if (!troopShapes.has(key)) {
        const {figure,rig}=troopModel(unit.team,unit.type,unit.hold,role);
@@ -1677,6 +1780,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
      }
      pose.frame=troopFrame;
      const animated=advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted);
+     if (siege) {
+       const travel=unit.siegeAt===undefined && pose.x!==undefined ? Math.hypot(unit.x-pose.x,unit.z-pose.z) : 0;
+       pose.roll=((pose.roll??0)+travel/.38)%(2*Math.PI);
+     }
      const bob=mounted ? pose.gait*(.08+.08*Math.cos(pose.phase)) : 0;
      const tilt=mounted ? .10*pose.gait*Math.sin(pose.phase) : 0;
      const moved=terrainChanged || unit.x!==pose.x || unit.z!==pose.z || unit.type!==pose.type;
@@ -1705,8 +1812,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
        dummy.updateMatrix();
        pose.body.copy(dummy.matrix);
      }
-     if (animated || bodyChanged || pose.shape!==shape) {
+     if (animated || bodyChanged || pose.shape!==shape || siege) {
        if (mounted) poseCavalry(rig,pose);
+       else if (siege) poseCatapult(rig,pose,unit,troopAnimationTime,reduce);
        else poseFootTroop(rig,pose,role);
        const matrices=pose.joints??=[];
        for (let index=0;index<joints.length;index++) {
@@ -2207,6 +2315,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
  }
  const arrowMeshes = new Map();
+ const stoneMeshes = new Map();
  let outlinePositions=new Float32Array(4*6*6);
  const outlineGeometry=new T.BufferGeometry();
  outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
@@ -2276,6 +2385,45 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      mesh.rotation.x=Math.atan2(Math.hypot(dx,dz),2.4*(1-2*t)-drop);
    }
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {arena.remove(mesh);arrowMeshes.delete(id);}
+ }
+ function drawStones(stones,time) {
+   const active=new Set();
+   for (const stone of stones??[]) {
+     if (time<stone.start || time>=stone.end+stoneImpactDuration) continue;
+     active.add(stone.id);
+     let model=stoneMeshes.get(stone.id);
+     if (!model) {
+       const rock=new T.Mesh(stoneShape,stonePaint);
+       const dust=new T.Mesh(teamRing,new T.MeshBasicMaterial({
+         color:'#e7c499',transparent:true,depthWrite:false,opacity:0
+       }));
+       model={rock,dust};
+       arena.add(rock,dust);
+       stoneMeshes.set(stone.id,model);
+     }
+     const {rock,dust}=model;
+     const inFlight=time<stone.end;
+     const {x,y,z}=stonePosition(stone,Math.min(time,stone.end));
+     rock.visible=inFlight;
+     if (inFlight) {
+       rock.position.set(x,y,z);
+       const spin=reducedMotion.matches ? 0 : time-stone.start;
+       rock.rotation.set(6*spin,2*spin,4*spin);
+     }
+     dust.visible=!inFlight;
+     if (!inFlight) {
+       const age=(time-stone.end)/stoneImpactDuration;
+       const radius=stone.impactRadius*(reducedMotion.matches ? 1 : .24+.76*Math.sqrt(age));
+       dust.position.set(x,groundY(x,z)+.19,z);
+       dust.scale.set(radius,1,radius);
+       dust.material.opacity=.65*(1-age);
+     }
+   }
+   for (const [id,{rock,dust}] of stoneMeshes) if (!active.has(id)) {
+     arena.remove(rock,dust);
+     dust.material.dispose();
+     stoneMeshes.delete(id);
+   }
  }
  // Store the view center relative to the full battlefield view so it survives resizing.
  const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation), depthProjection=Math.cos(elevation);
@@ -2447,6 +2595,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const now=performance.now()/1000;
    const outlined=drawTroops(s,side,preview,changed,now);
    drawArrows(s);
+   drawStones(s.stones,troopAnimationTime);
    drawInspection(selection,s.units);
    const walls=s.barricades?.length??0;
    const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
@@ -2542,14 +2691,16 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    centerY+=2*dy/(r.height*zoom);
    updateProjection();
  },
- troopAt(e,bounds,troops,padding=0){
+ troopAt(e,bounds,units,padding=0){
    ray.setFromCamera(screenPoint(e,bounds),camera);
    let closest, distance=Infinity;
    const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(zoom*bounds.width) : 0;
-   for (const troop of troops) {
-     arena.localToWorld(troopPoint.set(troop.x,groundY(troop.x,troop.z)+(troop.type==='cavalry' ? .95 : .8),troop.z));
+   for (const troop of units) {
+     const mounted=troop.type==='cavalry', siege=troop.type==='catapult';
+     const height=siege ? 1.05 : mounted ? .95 : .8;
+     arena.localToWorld(troopPoint.set(troop.x,groundY(troop.x,troop.z)+height,troop.z));
      const d=ray.ray.distanceSqToPoint(troopPoint);
-     const radius=Math.max(touchRadius,(troop.type==='cavalry' ? .95 : .76)+padding);
+     const radius=Math.max(touchRadius,(siege ? troops.catapult.radius : mounted ? .95 : .76)+padding);
      if (d>=distance || d>radius**2) continue;
      closest=troop;
      distance=d;

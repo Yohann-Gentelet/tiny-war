@@ -2,9 +2,9 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=river-mounted1';
+} from './game.js?v=catapult1';
 
-export const RULES_VERSION = 44;
+export const RULES_VERSION = 45;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),

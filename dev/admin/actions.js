@@ -90,6 +90,7 @@ export function clearBoard(game) {
   game.units=[];
   game.squads=[];
   game.arrows=[];
+  game.stones=[];
   game.barricades=[];
   game.mergeable=[];
   for (const tower of game.towers) resetCapture(game,tower);

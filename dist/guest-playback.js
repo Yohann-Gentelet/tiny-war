@@ -41,6 +41,9 @@ export function createGuestPlayback() {
       const sounds=to?.state.combatSounds??from.combatSounds;
       if (sounds) view.combatSounds=sounds;
       else if (view.combatSounds) delete view.combatSounds;
+      // The stone carries its launch and contact timestamps between snapshots.
+      const stones=to?.state.stones??from.stones;
+      if (stones) view.stones=stones;
       if (to) {
         const fraction=(view.time-from.time)/(to.state.time-from.time);
         for (const [i,start] of from.units.entries()) {
@@ -51,6 +54,7 @@ export function createGuestPlayback() {
           unit.z=start.z+(end.z-start.z)*fraction;
           const turn=end.heading-start.heading;
           if (turn) unit.heading=start.heading+Math.atan2(Math.sin(turn),Math.cos(turn))*fraction;
+          if (start.type==='catapult' && start.siegeAt===undefined && end.siegeAt<=view.time) unit.siegeAt=end.siegeAt;
         }
       }
       return view;

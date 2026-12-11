@@ -13,7 +13,7 @@ import {setCombatObserver} from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
 
-const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
+const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte'};
 const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:'Orage',snow:'Neige'};
 const seasonNames={spring:'Printemps',summer:'Été',fall:'Automne',winter:'Hiver'};
 const temperatureFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});

@@ -52,12 +52,12 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px soli
 #squad-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px}
 #squad-actions label{grid-column:1/-1}
 
-#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
+#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
 .reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px}
 .reserve-actions:not(:has(> button:not([hidden]))){position:absolute}
 #hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .reserve-actions button{pointer-events:auto;border-color:#dec286;min-height:36px}
-#houses{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#houses{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .house{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;background:#29392b;border:1px solid #82946e;border-radius:5px;box-shadow:0 2px 0 #253323,0 4px 8px #25341e66;pointer-events:auto}
 .house.selected{background:#3a4b31;border-color:#ffe19b;box-shadow:0 0 0 1px #ffe19b,0 2px 0 #253323}
 .troop-card{min-height:42px;display:grid;align-content:center;justify-items:start;gap:2px;min-width:0;padding:4px 7px;background:none;border:0;border-radius:4px;text-align:left;touch-action:none;cursor:grab}
@@ -179,4 +179,7 @@ dialog small{color:#dbc48d;font:700 11px/1.3 ui-monospace,Consolas,monospace;let
 }
 @media(max-height:500px){
   #village{bottom:6px;gap:3px}
+}
+@media(max-width:375px){
+  #houses{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

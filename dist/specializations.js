@@ -30,7 +30,8 @@ export const SPECIALIZATIONS = {
     heavy: {
       name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 58 points.'
     }
-  }
+  },
+  catapult: {}
 };
 
 const canOrder = (state,team) => state.winner===null && (team===0 || team===1);
