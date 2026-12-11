@@ -138,14 +138,13 @@ function instrumentEngine(code) {
     ['      position.accepted=accepted;',`      probe?.unit(unit,'accepted',accepted ? point(position) : point(unit));
       if (!accepted) probe?.unit(unit,'refusal',unit.stagger>0 ? 'stagger' : 'relative-rank');
       position.accepted=accepted;`],
-    ['  for (const unit of units) keepOnGround(s,unit);','  for (const unit of units) projectGround(s,unit);'],
-    ['    for (const {unit} of candidates) keepOnGround(s,unit);','    for (const {unit} of candidates) projectGround(s,unit);'],
-    ['            Object.assign(unit,unitPush);',
-      `            probe?.correction(unit,'contact',unitPush.x-unit.x,unitPush.z-unit.z,other.id);
-            Object.assign(unit,unitPush);`],
-    ['            Object.assign(other,otherPush);',
-      `            probe?.correction(other,'contact',otherPush.x-other.x,otherPush.z-other.z,unit.id);
-            Object.assign(other,otherPush);`],
+    ['    keepOnGround(s,unit);\n    entry.grounded=','    projectGround(s,unit);\n    entry.grounded='],
+    ['          unit.x=entry.x=unitX;',
+      `          probe?.correction(unit,'contact',unitX-unit.x,unitZ-unit.z,other.id);
+          unit.x=entry.x=unitX;`],
+    ['          other.x=neighbor.x=otherX;',
+      `          probe?.correction(other,'contact',otherX-other.x,otherZ-other.z,unit.id);
+          other.x=neighbor.x=otherX;`],
     ['    if (!member?.group.merging && !member?.group.passageTargets && !member?.group.linkTarget',
       `    if (probe?.tracks(unit.id)) probe.unit(unit,'retained',{
       speed:mountedSpeed.get(unit)??0,travelled:moves.get(unit)?.retainedTravel??0,

@@ -56,6 +56,7 @@ export function recordMatch(game) {
   for (const tower of game.towers) tower.devLocked=true;
   game.devTimeScale=1;
   current={game,solo:false,manual:true,blueAI:false,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0};
+  setMilitiaPaused(true);
   controlChanged(0);
 }
 
@@ -140,6 +141,7 @@ function syncControlledTeam() {
 
 export function setAIControl(team,enabled) {
   if (!current?.solo || (team!==0 && team!==1)) return false;
+  if (enabled===true && !isAIControlled(team)) setMilitiaPaused(false);
   if (team===0) current.blueAI=enabled===true;
   else current.manual=enabled!==true;
   syncControlledTeam();
@@ -152,11 +154,14 @@ export function canStartAIDuel() {
 
 export function startAIDuel() {
   if (!canStartAIDuel()) return false;
-  if (!current?.solo || current.game.winner!==null) matchControls.startSolo();
-  if (!current?.solo) return false;
-  current.blueAI=true;
-  current.manual=false;
-  syncControlledTeam();
+  const enableAI=()=>{
+    current.blueAI=true;
+    current.manual=false;
+    setMilitiaPaused(false);
+    syncControlledTeam();
+  };
+  if (!current?.solo || current.game.winner!==null) matchControls.startSolo(enableAI);
+  else enableAI();
   return true;
 }
 

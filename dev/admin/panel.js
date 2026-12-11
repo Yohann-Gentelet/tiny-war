@@ -12,12 +12,17 @@ import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
+import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS} from '../../dist/village-profile.js?v=village1';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
 const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:'Orage',snow:'Neige'};
 const seasonNames={spring:'Printemps',summer:'Été',fall:'Automne',winter:'Hiver'};
 const temperatureFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
 const teams=[[0,'Bleu'],[1,'Rouge']];
+const drillNames={
+  'long-shot':'Tir à longue distance','close-the-gap':'Réduire la distance',
+  'striking-distance':'Distance de frappe','cavalry-charge':'Charge contre les archers'
+};
 
 function choiceGroup(id,label,choices,selected=choices[0][0]) {
   return `<div id="dev-${id}" class="dev-choice-group" role="radiogroup" aria-labelledby="dev-${id}-label">
@@ -42,6 +47,7 @@ panel.innerHTML=`
     <button type="button" role="tab" id="dev-tab-troops" aria-controls="dev-panel-troops" aria-selected="false" tabindex="-1">Troupes</button>
     <button type="button" role="tab" id="dev-tab-board" aria-controls="dev-panel-board" aria-selected="false" tabindex="-1">Plateau</button>
     <button type="button" role="tab" id="dev-tab-sides" aria-controls="dev-panel-sides" aria-selected="false" tabindex="-1">Camps</button>
+    <button type="button" role="tab" id="dev-tab-village" aria-controls="dev-panel-village" aria-selected="false" tabindex="-1">Village</button>
   </div>
   <div class="tiny-dev-content">
     <div role="tabpanel" id="dev-panel-time" aria-labelledby="dev-tab-time" tabindex="0">
@@ -192,6 +198,30 @@ panel.innerHTML=`
         </div>
       </fieldset>
     </div>
+    <div role="tabpanel" id="dev-panel-village" aria-labelledby="dev-tab-village" tabindex="0" hidden>
+      <form id="dev-village-form">
+        <fieldset>
+          <legend>Profil local du village</legend>
+          <label>Graine du village<input name="seed" type="number" min="0" max="${MAX_VILLAGE_SEED}" step="1" required></label>
+          <label>Marques de service<input name="marks" type="number" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" required></label>
+          <label>Niveau de la maison des archers<select name="lodgeLevel"><option value="1">1</option><option value="2">2</option></select></label>
+          <label class="dev-check"><input name="supplies" type="checkbox"> Provisions solo préparées</label>
+          <label class="dev-check"><input name="archeryResearch" type="checkbox"> Recherche « Réduire la distance »</label>
+          <label>Dernier résultat<select name="lastBattle">
+            <option value="">Aucun</option><option value="victory">Victoire</option><option value="defeat">Défaite</option><option value="draw">Match nul</option>
+          </select></label>
+        </fieldset>
+        <fieldset>
+          <legend>Exercices terminés</legend>
+          ${VILLAGE_DRILLS.map(id=>`<label class="dev-check"><input name="${id}" type="checkbox"> ${drillNames[id]}</label>`).join('')}
+        </fieldset>
+        <div class="dev-row">
+          <button type="submit">Enregistrer le profil</button>
+          <button type="button" id="dev-village-new">Préparer un nouveau profil</button>
+        </div>
+        <p role="status" id="dev-village-status"></p>
+      </form>
+    </div>
     <p role="status" id="dev-status"></p>
   </div>`;
 document.body.append(panel);
@@ -228,6 +258,59 @@ for (const [index,tab] of tabs.entries()) {
     tabs[next].focus();
   };
 }
+
+const villageStore=createVillageStore();
+const profileForm=field('village-form'), profileStatus=field('village-status');
+let editingProfile=false;
+const profileInput=name=>profileForm.elements.namedItem(name);
+
+function enableProfileFields() {
+  const supplies=profileInput('supplies'), advanced=profileInput('close-the-gap');
+  supplies.disabled=profileInput('lodgeLevel').value!=='2';
+  advanced.disabled=!profileInput('archeryResearch').checked;
+  if (supplies.disabled) supplies.checked=false;
+  if (advanced.disabled) advanced.checked=false;
+}
+
+function loadVillageProfile(profile) {
+  for (const name of ['seed','marks','lodgeLevel','lastBattle']) profileInput(name).value=profile[name]??'';
+  for (const name of ['supplies','archeryResearch']) profileInput(name).checked=profile[name];
+  for (const name of VILLAGE_DRILLS) profileInput(name).checked=profile.drills.includes(name);
+  enableProfileFields();
+}
+
+loadVillageProfile(villageStore.profile);
+villageStore.subscribe(profile=>{
+  if (!editingProfile) loadVillageProfile(profile);
+});
+profileForm.addEventListener('input',()=>{
+  editingProfile=true;
+  enableProfileFields();
+});
+field('village-new').onclick=()=>{
+  editingProfile=true;
+  loadVillageProfile(newVillageProfile());
+  profileStatus.textContent='Nouveau profil prêt. Enregistrer pour appliquer.';
+};
+profileForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  const profile={
+    ...villageStore.profile,
+    seed:profileInput('seed').valueAsNumber,
+    marks:profileInput('marks').valueAsNumber,
+    lodgeLevel:Number(profileInput('lodgeLevel').value),
+    lastBattle:profileInput('lastBattle').value || null,
+    supplies:profileInput('supplies').checked,
+    archeryResearch:profileInput('archeryResearch').checked,
+    drills:VILLAGE_DRILLS.filter(id=>profileInput(id).checked)
+  };
+  if (!validVillageProfile(profile)) {
+    profileStatus.textContent='Valeurs de profil invalides.';
+    return;
+  }
+  editingProfile=false;
+  profileStatus.textContent=villageStore.save(profile) ? 'Profil enregistré.' : 'Stockage indisponible. Profil modifié pour cet onglet.';
+});
 
 const combatLog=createCombatLog();
 const refreshCombatLog=attachCombatLog(field('combat-log'),combatLog);

@@ -1,4 +1,4 @@
-import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=formation-cohesion1';
+import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=optimization1';
 
 const searchAt=new WeakMap();
 const softPassages=new WeakMap();
@@ -17,7 +17,7 @@ function frame({x:originX,z:originZ},goal) {
   if (length<.5) return null;
   const dx=(goal.x-originX)/length, dz=(goal.z-originZ)/length;
   return {
-    length,dx,dz,
+    x:originX,z:originZ,length,dx,dz,
     local({x,z}) {
       return {x:(x-originX)*dz-(z-originZ)*dx,z:(x-originX)*dx+(z-originZ)*dz};
     },
@@ -27,11 +27,17 @@ function frame({x:originX,z:originZ},goal) {
   };
 }
 
-function bounds(members,project,margin=0) {
+// With a route, members are measured in its local frame as route.local does.
+function bounds(members,route,margin=0) {
   const result={left:Infinity,right:-Infinity,near:Infinity,far:-Infinity};
   for (const member of members) {
     if (!member) continue;
-    const {x,z}=project(member);
+    let {x,z}=member;
+    if (route) {
+      const fromX=x-route.x, fromZ=z-route.z;
+      x=fromX*route.dz-fromZ*route.dx;
+      z=fromX*route.dx+fromZ*route.dz;
+    }
     result.left=Math.min(result.left,x-margin);
     result.right=Math.max(result.right,x+margin);
     result.near=Math.min(result.near,z-margin);
@@ -44,7 +50,6 @@ function overlaps(a,b) {
   return a.left<b.right && a.right>b.left && a.near<b.far && a.far>b.near;
 }
 
-const identity=point=>point;
 const originOf=group=>group.squad.slots ? group.squad : group.center;
 const living=group=>group.members.filter(Boolean);
 const isCrowd=group=>!group.rigid && !group.squad.slots && isCrowdFormation(group.squad.formation);
@@ -131,7 +136,7 @@ function recoveryPositions(group,rankPosition,fits) {
 function weaveRanks(group,route,pitch,phase,finish,{fits,rankPosition}) {
   const members=group.members.flatMap((unit,i)=>unit
     ? [{...route.local(rankPosition(group.squad,i)),id:unit.id}] : []);
-  const {left,right,near,far}=bounds(members,identity);
+  const {left,right,near,far}=bounds(members);
   const columns=Math.min(members.length,Math.max(1,Math.round((right-left)/pitch)+1));
   const rows=Math.ceil(members.length/columns);
   const center=(left+right)/2, z=(near+far)/2;
@@ -172,9 +177,9 @@ function startWeave(mover,blocker,route,body,barrier,options) {
 }
 
 function weaveOffsets(group,ranks,other,route,rankPosition) {
-  const offsets=group.weaveOffsets??=new Map();
-  for (const [i,member] of group.members.entries()) {
-    const home=member && ranks.home.get(member.id);
+  const offsets=group.weaveOffsets??=new Map(), {members}=group;
+  for (let i=0;i<members.length;i++) {
+    const member=members[i], home=member && ranks.home.get(member.id);
     if (!home) continue;
     const track=ranks.tracks.get(member.id);
     // Each row sidesteps as the opposing ranks approach it, and returns after the ranks pass.
@@ -217,8 +222,8 @@ function clearPassage(plan,mover,blocker) {
 
 function followWeave(plan,mover,blocker,{rankPosition,fits}) {
   const {route,first,second,blockerRoute}=plan;
-  const forward=bounds(mover.members,route.local,mover.radius);
-  const other=bounds(blocker.members,route.local,blocker.radius);
+  const forward=bounds(mover.members,route,mover.radius);
+  const other=bounds(blocker.members,route,blocker.radius);
   if (forward.near>other.far+WEAVE_RANGE || other.near>forward.far+WEAVE_RANGE
     || forward.left>other.right+WEAVE_RANGE || other.left>forward.right+WEAVE_RANGE) return false;
   for (const [group,ally,axis,direction,ranks,area,startedMoving] of [
@@ -307,23 +312,24 @@ function findPassages(game,groups,crossings,options) {
   const {mayPass}=options;
   const available=groups.filter(group=>!group.state.passage && !group.merging && !group.converging && !group.passageTargets);
   if (available.length<2) return;
-  for (const group of available) group.bounds=bounds(group.members,identity,group.radius);
+  for (const group of available) group.bounds=bounds(group.members,null,group.radius);
   for (const mover of available) {
     if (!mover.goal || mover.state.passage || (mover.state.passageRetryAt??0)>game.time) continue;
     const route=frame(originOf(mover),mover.goal);
     if (!route) continue;
     const b=mover.bounds;
     const corridor={left:b.left-LOOK_AHEAD,right:b.right+LOOK_AHEAD,near:b.near-LOOK_AHEAD,far:b.far+LOOK_AHEAD};
-    const body=bounds(mover.members,route.local,mover.radius);
+    const body=bounds(mover.members,route,mover.radius);
     const candidates=[];
     for (const blocker of available) {
       if (blocker===mover || blocker.squad.team!==mover.squad.team || blocker.state.passage
         || !overlaps(corridor,blocker.bounds)) continue;
-      const barrier=bounds(blocker.members,route.local,blocker.radius);
+      const barrier=bounds(blocker.members,route,blocker.radius);
       const gap=barrier.near-body.far;
       if (gap>LOOK_AHEAD || barrier.far<=Math.max(.4,body.near) || barrier.left>=body.right || barrier.right<=body.left
-        || (blocker.goal && route.local(blocker.goal).z>route.local(blocker.center).z+2 && mover.speed<=blocker.speed+.05)
-        || !mayPass(mover)) continue;
+        || (blocker.goal && route.local(blocker.goal).z>route.local(blocker.center).z+2 && mover.speed<=blocker.speed+.05)) continue;
+      // The answer holds for the whole step, so a refused mover has no candidates.
+      if (!mayPass(mover)) break;
       candidates.push({blocker,barrier,gap});
     }
     candidates.sort((a,b)=>a.gap-b.gap);

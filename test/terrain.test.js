@@ -6,7 +6,7 @@ import {
 } from '../dist/game.js';
 import {
   battlefieldElevation, battlefieldOutline, battlefieldSegmentFits, castleScale, clampToBattlefield, elevationPace,
-  MAX_TERRAIN_HEIGHT, onBattlefield, onBattlefieldWorld, rotateBattlefieldPoint, towerBuildingX, towerScale, triangleRise
+  MAX_TERRAIN_HEIGHT, movementMargin, onBattlefield, onBattlefieldWorld, rotateBattlefieldPoint, towerBuildingX, towerScale, triangleRise
 } from '../dist/terrain.js';
 
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-7);
@@ -149,7 +149,7 @@ test('free and formed squads reroute a rally around an impassable ridge',()=>{
   }
 });
 
-test('detailed asymmetric borders provide a recess for each smaller castle',()=>{
+test('detailed asymmetric borders follow the map seed and leave room for both castle foundations',()=>{
   const layouts=new Set();
   const cornerSides=new Set();
   const borderOffsets=new Set();
@@ -177,9 +177,7 @@ test('detailed asymmetric borders provide a recess for each smaller castle',()=>
           assert.ok(onBattlefield(map,x,z+offset));
         }
       }
-      assert.ok(onBattlefield(map,0,z+side*8));
-      assert.ok(!onBattlefield(map,0,z+side*17));
-      assert.ok(!onBattlefield(map,-21,z+side*5) && !onBattlefield(map,21,z+side*5));
+      assert.ok(battlefieldSegmentFits(map,{x:-15,z:z+side*15},{x:15,z:z+side*15}));
       assert.ok(battlefieldSegmentFits(map,{x:0,z:z-side*7},{x:0,z:z-side*20},troops.soldier.radius));
     }
     assert.ok(rallyGoal(game,1,0,castleZ(game)).destination==='castle');
@@ -196,14 +194,15 @@ test('detailed asymmetric borders provide a recess for each smaller castle',()=>
     const outline=battlefieldOutline(map);
     assert.ok(outline.length>85);
     assert.ok(outline.every(point=>Math.abs(point.x)<=W+1e-7 && Math.abs(point.z)<=H+1e-7));
-    const uncut={...map,castleDepth:undefined};
-    const baseOutline=battlefieldOutline(uncut);
-    near(Math.max(...baseOutline.map(point=>point.x)),W);
-    near(Math.min(...baseOutline.map(point=>point.x)),-W);
-    near(Math.max(...baseOutline.map(point=>point.z)),H);
-    near(Math.min(...baseOutline.map(point=>point.z)),-H);
-    borderOffsets.add(Math.round(baseOutline.find(point=>Math.abs(point.x-W)<1e-7).z));
-    assert.deepEqual(baseOutline,battlefieldOutline({...uncut,angle:0}));
+    near(Math.max(...outline.map(point=>point.x)),W);
+    near(Math.min(...outline.map(point=>point.x)),-W);
+    near(Math.max(...outline.map(point=>point.z)),H);
+    near(Math.min(...outline.map(point=>point.z)),-H);
+    borderOffsets.add(Math.round(outline.find(point=>Math.abs(point.x-W)<1e-7).z));
+    const repositioned={...map,angle:0,castleDepth:map.castleDepth-10};
+    assert.deepEqual(outline,battlefieldOutline(repositioned));
+    const margin=movementMargin(map);
+    assert.deepEqual(battlefieldOutline(map,margin),battlefieldOutline(repositioned,margin));
     if (outline.some(point=>!onBattlefieldWorld(map,-point.x,-point.z))) asymmetric++;
     for (const [index,point] of outline.entries()) {
       if (index%16===0) {
@@ -268,10 +267,11 @@ test('the organic border bounds troop movement and the relocated castle takes da
     const stray=game.units[0];
     const radius=troops[stray.type].radius;
     const outside=rotateBattlefieldPoint(W,H,-game.map.angle);
-    const {x,z}=clampToBattlefield(game.map,outside.x,outside.z,radius);
+    const margin=movementMargin(game.map,radius);
+    const {x,z}=clampToBattlefield(game.map,outside.x,outside.z,margin);
     Object.assign(stray,{...outside,hold:true,order:'waiting',rallyX:x,rallyZ:z});
     step(game,.05);
-    assert.ok(onBattlefield(game.map,stray.x,stray.z,radius));
+    assert.ok(onBattlefield(game.map,stray.x,stray.z,margin));
     for (let i=0;i<3300 && game.hp[1-team]===CASTLE_HP;i++) step(game,.05);
     assert.ok(game.hp[1-team]<CASTLE_HP);
   }
@@ -288,13 +288,33 @@ test('a squad can rally past an inlet on the larger map',()=>{
   for (const ticks of [0,1,100]) {
     for (let i=0;i<ticks;i++) step(game,.05);
     const [route]=orderTrajectories(game,0);
-    assert.ok(route.length>2);
+    assert.ok(route.length>=2);
     assert.deepEqual(route.at(-1),{...to,kind:'move'});
-    assert.ok(route.slice(1).every((point,i)=>battlefieldSegmentFits(game.map,route[i],point,troops.soldier.radius)));
+    assert.ok(route.slice(1).every((point,i)=>battlefieldSegmentFits(game.map,route[i],point,movementMargin(game.map,troops.soldier.radius))));
   }
   for (let i=0;i<2400 && game.units.some(unit=>unit.order!=='waiting');i++) {
     step(game,.05);
-    assert.ok(game.units.every(unit=>onBattlefield(game.map,unit.x,unit.z,troops.soldier.radius)));
+    assert.ok(game.units.every(unit=>onBattlefield(game.map,unit.x,unit.z,movementMargin(game.map,troops.soldier.radius))));
   }
   assert.ok(game.units.every(unit=>unit.order==='waiting'));
+});
+
+test('a squad crosses the former treeline, reaches open terrain, and returns on a new order',()=>{
+  const game=create({mapSeed:123});
+  game.units=[];
+  game.nextWaveAt=Infinity;
+  const from={x:109,z:51}, to={x:108,z:62};
+  assert.ok(!onBattlefield(game.map,to.x,to.z));
+  assert.ok(onBattlefield(game.map,to.x,to.z,movementMargin(game.map,18)));
+  assert.equal(openGround(0,to.x,to.z,game),false);
+  assert.equal(rallyWaypoint(game,500,500,0),null);
+  assert.ok(deploy(game,0,from.x,from.z,'soldier',true));
+  const squad=game.squads[0];
+  for (const goal of [to,from]) {
+    assert.ok(rallySquads(game,0,[squad.id],goal.x,goal.z));
+    for (let i=0;i<1000 && game.units.some(u=>u.order!=='waiting');i++) step(game,.05);
+    assert.ok(game.units.every(u=>u.order==='waiting'));
+    assert.ok(Math.hypot(squad.x-goal.x,squad.z-goal.z)<2);
+    assert.ok(game.units.every(u=>onBattlefield(game.map,u.x,u.z)===(goal===from)));
+  }
 });

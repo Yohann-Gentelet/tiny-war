@@ -89,18 +89,20 @@ export function assignSlots(members, slots, anchor) {
   const count=members.length, size=count+1;
   const slotPrice=new Float64Array(size), memberPrice=new Float64Array(size);
   const slotForMember=new Int32Array(size), previous=new Int32Array(size);
+  const visited=new Uint8Array(size), remainingCost=new Float64Array(size);
   // Each pass extends the optimal assignment by one slot, with column zero as the start of the search.
   for (let slot=1;slot<=count;slot++) {
     slotForMember[0]=slot;
-    const visited=new Uint8Array(size), remainingCost=new Float64Array(size).fill(Infinity);
+    visited.fill(0);
+    remainingCost.fill(Infinity);
     let current=0;
     do {
       visited[current]=1;
-      const currentSlot=slotForMember[current];
+      const currentSlot=slotForMember[current], slotCost=cost[currentSlot-1], paid=slotPrice[currentSlot];
       let next=0, best=Infinity;
       for (let member=1;member<=count;member++) {
         if (visited[member]) continue;
-        const price=cost[currentSlot-1][member-1]-slotPrice[currentSlot]-memberPrice[member];
+        const price=slotCost[member-1]-paid-memberPrice[member];
         if (price<remainingCost[member]) {
           remainingCost[member]=price;
           previous[member]=current;

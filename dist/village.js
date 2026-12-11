@@ -1,5 +1,5 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=river-mounted1';
-import {SPECIALIZATIONS} from './specializations.js?v=river-mounted1';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=optimization2';
+import {SPECIALIZATIONS} from './specializations.js?v=optimization1';
 
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
 export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry'};
@@ -21,7 +21,7 @@ export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize
           <div class="house-popover">
             <div class="role-options"></div>
             <p class="role-preview"></p>
-            <button type="button" class="commit-role" disabled>Choose for this match</button>
+            <button type="button" class="commit-role" aria-label="Choose this role for the match" disabled>Choose</button>
           </div>
         </details>
       </div>`;
@@ -100,10 +100,12 @@ export function updateVillage(views,game,team,selected,playing) {
   const budget=upgradesRemaining(game,team);
   const {ready,cost,progress}=upgradeProgress(game.upgradeCharge[team],budget);
   const meter=document.getElementById('damage-meter');
-  meter.max=cost||1;
-  meter.value=ready>0 ? meter.max : progress;
+  // Writing either number again restyles the bar, even when it is the same.
+  const max=cost||1, charge=ready>0 ? max : progress;
+  if (meter.getAttribute('max')!==String(max)) meter.max=max;
+  if (meter.getAttribute('value')!==String(charge)) meter.value=charge;
   const damageLabel=document.getElementById('damage-label');
-  const damageText=budget===0 ? 'Limit reached' : ready>0 ? ready+' ready' : Math.floor(progress)+' / '+cost;
+  const damageText=budget===0 ? 'Max' : ready>0 ? ready+' ready' : Math.floor(progress)+'/'+cost;
   if (damageLabel.textContent!==damageText) damageLabel.textContent=damageText;
   const budgetText=budget===1 ? '1 upgrade left' : budget+' upgrades left';
   if (damageLabel.parentElement.title!==budgetText) damageLabel.parentElement.title=budgetText;

@@ -1,7 +1,7 @@
 import {assignSlots, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
-  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=allied-passage4';
-import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,generateMap,onBattlefield,towerScale} from './terrain.js?v=river-reflections1';
+  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
+import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=optimization1';
+import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=optimization1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
 import {angleDifference, mountedHeadingError, mountedStep, mountedSubstep} from './mounted-motion.js?v=movement2';
@@ -12,9 +12,9 @@ import {
   buildRoleIndex, escortSpeed, heavyChargeHit, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
   roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=river-mounted1';
+} from './specializations.js?v=optimization1';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=river-mounted1';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=optimization1';
 
 export {W,H,CASTLE_WIDTH,CASTLE_DEPTH};
 export const CASTLE_Z = H/2-4;
@@ -48,7 +48,7 @@ const towerLocations = [
   {id:'east',x:W/3,z:0,radius:TOWER_RADIUS,spawnRadius:TOWER_SPAWN_RADIUS}
 ];
 function barricadeField(s) {
-  const {halfWidth,halfDepth}=battlefieldBounds(s.map);
+  const {halfWidth,halfDepth}=movementBounds(s.map);
   return {halfWidth,halfDepth,castleCenters:[castleZ(s),castleZ(s,1)],castleHalfWidth:castleHalfWidth(s),castleHalfDepth:castleHalfDepth(s),radiusOf,
     contains:(x,z)=>onField(s,x,z) && elevationPace(s.map,{x,z})>0};
 }
@@ -164,7 +164,7 @@ export function canRecruit(s,team,type) {
   return house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house);
 }
 export function openGround(team,x,z,s) {
-  return validTeam(team) && onField(s,x,z)
+  return validTeam(team) && onBattlefield(s?.map,x,z)
     && (team===0 ? z : -z)>=deploymentLine(s) && !insideCastle(s,x,z,0)
     && elevationPace(s?.map,{x,z})>0;
 }
@@ -222,7 +222,7 @@ function spawnWave(s) {
     for (let row=0;row<8 && positions.length<WAVE_SIZE;row++) {
       for (const x of [-spacing,0,spacing]) {
         const z=side*(front-row*spacing);
-        if (positions.length<WAVE_SIZE && clearPlacement(s,x,z,soldier.radius)) positions.push({x,z});
+        if (positions.length<WAVE_SIZE && onBattlefield(s.map,x,z,soldier.radius) && clearPlacement(s,x,z,soldier.radius)) positions.push({x,z});
       }
     }
     // The automatic wave still leaves on time when an army crowds the exit.
@@ -269,7 +269,7 @@ export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={
   function tryPlace(px,pz) {
     if (positions.length===count) return;
     if (tower ? !withinRadius(px,pz,tower,tower.spawnRadius-radius) : pz*side<line+radius) return;
-    if (!clearPlacement(s,px,pz,radius) || positions.some(u=>overlapsUnit(px,pz,radius,u))) return;
+    if (!onBattlefield(s.map,px,pz,radius) || !clearPlacement(s,px,pz,radius) || positions.some(u=>overlapsUnit(px,pz,radius,u))) return;
     positions.push({x:px,z:pz,type});
   }
   for (const [dx,dz] of offsets) tryPlace(cx+dx,cz+dz);
@@ -369,7 +369,7 @@ function setRallyLeg(unit,goal) {
   }
 }
 function onField(s,x,z,margin=0) {
-  return onBattlefield(s?.map,x,z,margin);
+  return onBattlefield(s?.map,x,z,movementMargin(s?.map,margin));
 }
 function rallyAttack(s,team,x,z,target) {
   if (!validTeam(team) || !onField(s,x,z) || typeof target!=='string') return null;
@@ -615,7 +615,7 @@ function planLinkedMove(s,squads,leader,goals,{occupied,ranks}={}) {
     zMin=Math.min(zMin,z-radius);
     zMax=Math.max(zMax,z+radius);
   }
-  const legs=[], {halfWidth,halfDepth}=battlefieldBounds(s.map);
+  const legs=[], {halfWidth,halfDepth}=movementBounds(s.map);
   for (const goal of goals) {
     if (goal.target || goal.destination==='castle') {
       legs.push(goal.target ? {objective:linkedAttackObjective(s,leader.team,goal.target)} : goal);
@@ -1114,7 +1114,7 @@ export function placeBarricade(s,team,squadId,x,z,orientation='x') {
 
 function keepOnGround(s,unit) {
   const radius=radiusOf(unit);
-  if (!onField(s,unit.x,unit.z,radius)) Object.assign(unit,clampToBattlefield(s.map,unit.x,unit.z,radius));
+  if (!onField(s,unit.x,unit.z,radius)) Object.assign(unit,clampToBattlefield(s.map,unit.x,unit.z,movementMargin(s.map,radius)));
   if (insideCastle(s,unit.x,unit.z,radius)) {
     pushOutside(unit,0,castleZ(s,unit.z<0?1:0),castleHalfWidth(s)+radius,castleHalfDepth(s)+radius);
   }
@@ -1134,17 +1134,25 @@ function pushOutside(unit,x,z,halfWidth,halfDepth) {
 
 function crossesRectangle(x,z,toX,toZ,minX,maxX,minZ,maxZ) {
   let enter=0, leave=1;
-  for (const [from,to,min,max] of [[x,toX,minX,maxX],[z,toZ,minZ,maxZ]]) {
-    if (from===to) {
-      if (from<=min || from>=max) return false;
-      continue;
-    }
-    const a=(min-from)/(to-from), b=(max-from)/(to-from);
+  if (x===toX) {
+    if (x<=minX || x>=maxX) return false;
+  } else {
+    const a=(minX-x)/(toX-x), b=(maxX-x)/(toX-x);
     enter=Math.max(enter,Math.min(a,b));
     leave=Math.min(leave,Math.max(a,b));
     if (enter>=leave-1e-8) return false;
   }
-  return true;
+  if (z===toZ) return !(z<=minZ || z>=maxZ);
+  const a=(minZ-z)/(toZ-z), b=(maxZ-z)/(toZ-z);
+  enter=Math.max(enter,Math.min(a,b));
+  leave=Math.min(leave,Math.max(a,b));
+  return !(enter>=leave-1e-8);
+}
+
+function segmentCrossesBox(fromX,fromZ,toX,toZ,x,z,width,depth) {
+  return Math.min(fromX,toX)<x+width && Math.max(fromX,toX)>x-width
+    && Math.min(fromZ,toZ)<z+depth && Math.max(fromZ,toZ)>z-depth
+    && crossesRectangle(fromX,fromZ,toX,toZ,x-width,x+width,z-depth,z+depth);
 }
 
 function rectangleDetour(unit,x,z,minX,maxX,minZ,maxZ,routeCost) {
@@ -1175,12 +1183,12 @@ function rectangleDetour(unit,x,z,minX,maxX,minZ,maxZ,routeCost) {
 
 function obstacleDetour(s,unit,x,z,targetCastle,targetWall,radius=radiusOf(unit),routeCost) {
   const halfWidth=castleHalfWidth(s)+radius, halfDepth=castleHalfDepth(s)+radius;
-  const edge=battlefieldDetour(s.map,unit,x,z,radius);
+  const edge=battlefieldDetour(s.map,unit,x,z,movementMargin(s.map,radius));
   const goalX=edge?.x??x, goalZ=edge?.z??z;
   let nearest=null, distance=Infinity;
   const cost=s.map ? (entryX,entryZ,exitX,exitZ)=>{
     const entry={x:entryX,z:entryZ}, exit={x:exitX,z:exitZ};
-    if (!battlefieldSegmentFits(s.map,unit,entry,radius) || !battlefieldSegmentFits(s.map,entry,exit,radius)) return Infinity;
+    if (!battlefieldSegmentFits(s.map,unit,entry,movementMargin(s.map,radius)) || !battlefieldSegmentFits(s.map,entry,exit,movementMargin(s.map,radius))) return Infinity;
     return routeCost?.(entryX,entryZ,exitX,exitZ)??0;
   } : routeCost;
   function consider(waypoint) {
@@ -1312,18 +1320,65 @@ function passageFits(s,from,to,radius,fixed) {
   return passagePace(s,from,to,radius,radius,fixed)>0;
 }
 
-function passagePace(s,from,to,radius,clearance,fixed) {
+// Terrain, field edge and castles. Only barricades change during a match.
+function fixedPassagePace(s,from,to,radius,clearance) {
   const pace=elevationPace(s.map,from,to,clearance);
   if (!pace || !onField(s,to.x,to.z,radius) || insideCastle(s,to.x,to.z,radius)
-    || !battlefieldSegmentFits(s.map,from,to,radius)) return 0;
+    || !battlefieldSegmentFits(s.map,from,to,movementMargin(s.map,radius))) return 0;
+  const width=castleHalfWidth(s)+radius, depth=castleHalfDepth(s)+radius;
+  return segmentCrossesBox(from.x,from.z,to.x,to.z,0,castleZ(s),width,depth)
+    || segmentCrossesBox(from.x,from.z,to.x,to.z,0,castleZ(s,1),width,depth) ? 0 : pace;
+}
+
+function crossesBarricade(s,from,to,radius) {
+  for (const wall of s.barricades) {
+    if (segmentCrossesBox(from.x,from.z,to.x,to.z,wall.x,wall.z,wall.halfWidth+radius,wall.halfDepth+radius)) return true;
+  }
+  return false;
+}
+
+function passagePace(s,from,to,radius,clearance,fixed) {
+  const pace=fixedPassagePace(s,from,to,radius,clearance);
+  if (!pace) return 0;
   if (fixed?.some(box=>crossesRectangle(from.x,from.z,to.x,to.z,
     box.left-radius,box.right+radius,box.near-radius,box.far+radius))) return 0;
-  const crosses=(x,z,width,depth)=>Math.min(from.x,to.x)<x+width
-    && Math.max(from.x,to.x)>x-width && Math.min(from.z,to.z)<z+depth && Math.max(from.z,to.z)>z-depth
-    && crossesRectangle(from.x,from.z,to.x,to.z,x-width,x+width,z-depth,z+depth);
-  const crossesObstacle=wall=>crosses(wall.x,wall.z,wall.halfWidth+radius,wall.halfDepth+radius);
-  return ![castleZ(s),castleZ(s,1)].some(z=>crosses(0,z,castleHalfWidth(s)+radius,castleHalfDepth(s)+radius))
-    && !s.barricades.some(crossesObstacle) ? pace : 0;
+  return crossesBarricade(s,from,to,radius) ? 0 : pace;
+}
+
+// Path searches from many units revisit the same grid edges. The fixed part of an
+// edge only depends on the map, the body radius and the clearance swept along it.
+const cliffEdgeTables=new WeakMap();
+const CLIFF_EDGE_TABLES=8;
+
+function cliffEdgePaces(map,radius,clearance) {
+  let tables=cliffEdgeTables.get(map);
+  if (!tables) cliffEdgeTables.set(map,tables=new Map());
+  const key=radius+':'+clearance;
+  let table=tables.get(key);
+  if (table) {
+    tables.delete(key);
+  } else {
+    if (tables.size>=CLIFF_EDGE_TABLES) tables.delete(tables.keys().next().value);
+    table=new Float32Array(CLIFF_PATH_CELLS*8).fill(-1);
+  }
+  tables.set(key,table);
+  return table;
+}
+
+function cliffPathFits(s,radius,clearance) {
+  let table;
+  return (start,end,index,direction)=>{
+    if (index===undefined) return passagePace(s,start,end,radius,clearance);
+    table??=cliffEdgePaces(s.map,radius,clearance);
+    const key=index*8+(direction>4 ? direction-1 : direction);
+    let pace=table[key];
+    if (pace<0) {
+      pace=fixedPassagePace(s,start,end,radius,clearance);
+      if (Math.fround(pace)!==pace) return crossesBarricade(s,start,end,radius) ? 0 : pace;
+      table[key]=pace;
+    }
+    return pace && s.barricades.length && crossesBarricade(s,start,end,radius) ? 0 : pace;
+  };
 }
 
 const cliffRoutes=new WeakMap();
@@ -1348,7 +1403,7 @@ function cliffWaypoint(s,from,x,z,radius,formationRadius=radius) {
     cliffRoutes.delete(from);
     return null;
   }
-  const fits=(start,end)=>passagePace(s,start,end,radius,clearance);
+  const fits=cliffPathFits(s,radius,clearance);
   let route=cliffRoutes.get(from);
   if (route?.map!==s.map || route.clearance!==clearance || !withinRadius(x,z,route.goal,1.5)
     || (route.points[route.index] && !fits(from,route.points[route.index]))
@@ -1419,7 +1474,7 @@ function advanceAnchor(s,squad,members,state,dt,group) {
       if (squad.type!=='cavalry') reorderRanks(squad,members,assignSlots(members,squad.slots.map(slot=>rotateSlot(slot,squad.angle)),squad));
     }
   }
-  const {halfWidth,halfDepth}=battlefieldBounds(s.map);
+  const {halfWidth,halfDepth}=movementBounds(s.map);
   if (order && (Math.abs(x)+outerRadius+stats.radius>halfWidth || Math.abs(z)+outerRadius+stats.radius>halfDepth)) {
     // At the edge the column may still change its tangent before settling.
     const offsets=squad.formation==='column' ? [[-outerRadius,-outerRadius],[outerRadius,outerRadius]]
@@ -1817,7 +1872,7 @@ function combineSquads(s,groups,memberLists,keepFirst=false) {
   if (slots) {
     const marginX=radius+Math.max(...angles.map(([x])=>Math.abs(x)));
     const marginZ=radius+Math.max(...angles.map(([,z])=>Math.abs(z)));
-    const {halfWidth,halfDepth}=battlefieldBounds(s.map);
+    const {halfWidth,halfDepth}=movementBounds(s.map);
     anchor={x:clamp(anchor.x,-halfWidth+marginX,halfWidth-marginX),z:clamp(anchor.z,-halfDepth+marginZ,halfDepth-marginZ)};
   }
   const merged=keepFirst ? Object.assign(first,anchor) : createSquad(s,first.team,first.type,first.hold,first.formation,anchor,[],slots);
@@ -2036,90 +2091,173 @@ function beginFormation(s,squad,formation,angle,turning,columns) {
   return {ok:true,squadId:squad.id};
 }
 
+// Separation runs up to 20 passes over every unit. The grid is kept between ticks,
+// and each cell remembers when one of its bodies last moved.
+let separationGrid, separationClock=0;
+const separationProbe={x:0,z:0}, UNRESOLVED={};
+
+function separationCells(columns,rows) {
+  const size=(rows+4)*columns+4;
+  if (separationGrid?.columns!==columns || separationGrid.size!==size) {
+    separationGrid={columns,size,base:2*columns+2,cells:new Array(size),used:[],near:new Array(9),overflow:new Map()};
+  }
+  const grid=separationGrid;
+  clearSeparationCells(grid);
+  if (grid.overflow.size>256) grid.overflow.clear();
+  return grid;
+}
+
+function clearSeparationCells({used}) {
+  for (const cell of used) cell.entries.length=0;
+  used.length=0;
+}
+
+function separationCell(grid,key) {
+  const index=key+grid.base;
+  const inside=index>=0 && index<grid.size;
+  let cell=inside ? grid.cells[index] : grid.overflow.get(key);
+  if (!cell) {
+    cell={entries:[],moved:0};
+    if (inside) grid.cells[index]=cell;
+    else grid.overflow.set(key,cell);
+  }
+  return cell;
+}
+
 function separateUnits(s,membership) {
   const {units}=s;
-  for (const unit of units) keepOnGround(s,unit);
-  const {halfWidth,halfDepth}=battlefieldBounds(s.map);
+  const {halfWidth,halfDepth}=movementBounds(s.map);
   const cellSize=3, columns=Math.ceil(2*halfWidth/cellSize)+1;
   const cellX=x=>Math.floor((x+halfWidth)/cellSize);
   const cellZ=z=>Math.floor((z+halfDepth)/cellSize);
-  const entries=units.map(unit=>({unit,radius:radiusOf(unit)}));
-  const cells=new Map();
-  let candidates=entries;
-  for (let pass=0;pass<20;pass++) {
-    const tolerance=pass<6 ? 1e-6 : .0005;
-    let overlap=false, closeContacts;
-    for (const entry of candidates) {
-      const {unit,radius}=entry;
-      const column=cellX(unit.x), row=cellZ(unit.z);
-      for (let r=row-1;r<=row+1;r++) for (let c=column-1;c<=column+1;c++) {
-        const nearby=cells.get(r*columns+c);
-        if (!nearby?.length) continue;
-        for (const {unit:other,radius:otherRadius} of nearby) {
-          let dx=unit.x-other.x, dz=unit.z-other.z;
-          let clearance=radius+otherRadius;
-          const distanceSq=dx*dx+dz*dz;
-          if (distanceSq>=(clearance-tolerance)**2) continue;
-          const allies=unit.team===other.team && unit.squad!==other.squad;
-          const group=allies && membership.get(unit.id)?.group;
-          const otherGroup=allies && membership.get(other.id)?.group;
-          const rigid=group?.rigid===true, otherRigid=otherGroup?.rigid===true;
-          const weaving=group?.crossings?.has(other.squad) && otherGroup
-            && !rigid && !otherRigid && !group.fighting && !otherGroup.fighting && !group.hurt && !otherGroup.hurt;
-          const ownGroup=unit.squad!==undefined && unit.squad===other.squad && unit.team===other.team
-            && membership.get(unit.id)?.group;
-          // Temporarily soften internal contact while a squad is assembling its ranks.
-          if ((ownGroup?.formingCrowd || ownGroup?.settlingRanks) && !ownGroup.fighting && !ownGroup.hurt) clearance*=REFORM_CONTACT;
-          else if (weaving) clearance*=WEAVE_CONTACT;
-          if (distanceSq>=(clearance-tolerance)**2) continue;
-          const distance=Math.sqrt(distanceSq);
-          if (distance<1e-8) {
-            const angle=(unit.id+other.id)*2.4;
-            dx=Math.cos(angle);
-            dz=Math.sin(angle);
-          } else {
-            dx/=distance;
-            dz/=distance;
-          }
-          // A squad shares the space around its rally point as the back ranks arrive.
-          const assembling=unit.rallyX!==undefined && unit.rallyX===other.rallyX && unit.rallyZ===other.rallyZ
-            && sameTroopGroup(unit,other);
-          const holding=stationary(unit), otherHolding=stationary(other);
-          const share=rigid!==otherRigid ? (rigid ? 0 : 1)
-            : weaving && Boolean(group.goal)!==Boolean(otherGroup.goal) ? (group.goal ? .25 : .75)
-            : assembling || holding===otherHolding ? .5 : holding ? 0 : 1;
-          const correction=clearance-distance;
-          const yielding=rigid && otherGroup?.yieldingToRanks || otherRigid && group?.yieldingToRanks;
-          if (pass===5 && (weaving || yielding) && correction>.0005) {
-            closeContacts??=new Set();
-            for (let z=row-2;z<=row+2;z++) for (let x=column-2;x<=column+2;x++) closeContacts.add(z*columns+x);
-          }
-          const unitPush={x:unit.x+dx*correction*share,z:unit.z+dz*correction*share};
-          const otherPush={x:other.x-dx*correction*(1-share),z:other.z-dz*correction*(1-share)};
-          if (share && elevationPace(s.map,unit,unitPush,radius)) {
-            Object.assign(unit,unitPush);
-            overlap=true;
-          }
-          if (share<1 && elevationPace(s.map,other,otherPush,otherRadius)) {
-            Object.assign(other,otherPush);
-            overlap=true;
-          }
+  const grid=separationCells(columns,Math.ceil(2*halfDepth/cellSize)+1);
+  const {used,near,cells,base,size,overflow}=grid;
+  // Each record mirrors the pose of its unit, so the pair test reads compact objects.
+  // A body that keepOnGround left in place stays there until something moves it.
+  function ground(entry) {
+    const {unit}=entry;
+    keepOnGround(s,unit);
+    entry.grounded=unit.x===entry.x && unit.z===entry.z;
+    if (entry.grounded) return;
+    entry.x=unit.x;
+    entry.z=unit.z;
+    displaced(entry);
+  }
+  function displaced(entry) {
+    const time=++separationClock;
+    entry.moved=time;
+    entry.grounded=false;
+    if (entry.cell) entry.cell.moved=time;
+    separationCell(grid,cellZ(entry.z)*columns+cellX(entry.x)).moved=time;
+  }
+  const groupOf=entry=>entry.group===UNRESOLVED ? entry.group=membership.get(entry.id)?.group : entry.group;
+  const holds=entry=>entry.holding===UNRESOLVED ? entry.holding=stationary(entry.unit) : entry.holding;
+  const entries=units.map(unit=>({unit,radius:radiusOf(unit),x:unit.x,z:unit.z,id:unit.id,team:unit.team,squad:unit.squad,
+    moved:0,settled:-1,grounded:false,cell:undefined,group:UNRESOLVED,holding:UNRESOLVED}));
+  for (const entry of entries) ground(entry);
+  // One body against the bodies already placed in this pass. Kept as its own function
+  // so the engine compiles the pair loop once instead of on every tick.
+  let closeContacts;
+  function resolve(entry,pass,tolerance,started) {
+    const {unit,radius}=entry;
+    const column=cellX(entry.x), row=cellZ(entry.z);
+    // Nothing around this body moved since a pass in which it had no contact to resolve.
+    // Tolerance only grows, so the same contacts would be left alone again.
+    let quiet=pass!==5 && entry.settled>=0 && entry.moved<=entry.settled, count=0;
+    for (let r=row-1;r<=row+1;r++) for (let c=column-1;c<=column+1;c++) {
+      const key=r*columns+c, index=key+base;
+      const cell=index>=0 && index<size ? cells[index] : overflow.get(key);
+      if (!cell?.entries.length) continue;
+      if (cell.moved>entry.settled) quiet=false;
+      near[count++]=cell;
+    }
+    let acted=false;
+    if (!quiet) for (let n=0;n<count;n++) {
+      const nearby=near[n].entries;
+      for (let index=0;index<nearby.length;index++) {
+        const neighbor=nearby[index], otherRadius=neighbor.radius;
+        let dx=entry.x-neighbor.x, dz=entry.z-neighbor.z;
+        let clearance=radius+otherRadius;
+        const distanceSq=dx*dx+dz*dz;
+        if (distanceSq>=(clearance-tolerance)**2) continue;
+        const other=neighbor.unit;
+        const allies=entry.team===neighbor.team && entry.squad!==neighbor.squad;
+        const group=allies && groupOf(entry);
+        const otherGroup=allies && groupOf(neighbor);
+        const rigid=group?.rigid===true, otherRigid=otherGroup?.rigid===true;
+        const weaving=group?.crossings?.has(neighbor.squad) && otherGroup
+          && !rigid && !otherRigid && !group.fighting && !otherGroup.fighting && !group.hurt && !otherGroup.hurt;
+        const ownGroup=entry.squad!==undefined && entry.squad===neighbor.squad && entry.team===neighbor.team
+          && groupOf(entry);
+        // Temporarily soften internal contact while a squad is assembling its ranks.
+        if ((ownGroup?.formingCrowd || ownGroup?.settlingRanks) && !ownGroup.fighting && !ownGroup.hurt) clearance*=REFORM_CONTACT;
+        else if (weaving) clearance*=WEAVE_CONTACT;
+        if (distanceSq>=(clearance-tolerance)**2) continue;
+        const distance=Math.sqrt(distanceSq);
+        if (distance<1e-8) {
+          const angle=(entry.id+neighbor.id)*2.4;
+          dx=Math.cos(angle);
+          dz=Math.sin(angle);
+        } else {
+          dx/=distance;
+          dz/=distance;
+        }
+        // A squad shares the space around its rally point as the back ranks arrive.
+        const assembling=unit.rallyX!==undefined && unit.rallyX===other.rallyX && unit.rallyZ===other.rallyZ
+          && sameTroopGroup(unit,other);
+        const holding=holds(entry), otherHolding=holds(neighbor);
+        const share=rigid!==otherRigid ? (rigid ? 0 : 1)
+          : weaving && Boolean(group.goal)!==Boolean(otherGroup.goal) ? (group.goal ? .25 : .75)
+          : assembling || holding===otherHolding ? .5 : holding ? 0 : 1;
+        const correction=clearance-distance;
+        const yielding=rigid && otherGroup?.yieldingToRanks || otherRigid && group?.yieldingToRanks;
+        if (pass===5 && (weaving || yielding) && correction>.0005) {
+          closeContacts??=new Set();
+          for (let z=row-2;z<=row+2;z++) for (let x=column-2;x<=column+2;x++) closeContacts.add(z*columns+x);
+        }
+        const unitX=entry.x+dx*correction*share, unitZ=entry.z+dz*correction*share;
+        const otherX=neighbor.x-dx*correction*(1-share), otherZ=neighbor.z-dz*correction*(1-share);
+        separationProbe.x=unitX;
+        separationProbe.z=unitZ;
+        if (share && elevationPace(s.map,entry,separationProbe,radius)) {
+          unit.x=entry.x=unitX;
+          unit.z=entry.z=unitZ;
+          displaced(entry);
+          acted=true;
+        }
+        separationProbe.x=otherX;
+        separationProbe.z=otherZ;
+        if (share<1 && elevationPace(s.map,neighbor,separationProbe,otherRadius)) {
+          other.x=neighbor.x=otherX;
+          other.z=neighbor.z=otherZ;
+          displaced(neighbor);
+          acted=true;
         }
       }
-      const key=cellZ(unit.z)*columns+cellX(unit.x);
-      const cell=cells.get(key);
-      if (cell) cell.push(entry);
-      else cells.set(key,[entry]);
     }
+    if (!quiet) entry.settled=acted ? -1 : started;
+    const cell=separationCell(grid,cellZ(entry.z)*columns+cellX(entry.x));
+    if (!cell.entries.length) used.push(cell);
+    cell.entries.push(entry);
+    entry.cell=cell;
+    return acted;
+  }
+  let candidates=entries;
+  for (let pass=0;pass<20;pass++) {
+    const tolerance=pass<6 ? 1e-6 : .0005, started=separationClock;
+    let overlap=false;
+    closeContacts=undefined;
+    for (const entry of candidates) if (resolve(entry,pass,tolerance,started)) overlap=true;
     if (!overlap) break;
-    for (const {unit} of candidates) keepOnGround(s,unit);
+    for (const entry of candidates) if (!entry.grounded) ground(entry);
     if (pass===5) {
       if (!closeContacts) break;
       // Only refine the crowded part of a crossing after the usual collision passes.
-      candidates=entries.filter(({unit})=>closeContacts.has(cellZ(unit.z)*columns+cellX(unit.x)));
+      candidates=entries.filter(entry=>closeContacts.has(cellZ(entry.z)*columns+cellX(entry.x)));
     }
-    for (const cell of cells.values()) cell.length=0;
+    clearSeparationCells(grid);
   }
+  clearSeparationCells(grid);
 }
 
 function interruptMomentum(unit,membership) {
@@ -2260,7 +2398,7 @@ function displayCliffPath(s,from,to,radius,clearance) {
   if (!paths) displayCliffPaths.set(s.map,paths=new Map());
   const key=[from.x,from.z,to.x,to.z].map(value=>Math.round(value*2)).join(',')
     + `:${radius}:${clearance}:${s.barricades.map(wall=>wall.id).join(',')}`;
-  const fits=(start,end)=>passagePace(s,start,end,radius,clearance);
+  const fits=cliffPathFits(s,radius,clearance);
   let points=paths.get(key);
   if (!points || (points.length && !fits(from,points[0]))) {
     points=findCliffPath(s.map,from,to,fits);
@@ -2276,7 +2414,7 @@ export function pathToOrder(s,start,goal,radius,formationRadius=radius,detour) {
   let from=points.at(-1)??start;
   const castle=goal.castle??(insideCastle(s,goal.x,goal.z,0) ? (goal.z<0 ? 1 : 0) : undefined);
   const end=goal.castle!==undefined ? goal : castle!==undefined ? castleTarget(s,{...from,team:1-castle})
-    : clampToBattlefield(s.map,goal.x,goal.z,radius);
+    : clampToBattlefield(s.map,goal.x,goal.z,movementMargin(s.map,radius));
   // The movement solver resolves the nearest obstruction first. Repeat that query
   // from each reached bend to extend the active route through later obstructions.
   for (let i=0;i<16;i++) {
@@ -2472,21 +2610,32 @@ function withinOrder(unit,enemy,anchor,distance) {
 }
 
 function unitNeighbors(s) {
-  const {halfWidth,halfDepth}=battlefieldBounds(s.map);
-  const size=8, columns=Math.ceil(2*halfWidth/size)+1, grid=new Map();
+  const {halfWidth,halfDepth}=movementBounds(s.map);
+  const size=8, columns=Math.ceil(2*halfWidth/size)+1;
   const column=x=>Math.floor((x+halfWidth)/size), row=z=>Math.floor((z+halfDepth)/size);
+  // Cells on the field live in a flat array. Any other key keeps its own entry.
+  const cells=new Array((Math.ceil(2*halfDepth/size)+2)*columns);
+  let outside;
   for (const unit of s.units) {
     const key=row(unit.z)*columns+column(unit.x);
-    const cell=grid.get(key);
-    if (cell) cell.push(unit);
-    else grid.set(key,[unit]);
+    if (key>=0 && key<cells.length) {
+      const cell=cells[key];
+      if (cell) cell.push(unit);
+      else cells[key]=[unit];
+    } else {
+      const cell=(outside??=new Map()).get(key);
+      if (cell) cell.push(unit);
+      else outside.set(key,[unit]);
+    }
   }
   return (unit,range)=>{
     const nearby=[];
-    for (let r=Math.max(0,row(unit.z-range));r<=row(unit.z+range);r++) {
-      for (let c=Math.max(0,column(unit.x-range));c<=Math.min(columns-1,column(unit.x+range));c++) {
-        const cell=grid.get(r*columns+c);
-        if (cell) nearby.push(...cell);
+    const lastRow=row(unit.z+range), lastColumn=Math.min(columns-1,column(unit.x+range));
+    const firstColumn=Math.max(0,column(unit.x-range));
+    for (let r=Math.max(0,row(unit.z-range));r<=lastRow;r++) {
+      for (let c=firstColumn;c<=lastColumn;c++) {
+        const key=r*columns+c, cell=key<cells.length ? cells[key] : outside?.get(key);
+        if (cell) for (let index=0;index<cell.length;index++) nearby.push(cell[index]);
       }
     }
     return nearby;
@@ -2921,9 +3070,16 @@ function fight(s,dt) {
   }
   if (!passive) defendCastles(s);
   const damage=new Map(), bases=[{total:0,qualified:0},{total:0,qualified:0}];
-  const moves=new Map(), neighbors=unitNeighbors(s), unitsById=new Map(s.units.map(unit=>[unit.id,unit]));
+  const moves=new Map(), neighbors=unitNeighbors(s), unitsById=new Map();
+  for (const unit of s.units) unitsById.set(unit.id,unit);
   const impacts=[],piked=new Set();
   const {squads,escorts}=buildRoleIndex(s.units);
+  // Shields whose escorted squad has fallen return to their own orders.
+  for (const [escorted,shields] of escorts) {
+    if (squads.get(escorted)?.length) continue;
+    for (const shield of shields) delete shield.escort;
+    escorts.delete(escorted);
+  }
   const rallyTargets=new Map();
   for (const unit of s.units) if (unit.order==='focus') rallyTargets.set(unit.destination,[]);
   for (const squad of s.squads) {
@@ -3047,7 +3203,7 @@ function fight(s,dt) {
       && members.some((unit,i)=>unit && rankErrorSquared(squad,i,unit)>MOUNTED_RANK_REST**2);
     if (group.formingCrowd && state.physicalAngle===undefined) rebalanceRanks(s,squad,members,state,troops[squad.type].radius);
     if (squad.formation==='loose' && !squad.slots) group.looseArea=looseBounds(squad);
-    for (const [i,unit] of members.entries()) if (unit) membership.set(unit.id,{group,i});
+    for (let i=0;i<members.length;i++) if (members[i]) membership.set(members[i].id,{group,i});
   }
   const teamsWithRanks=new Set(), nearbyRanks=new Set();
   for (const group of groups) if (group.rigid) teamsWithRanks.add(group.squad.team);
@@ -3065,7 +3221,9 @@ function fight(s,dt) {
       impact.sourceDamage=amount;
     }
   }
-  for (const u of s.units) {
+  // The order of one unit. Kept as its own function so the engine compiles the per-unit
+  // work once instead of recompiling the loop inside this long function on every tick.
+  function command(u) {
     const base=troopStats(u.type??'soldier',u.level);
     const member=membership.get(u.id), group=member?.group, squad=group?.squad;
     const freeMembers=squad && isCrowdFormation(squad.formation) && !squad.slots ? group.members.length : 0;
@@ -3073,7 +3231,7 @@ function fight(s,dt) {
       settleOrder(s,u,false,freeMembers);
     }
     const rallyFocus=u.order==='focus' ? rallyTargets.get(u.destination) : undefined;
-    if (u.order==='focus' && (passive || rallyFocus===null)) continue;
+    if (u.order==='focus' && (passive || rallyFocus===null)) return;
     const pursuit=rallyFocus??group?.pursuit, focus=rallyFocus??group?.focus, join=group?.join;
     const holding=holdingArcher(u) && !pursuit && !join;
     const search=roleSearchRange(u,holding ? base.holdRange : Math.max(6,base.range));
@@ -3113,7 +3271,7 @@ function fight(s,dt) {
         const speed=group.rigid && group.speed ? Math.min(distanceLimit,dt*group.speed) : distanceLimit;
         moveTroop(s,u,passageTarget,0,speed,moves);
       }
-      continue;
+      return;
     }
     const crowd=freeMembers>0 && !foe && !wall && !escort && !join && !group.merging && !group.rigid
       && !group.fighting && !squad.engaged && !(combat && inReach) && !roleStops(u) ? group : undefined;
@@ -3134,7 +3292,7 @@ function fight(s,dt) {
         group.yieldingToRanks=true;
         if (!group.goal) state.crowdHome??=group.center;
         moveTroop(s,u,escape,0,distanceLimit,moves,crowd,nearby);
-        continue;
+        return;
       }
       if (home) {
         // A resting crowd returns to its area with loose spacing, using the same steering as a march.
@@ -3142,20 +3300,20 @@ function fight(s,dt) {
           state.looseHome??=home;
           moveTroop(s,u,u,Infinity,distanceLimit,moves,crowd,nearby);
         } else moveTroop(s,u,home,spread,distanceLimit,moves,crowd,nearby);
-        continue;
+        return;
       }
     }
-    if (group?.merging && !waypoint && !foe && !wall) continue;
+    if (group?.merging && !waypoint && !foe && !wall) return;
     if (crowd?.looseArea && !hostileTarget && !pursuit && !group.linkTarget && anchor && canMove && !waiting) {
       const dx=anchor.x-group.center.x, dz=anchor.z-group.center.z;
       const point={x:u.x+dx,z:u.z+dz};
       moveTroop(s,u,clearTerrain(s,point,stats.radius) ? point : anchor,0,distanceLimit,moves,crowd,nearby);
-      continue;
+      return;
     }
     if (crowd?.looseArea && !hostileTarget && !pursuit && !group.linkTarget && (waiting || u.hold)) {
       group.state.looseHome??=group.center;
       moveTroop(s,u,u,Infinity,distanceLimit,moves,crowd,nearby);
-      continue;
+      return;
     }
     if (linked && freeMembers && canMove) {
       const pointOnCourse=group.linkPoint??group.linkTarget;
@@ -3167,15 +3325,15 @@ function fight(s,dt) {
         : !withinRadius(u.x,u.z,group.center,spread);
       const point=!gathering && clearTerrain(s,target,stats.radius) ? target : group.linkTarget;
       moveTroop(s,u,point,gathering ? spread*.85 : 0,Math.min(distanceLimit,dt*group.linkPace),moves,crowd,nearby,!group.looseArea);
-      continue;
+      return;
     }
     if (squad?.slots && !group.converging && ((!foe && !wall) || rigidAttack)
       && !(combat && inReach) && !escort && !roleStops(u)) {
-      if (squad.reforming && group.interrupted && !pursuit) continue;
+      if (squad.reforming && group.interrupted && !pursuit) return;
       if (squad.reforming || group.crossings || ((!u.hold || pursuit || join) && !group.atCastle)) {
         const [x,z]=orderedSlot(squad,member.i);
         const offset=group.weaveOffsets?.get(u.id);
-        const slot=clampToBattlefield(s.map,x+(offset?.x??0),z+(offset?.z??0),stats.radius);
+        const slot=clampToBattlefield(s.map,x+(offset?.x??0),z+(offset?.z??0),movementMargin(s.map,stats.radius));
         const steering=group.localCrossing || (u.type==='cavalry' && group.crossings && !inRank(squad,member.i,u))
           || (group.formingCrowd && !withinRadius(u.x,u.z,slot,.18));
         if (u.type==='cavalry') {
@@ -3183,7 +3341,7 @@ function fight(s,dt) {
           const settledColumn=group.atGoal && group.state.columnTrace?.done && !group.crossings;
           if ((restingTurn || settledColumn) && withinRadius(u.x,u.z,slot,restingTurn ? RANK_SETTLED : MOUNTED_RANK_REST)) {
             faceTroop(u,(squad.team ? 0 : Math.PI)+(squad.angle??0),moves);
-            continue;
+            return;
           }
         }
         const previous=group.previousRanks;
@@ -3202,7 +3360,7 @@ function fight(s,dt) {
           : keepTurn ? RANK_SETTLED : MOUNTED_RANK_REST) : 0;
         moveTroop(s,u,slot,rankReach,distanceLimit,moves,steering ? group : undefined,nearby);
         if (u.type==='cavalry' && moves.has(u)) moves.get(u).targetSpeed=slotSpeed;
-        continue;
+        return;
       }
     }
     if (combat && inReach) {
@@ -3234,7 +3392,7 @@ function fight(s,dt) {
         }
       }
     } else if (canMove && !inReach) {
-      if (!focus && waiting && anchor && combat && !withinRadius(target.x,target.z,anchor,anchor.reach+.65)) continue;
+      if (!focus && waiting && anchor && combat && !withinRadius(target.x,target.z,anchor,anchor.reach+.65)) return;
       moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,true);
     } else if (crowd && canMove && waiting && anchor && !remainingRallyRoute(s,u)) {
       moveTroop(s,u,anchor,anchor.reach,distanceLimit,moves,group,nearby);
@@ -3242,6 +3400,7 @@ function fight(s,dt) {
       faceTroop(u,target.heading,moves);
     }
   }
+  for (const u of s.units) command(u);
   // Resolve the charge part of the same melee blow once every pike has had
   // the opportunity to interrupt it, independent of unit iteration order.
   for (const {u,foe,nearby,action,rider} of impacts) {
