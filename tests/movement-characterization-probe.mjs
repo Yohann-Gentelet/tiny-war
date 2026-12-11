@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {angleDifference} from '../dist/mounted-motion.js';
 
 const dist=new URL('../dist/',import.meta.url);
 const source=async name=>(await readFile(new URL(name,dist),'utf8')).replaceAll('\r\n','\n');
@@ -13,8 +14,9 @@ function patch(code,before,after) {
 function instrumentMotion(code) {
   for (const [before,after] of [
     ['mountedStep(unit,speed,intent,dt,fits,path)', 'mountedStep(unit,speed,intent,dt,fits,path,observe)'],
-    ['if (length>1e-9 && !fits({x,z},next))', `const allowed=length<=1e-9 || fits({x,z},next);
-    observe?.({dt:h,distance,wanted,desired,speed,nextSpeed,length,from:{x,z,heading},to:{...next,heading:nextHeading},allowed});
+    ['      pivot+=delta;', `      pivot+=delta;
+      observe?.({dt:h,distance,wanted,desired:0,speed,nextSpeed:0,length:0,from,to:{x,z,heading},allowed:true,pivot:delta});`],
+    ['if (!allowed)', `observe?.({dt:h,distance,wanted,desired,speed,nextSpeed,length,from,to:next,allowed});
     if (!allowed)`]
   ]) code=patch(code,before,after);
   return code;
@@ -102,9 +104,8 @@ function instrumentEngine(code) {
   if (vx*vx+vz*vz>timeTolerance**2) {`],
     ['    const passageTarget=group?.passageTargets?.get(u.id);',`    const passageTarget=group?.passageTargets?.get(u.id);
     if (probe?.tracks(u.id)) probe.unit(u,'plan',readPlan(s,u,member,passageTarget));`],
-    ['        if (u.type===\'cavalry\') {\n          const restingTurn',`        probe?.unit(u,'rankDrive',{slot,steering});
-        if (u.type==='cavalry') {
-          const restingTurn`],
+    ['        const previous=group.previousRanks;',`        probe?.unit(u,'rankDrive',{slot,steering});
+        const previous=group.previousRanks;`],
     ['{fits,detour,radius:stats.radius});',`{fits,detour,radius:stats.radius,
           observe:probe && ((reason,rank,detail)=>probe.group(squad.id,{reason,rank,detail}))});`],
     ['if (state.columnTrace?.slots!==squad.slots) state.columnTrace=columnPath(squad,members);',
@@ -259,9 +260,15 @@ export function createObserver(ids,onTick) {
           assert.ok(Math.abs(row.intent.localStep*Math.cos(row.intent.bearing)-guided.z)<1e-8);
           assert.equal(row.intent.remaining,row.navigation.brakingDistance);
         }
-        if (row.intent?.kind==='heading') {
+        if (row.intent?.kind==='heading' && row.intent.speed===0) {
           assert.equal(row.retained.speed,0);
           assert.equal(row.retained.travelled,0);
+        }
+        for (const {from,to,length,speed,nextSpeed,allowed,pivot=0} of row.substeps) {
+          if (!allowed) continue;
+          const radius=Math.max(.7,Math.max(speed,nextSpeed)**2/6);
+          assert.ok(Math.abs(angleDifference(to.heading,from.heading+pivot))<=length/radius+1e-8);
+          assert.ok(Math.hypot(to.x-from.x,to.z-from.z)<=length+1e-8);
         }
         if (row.intent?.kind!=='heading' && !row.refusal && !row.arcRefusal && !row.neighbors.length
           && row.terrain.x===0 && row.terrain.z===0) {

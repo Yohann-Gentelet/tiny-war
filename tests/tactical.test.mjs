@@ -1658,7 +1658,7 @@ test('walk speed, range and cavalry preference keep their tactical differences',
   const archer=enemyArcher(cavalryGame,1,3,25);
   const soldier=enemyArcher(cavalryGame,1,-2,25);
   Object.assign(soldier,{type:'soldier',hold:false});
-  tick(cavalryGame,1);
+  for (let i=0;i<8 && rider.x<=0;i++) tick(cavalryGame,1);
   assert.ok(rider.x>0);
   Object.assign(soldier,{x:rider.x-1.3,z:rider.z});
   Object.assign(archer,{x:rider.x+1.5,z:rider.z});
@@ -1832,8 +1832,12 @@ for (const team of [0,1]) {
     const rider=game.units.find(unit=>unit.squad===squad.id);
     assert.ok(redirect(game,team,rider.id,0,team ? 56 : -56,squad.id));
     assert.ok(game.units.every(unit=>unit.destination==='castle'));
-    tick(game,70);
     stock(game,team,'cavalry',5);
+    // The departure clears the spawn footprint once the riders have ridden their turns.
+    const clear=()=>previewDeploy(game,team,tower.x,tower.z,'cavalry','line',false,{spawn:tower.id}).ok;
+    assert.equal(clear(),false);
+    for (let i=0;i<120 && !clear();i++) tick(game,1);
+    assert.ok(clear());
     const order={id:1,round:0,action:'deploy',troop:'cavalry',formation:'line',spawn:tower.id,x:tower.x,z:tower.z};
     const reply=host(game,order);
     assert.ok(reply.ok,JSON.stringify(reply));

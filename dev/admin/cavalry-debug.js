@@ -51,10 +51,10 @@ const observer={
       if (!sample) samples.set(unit,sample={trail:[],last:-Infinity});
       const intent=intents.get(unit);
       intents.delete(unit);
+      const move=moves.get(unit);
       sample.guide=intent?.guide;
-      sample.turn=intent?.turn;
+      sample.turn=move?.retainedTravel>0 ? intent?.turn : undefined;
       if (enabled.velocity) {
-        const move=moves.get(unit);
         sample.speed=move?.accepted ? speeds.get(unit)??0 : 0;
         if (sample.speed) sample.bearing=unit.heading;
       }

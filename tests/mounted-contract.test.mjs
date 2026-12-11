@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mountedStep,angleDifference} from '../dist/mounted-motion.js';
+import {mountedStep,angleDifference,mountedHeadingTolerance} from '../dist/mounted-motion.js';
 import {createObserver,loadProbeEngine} from './movement-characterization-probe.mjs';
 
 const engine=await loadProbeEngine();
@@ -28,15 +28,18 @@ function observe(t,units) {
 }
 
 for (const dt of [.025,.05,.1]) {
-  test('local drive, heading-only and truncated arc at '+dt+' s',()=>{
+  test('local drive, braking without a bearing and truncated arc at '+dt+' s',()=>{
     const unit={x:2,z:5,heading:Math.PI};
     const drive={bearing:Math.PI+.3,budget:3*dt,localStep:3*dt,remaining:4,targetSpeed:1};
     const step=(intent,fits=()=>true)=>mountedStep(unit,2,intent,dt,fits);
     assert.deepEqual(step(drive),step({...drive,remaining:40}));
-    const turn=step({heading:0,remaining:0,budget:0});
-    close(turn.travelled,0);
-    close(turn.speed,0);
-    assert.ok(Math.abs(angleDifference(turn.heading,unit.heading))>0);
+    const pivot=mountedStep(unit,0,{heading:Math.PI-.5,remaining:0,budget:0},dt,()=>true);
+    close(angleDifference(pivot.heading,unit.heading),-3*dt);
+    close(pivot.travelled,0);
+    const coast=step({heading:0,remaining:0,budget:0});
+    close(coast.heading,unit.heading);
+    close(coast.speed,2-10*dt);
+    close(coast.travelled,(2+coast.speed)*dt/2);
     const refused=step(drive,()=>false);
     close(refused.heading,unit.heading);
     close(refused.travelled,0);
@@ -44,6 +47,46 @@ for (const dt of [.025,.05,.1]) {
     const brake=step({bearing:Math.PI,budget:0,remaining:.2});
     close(brake.speed,2-10*dt);
     close(brake.travelled,(2+brake.speed)*dt/2);
+  });
+
+  test('an oblique approach settles at a fixed point at '+dt+' s',()=>{
+    const stop={x:0,z:0,reach:0};
+    let rider={x:.01,z:.01,heading:0,speed:0};
+    const withinRest=()=>Math.hypot(rider.x,rider.z)<=1e-8 && rider.speed<=1e-8;
+    for (let time=0;time<4 && !withinRest();time+=dt) {
+      const bearing=Math.atan2(-rider.x,-rider.z),remaining=Math.hypot(rider.x,rider.z);
+      const next=mountedStep(rider,rider.speed,{bearing,remaining,stop,
+        budget:3.8*dt,localStep:Math.min(3.8*dt,remaining)},dt,()=>true);
+      assert.ok(next.speed<=rider.speed+7*dt+1e-8 && next.speed>=rider.speed-10*dt-1e-8);
+      assert.ok(Math.abs(angleDifference(next.heading,rider.heading))<=3*dt+1e-8);
+      rider=next;
+    }
+    assert.ok(withinRest());
+  });
+
+  test('a stationary rider takes the short turn across angle boundaries at '+dt+' s',()=>{
+    const radians=degrees=>degrees*Math.PI/180;
+    for (const [from,to,change] of [[350,10,20],[10,350,-20],[179,-179,2],[-179,179,-2]]) {
+      let rider={x:2,z:5,heading:radians(from)};
+      const intent={heading:radians(to),remaining:0,budget:0};
+      let turned=0;
+      for (let i=0;i<1/dt;i++) {
+        const next=mountedStep(rider,0,intent,dt,()=>true);
+        const turn=angleDifference(next.heading,rider.heading);
+        assert.ok(turn*Math.sign(change)>=-1e-8 && Math.abs(turn)<=3*dt+1e-8);
+        assert.deepEqual([next.x,next.z,next.speed,next.travelled],[2,5,0,0]);
+        turned+=turn;
+        rider=next;
+      }
+      assert.ok(Math.abs(turned-radians(change))<=mountedHeadingTolerance);
+      assert.ok(Math.abs(angleDifference(intent.heading,rider.heading))<=mountedHeadingTolerance);
+    }
+    const rider={x:2,z:5,heading:radians(359.6)};
+    for (const target of [0,.2,.6,359.4,359.8]) {
+      const settled=mountedStep(rider,0,{heading:radians(target),remaining:0,budget:0},dt,()=>true);
+      assert.equal(settled.heading,rider.heading);
+      assert.equal(settled.pivot,0);
+    }
   });
 
   test('a pushed, stunned rider receives zero propulsion at '+dt+' s',t=>{
@@ -180,7 +223,7 @@ test('a public U-turn retains its braking arc and reaches the rally area in the 
   const row=frames[0].units[0];
   const gap=p=>Math.hypot(goal.x-p.x,goal.z-p.z)-row.navigation.reach;
   const farthest=Math.max(...row.substeps.map(s=>gap(s.to)));
-  const arc=row.substeps.reduce((sum,s)=>sum+Math.hypot(s.to.x-s.from.x,s.to.z-s.from.z),0);
+  const arc=row.substeps.reduce((sum,s)=>sum+s.length,0);
   const last=row.substeps.findLastIndex(s=>s.length>0),lastTravelTime=(1+last)*.05;
   const transmitted=i=>row.substeps[i+1]?.speed??row.retained.speed;
   const maxDrop=Math.max(...row.substeps.map((s,i)=>s.speed-transmitted(i)));
@@ -191,8 +234,12 @@ test('a public U-turn retains its braking arc and reaches the rally area in the 
   assert.ok(farthest>gap(row.start));
   close(row.retained.travelled,arc);
   for (const [i,s] of row.substeps.entries()) {
-    const angularLimit=s.speed<1 ? 3 : s.speed/Math.max(.7,s.speed**2/6);
-    assert.ok(Math.abs(angleDifference(s.to.heading,s.from.heading))<=angularLimit*s.dt+1e-8);
+    const turn=Math.abs(angleDifference(s.to.heading,s.from.heading));
+    if (s.pivot) {
+      assert.equal(s.speed,0);
+      assert.equal(s.length,0);
+      assert.ok(turn<=3*s.dt+1e-8);
+    } else assert.ok(turn<=s.length/Math.max(.7,s.speed**2/6)+1e-8);
     assert.ok(transmitted(i)<=s.speed+7*s.dt+1e-8 && transmitted(i)>=s.speed-10*s.dt-1e-8);
   }
   assert.ok(arc>=farthest-gap(row.start)+farthest-1e-8 && lastTravelTime<4);
@@ -390,8 +437,11 @@ test('a settled mounted Line lets a delayed rank rejoin and responds to a push a
   for (let i=0;i<500;i++) engine.step(game,.05);
   atRest();
   assert.ok(engine.rallySquads(game,0,[squad.id],14,10));
-  for (let i=0;i<10;i++) engine.step(game,.05);
-  assert.ok(frames.at(-1).units.every(row=>row.retained.travelled>0));
+  const resume=frames.length;
+  for (let i=0;i<120;i++) engine.step(game,.05);
+  const progress=new Set(frames.slice(resume).flatMap(({units})=>
+    units.filter(row=>row.retained.travelled>0).map(row=>row.id)));
+  assert.ok(riders.every(rider=>progress.has(rider.id) && rider.z<20));
 });
 
 test('a mounted Line settles after a barricade reopens its route',t=>{
