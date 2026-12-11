@@ -28,7 +28,7 @@ export const SPECIALIZATIONS = {
       name:'Scouts', description:'Capture towers 50% faster and ride faster. Deal less damage.'
     },
     heavy: {
-      name:'Heavy riders', description:'Charge through clustered militia and hit harder. Cost 58 points and ride more slowly.'
+      name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 58 points.'
     }
   }
 };
@@ -60,7 +60,7 @@ export function specializedTroopStats(unit,base) {
       return {...base,range:base.range+gain,holdRange:base.holdRange+gain,speed:base.speed*.86};
     }
     case 'scout': return {...base,attack:base.attack*.78,speed:base.speed*1.16};
-    case 'heavy': return {...base,attack:base.attack+1,speed:base.speed*(unit.charge>0?1.2:.88)};
+    case 'heavy': return {...base,attack:base.attack+1,speed:base.speed*.88};
     default: return base;
   }
 }
@@ -172,7 +172,6 @@ export function prepareRole(unit,dt,foe,inPosition=false) {
   if (unit.role==='longbow') {
     unit.setup=foe || inPosition ? Math.min(LONGBOW_SETUP,(unit.setup??0)+dt+1e-10) : 0;
   }
-  if (unit.charge>0) unit.charge=Math.max(0,unit.charge-dt);
 }
 
 export function roleCanAttack(unit) {
@@ -195,14 +194,15 @@ export function roleHit(state,unit,foe,nearby,strike) {
     foe.stagger=Math.max(foe.stagger??0,1.2);
     strike(foe.id,foe.team,5);
   }
-  if (unit.role!=='heavy' || !foe?.militia || state.time<(unit.chargeReadyAt??0)) return;
+}
+
+export function heavyChargeHit(foe,nearby,strike) {
+  if (!foe.militia) return;
   const cluster=[];
   for (const other of nearby) {
-    if (other!==foe && other.team===foe.team && other.militia && distanceSquared(foe,other)<2.6**2) cluster.push(other);
+    if (other!==foe && other.team===foe.team && other.militia && other.hp>0 && distanceSquared(foe,other)<2.6**2) cluster.push(other);
   }
   if (cluster.length<2) return;
-  unit.charge=1.2;
-  unit.chargeReadyAt=state.time+5;
   strike(foe.id,foe.team,4);
   for (const other of cluster) {
     other.stagger=Math.max(other.stagger??0,.65);

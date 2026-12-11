@@ -1,4 +1,4 @@
-import {riverCandidates,shapeRiverTiles,submergedRiverTriangles} from './rivers.js?v=river-reflections1';
+import {riverCandidates,shapeRiverTiles,submergedRiverTriangles} from './rivers.js?v=outer-relief1';
 
 export const W = 180, H = 120;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
@@ -6,9 +6,21 @@ export const TOWER_RADIUS = 5, TOWER_SPAWN_RADIUS = 6;
 
 const defaultBounds={halfWidth:W/2,halfDepth:H/2};
 const fullSize={halfWidth:W,halfDepth:H};
+// Generated maps include a walkable apron around the original deployment field.
+export const movementMargin=(map,clearance=0)=>clearance-(map ? 48 : 0);
+const movementExtents=new WeakMap();
+export function movementBounds(map) {
+  if (!map) return defaultBounds;
+  if (!movementExtents.has(map)) {
+    const local=battlefieldOutline(map,movementMargin(map)).map(({x,z})=>rotateBattlefieldPoint(x,z,-map.angle));
+    movementExtents.set(map,{halfWidth:Math.max(...local.map(p=>Math.abs(p.x))),halfDepth:Math.max(...local.map(p=>Math.abs(p.z)))});
+  }
+  return movementExtents.get(map);
+}
 const profiles=new WeakMap();
 const elevations=new WeakMap();
 const tolerance=1e-8;
+const castleFoundationRadius=15;
 
 export function battlefieldBounds(map) {
   return map??defaultBounds;
@@ -67,7 +79,7 @@ export function perlin(seed,x,z,scale) {
   return (a+(b-a)*sx)*(1-sz)+(c+(d-c)*sx)*sz;
 }
 
-function landform(map,x,z,minimumWidth=0) {
+export function landform(map,x,z,minimumWidth=0) {
   const {seed}=map;
   // Warp the sampling coordinates so the long ridges break and bend across the field.
   const wx=x+29*perlin(seed^0x572a2e8b,x,z,84), wz=z+29*perlin(seed^0x74e925ad,x,z,84);
@@ -91,9 +103,8 @@ function landform(map,x,z,minimumWidth=0) {
 }
 
 function fillLandforms(map,heights,passWidths) {
-  const landscape=makeProfile(baseOutline(map.seed));
   const foundations=[-1,1].flatMap(side=>[
-    {...rotateBattlefieldPoint(0,side*map.castleDepth,map.angle),radius:15},
+    {...rotateBattlefieldPoint(0,side*map.castleDepth,map.angle),radius:castleFoundationRadius},
     {...rotateBattlefieldPoint(towerBuildingX(map,side*map.towerX),side*map.towerZ,map.angle),radius:7}
   ]).map(point=>({...point,height:landform(map,point.x,point.z)}));
   for (let row=0;row<elevationRows;row++) {
@@ -102,9 +113,6 @@ function fillLandforms(map,heights,passWidths) {
       const minWidth=passWidths?.[index]??0;
       if (passWidths && !minWidth) continue;
       const x=column*elevationSpacing-elevationHalfWidth, z=row*elevationSpacing-elevationHalfDepth;
-      // Extend the relief through the forest before feathering along the organic outline.
-      const backdrop=smoothstep((1.23-extent(landscape,x/W,z/H))/.14);
-      if (!backdrop) continue;
       let height=landform(map,x,z,minWidth);
       for (const foundation of foundations) {
         const dx=x-foundation.x, dz=z-foundation.z, radius=foundation.radius+19;
@@ -112,7 +120,7 @@ function fillLandforms(map,heights,passWidths) {
         const blend=smoothstep((Math.hypot(dx,dz)-foundation.radius)/19);
         height=foundation.height+(height-foundation.height)*blend;
       }
-      heights[index]=height*backdrop;
+      heights[index]=height;
     }
   }
 }
@@ -132,12 +140,12 @@ function gradeLandforms(heights,pace) {
   }
 }
 
-function keepLandformsConnected(map,heights,pace) {
+function keepLandformsConnected(map,heights,pace,margin) {
   const columns=elevationColumns-1, rows=elevationRows-1;
   const inside=new Uint8Array(pace.length), queue=new Int32Array(pace.length);
   for (let row=0;row<rows;row++) for (let column=0;column<columns;column++) {
     const x=(column+.5)*elevationSpacing-elevationHalfWidth, z=(row+.5)*elevationSpacing-elevationHalfDepth;
-    inside[row*columns+column]=onBattlefieldWorld(map,x,z,1.5);
+    inside[row*columns+column]=onBattlefieldWorld(map,x,z,margin);
   }
   const widths=new Float32Array(heights.length);
   for (const falloff of [.14,.075,.04]) {
@@ -159,7 +167,7 @@ function keepLandformsConnected(map,heights,pace) {
         if (dx && dz && !inside[index+dx] && !inside[index+dz*columns]) {
           const x=(index%columns+.5+dx/2)*elevationSpacing-elevationHalfWidth;
           const z=(Math.floor(index/columns)+.5+dz/2)*elevationSpacing-elevationHalfDepth;
-          if (!onBattlefieldWorld(map,x,z,1.5)) continue;
+          if (!onBattlefieldWorld(map,x,z,margin)) continue;
         }
         seen[neighbor]=1;
         queue[count++]=neighbor;
@@ -300,7 +308,8 @@ export function battlefieldElevation(map) {
   const pace=new Float32Array(stride*(elevationRows-1)).fill(1);
   if (map.relief) {
     gradeLandforms(heights,pace);
-    keepLandformsConnected(map,heights,pace);
+    keepLandformsConnected(map,heights,pace,1.5);
+    keepLandformsConnected(map,heights,pace,movementMargin(map,1.5));
   }
   const surface={
     heights, pace, slowRows:map.relief ? slowRowRanges(pace) : [],
@@ -471,32 +480,6 @@ function baseOutline(seed) {
   return detailed.map(({x,z})=>({x:2*(x-left)/(right-left)-1,z:2*(z-near)/(far-near)-1}));
 }
 
-function recessRim(depth) {
-  return [
-    [-26,-11],[-21,-8],[-17,-2],[-15,7],[-12,11],[-7,12],[-2,11],
-    [5,13],[11,11],[15,8],[17,0],[21,-8],[27,-12]
-  ].map(([x,offset])=>({x,z:depth+offset}));
-}
-
-function withCastleRecesses(map,outline) {
-  const depth=map.castleDepth, opening={x:32,z:depth-14};
-  const angleLimit=opening.x/opening.z;
-  const base=makeProfile(outline);
-  const rim=recessRim(depth);
-  const recesses=[-1,1].flatMap(side=>{
-    const shoulders=[-opening.x,opening.x].map(x=>{
-      const point=normalizedPoint(map,x*side,opening.z*side,0);
-      const boundary=extent(base,point.x,point.z);
-      return {x:point.x/boundary,z:point.z/boundary};
-    });
-    return shoulders.concat(rim.map(({x,z})=>normalizedPoint(map,x*side,z*side,0)));
-  });
-  return outline.filter(({x,z})=>{
-    const local=rotateBattlefieldPoint(x*fullSize.halfWidth,z*fullSize.halfDepth,-map.angle);
-    return Math.abs(local.x)>Math.abs(local.z)*angleLimit;
-  }).concat(recesses);
-}
-
 function makeProfile(outline) {
   const ordered=outline.map(({x,z})=>({x,z,angle:Math.atan2(z,x)})).sort((a,b)=>a.angle-b.angle);
   const edges=ordered.map((a,index)=>{
@@ -514,8 +497,7 @@ function makeProfile(outline) {
 
 function borderProfile(map) {
   if (profiles.has(map)) return profiles.get(map);
-  const outline=baseOutline(map.seed);
-  const profile=makeProfile(map.castleDepth ? withCastleRecesses(map,outline) : outline);
+  const profile=makeProfile(baseOutline(map.seed));
   profiles.set(map,profile);
   return profile;
 }
@@ -544,11 +526,10 @@ export function generateMap(seed) {
   const reach=Math.hypot(2*W,2*H);
   const castleLimit=Math.min(...sides.map(side=>Math.abs(clampToBattlefield(map,0,side*reach,4).z)));
   let depth=castleLimit*(.92+random()*.08)-9;
-  while (!sides.every(side=>recessRim(depth).every(({x,z})=>onBattlefield(map,x*side,z*side)))) {
+  while (!sides.every(side=>footprintFits(map,0,side*depth,castleFoundationRadius,castleFoundationRadius))) {
     depth--;
   }
   map.castleDepth=depth;
-  profiles.delete(map);
   const local=battlefieldOutline(map).map(({x,z})=>rotateBattlefieldPoint(x,z,-angle));
   map.halfWidth=Math.max(...local.map(point=>Math.abs(point.x)));
   map.halfDepth=Math.max(...local.map(point=>Math.abs(point.z)));
@@ -593,9 +574,9 @@ export function clampToBattlefield(map,x,z,margin=0) {
   return {x:x*scale,z:z*scale};
 }
 
-export function battlefieldOutline(map) {
+export function battlefieldOutline(map,margin=0) {
   if (!map) return [{x:-W/2,z:-H/2},{x:W/2,z:-H/2},{x:W/2,z:H/2},{x:-W/2,z:H/2}];
-  return borderProfile(map).ordered.map(({x,z})=>({x:x*fullSize.halfWidth,z:z*fullSize.halfDepth}));
+  return borderProfile(map).ordered.map(({x,z})=>({x:x*(fullSize.halfWidth-margin),z:z*(fullSize.halfDepth-margin)}));
 }
 
 function normalizedPoint(map,x,z,margin) {
