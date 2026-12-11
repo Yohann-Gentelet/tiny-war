@@ -29,7 +29,11 @@ export const MAX_RALLY_WAYPOINTS = 12;
 export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, batch:4, radius:.52};
 export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:36, batch:2, radius:.50};
 export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:46, batch:1, radius:.74};
-export const troops = {soldier, archer, cavalry};
+const wizard = {hp:60, attack:3, speed:1.9, range:1.05, interval:1.1, radius:.52};
+export const recruitableTroops = {soldier, archer, cavalry};
+export const troops = {...recruitableTroops, wizard};
+export const WIZARD_CAST_TIME=10;
+const meteorFlight=2.8, meteorAftermath=3.4, meteorRadius=31, meteorDamage=180;
 
 const castleHalfWidth = s => CASTLE_WIDTH*castleScale(s.map)/2;
 const castleHalfDepth = s => CASTLE_DEPTH*castleScale(s.map)/2;
@@ -39,7 +43,7 @@ export function castleZ(s,team=0) {
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
 const radiusOf = unit => troops[unit.type??'soldier'].radius;
 const validTeam = team => team===0 || team===1;
-const validType = type => typeof type==='string' && Object.hasOwn(troops,type);
+const validType = type => typeof type==='string' && Object.hasOwn(recruitableTroops,type);
 const timeTolerance = 1e-8;
 const MAX_SQUAD_SIZE = 100;
 const REGROUP_INTERVAL = .5;
@@ -60,7 +64,7 @@ const STARTING_HOUSE_LEVEL = 1;
 const BASE_UPGRADE_DAMAGE = 600;
 const UPGRADE_DAMAGE_PER_LEVEL = 50;
 export const MAX_LEVEL = 10;
-export const UPGRADE_LIMIT = Math.floor(Object.keys(troops).length*MAX_LEVEL*2/3);
+export const UPGRADE_LIMIT = Math.floor(Object.keys(recruitableTroops).length*MAX_LEVEL*2/3);
 
 const upgrades = {
   soldier: {attack:.1, resistance:.027},
@@ -68,7 +72,7 @@ const upgrades = {
   cavalry: {attack:.5, resistance:.024}
 };
 
-const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=>{
+const troopLevels = Object.fromEntries(Object.entries(recruitableTroops).map(([type,base])=>{
   const gain=upgrades[type];
   return [type,Array.from({length:MAX_LEVEL},(_,rank)=>{
     const rangeGain=rank*(gain.range??0);
@@ -82,6 +86,7 @@ const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=
     };
   })];
 }));
+troopLevels.wizard=[{...wizard,size:1,resistance:0}];
 
 export function troopStats(type,level=1) {
   return troopLevels[type][level-1];
@@ -100,7 +105,7 @@ function newHouse() {
   return {level:STARTING_HOUSE_LEVEL, stock:[]};
 }
 export function create({mapSeed,season}={}) {
-  const village = () => Object.fromEntries(Object.keys(troops).map(type=>[type,newHouse()]));
+  const village = () => Object.fromEntries(Object.keys(recruitableTroops).map(type=>[type,newHouse()]));
   const map=mapSeed===undefined ? undefined : generateMap(mapSeed);
   const scale=towerScale(map);
   season=chooseSeason(season,map?.seed);
@@ -116,7 +121,7 @@ export function create({mapSeed,season}={}) {
       owner:null,capturing:null,progress:0,readyAt:0,contested:false
     })),
     rallies:[1,-1].map(side=>({x:0,z:side*(map?.castleDepth??CASTLE_Z)*.68})),
-    units:[], arrows:[], barricades:[], squads:[], serial:0, winner:null
+    units:[], arrows:[], meteors:[], barricades:[], squads:[], serial:0, winner:null
   };
   spawnWave(s);
   return s;
@@ -257,6 +262,20 @@ export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={
     || towerContested(s,tower) || !withinRadius(x,z,tower,tower.spawnRadius)) return null;
 
   const count=engineer===true ? 3 : available;
+  const placement=deploymentPositions(s,team,x,z,type,count,formation,tower,hasShields);
+  if (!placement) return null;
+  const {positions,anchor}=placement;
+  const holding=hold===true && !rally;
+  const route=[anchor];
+  if (rally===true) route.push({...s.rallies[team]});
+  else if (!holding) {
+    const target=towerById(s,destination);
+    route.push(target ? {x:target.x,z:target.z} : {x:clamp(anchor.x,-castleHalfWidth(s),castleHalfWidth(s)),z:castleZ(s,1-team)});
+  }
+  return {positions,route,destination,formation,holding};
+}
+
+function deploymentPositions(s,team,x,z,type,count,formation,tower,hasShields) {
   const {radius}=troops[type], spacing=2*radius+.12, side=team===0?1:-1;
   const offsets=formationSlots(formation,count,radius,team,undefined,hasShields ? count : 0);
   const colMargin=Math.max(...offsets.map(([x])=>Math.abs(x)));
@@ -288,14 +307,7 @@ export function deploymentPreview(s,team,x,z,type='soldier',hold=false,options={
     }
   }
   if (positions.length<count) return null;
-  const holding=hold===true && !rally;
-  const route=[{x:cx,z:cz}];
-  if (rally===true) route.push({...s.rallies[team]});
-  else if (!holding) {
-    const target=towerById(s,destination);
-    route.push(target ? {x:target.x,z:target.z} : {x:clamp(cx,-castleHalfWidth(s),castleHalfWidth(s)),z:castleZ(s,1-team)});
-  }
-  return {positions,route,destination,formation,holding};
+  return {positions,anchor:{x:cx,z:cz}};
 }
 export function previewDeploy(s,team,x,z,type='soldier',formation='free',hold=false,options={}) {
   const preview=deploymentPreview(s,team,x,z,type,hold,{...options,formation});
@@ -306,19 +318,38 @@ export function deploy(s,team,x,z,type='soldier',hold=false,options={}) {
   const preview=deploymentPreview(s,team,x,z,type,hold,options);
   if (!preview) return false;
   const {rally=false,spawn='home',engineer=false}=options;
-  const {destination,formation,holding}=preview;
   const house=s.villages[team][type];
   const role=engineer===true ? 'engineer' : house.specialization;
-  const count=preview.positions.length;
-  const slots=isCrowdFormation(formation) ? undefined
-    : formationSlots(formation,count,troops[type].radius,team,undefined,role==='shieldbearer' ? count : 0);
-  const squad=createSquad(s,team,type,holding,formation,preview.route[0],[],slots);
   if (house.stock.length) house.stock.shift();
   else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));
   if (spawn!=='home') towerById(s,spawn).readyAt=s.time+TOWER_COOLDOWN;
-  for (const position of preview.positions) {
+  addDeployedSquad(s,team,type,preview,{level:house.level,role,rally});
+  return true;
+}
+
+export function summonWizard(s,team) {
+  if (!validTeam(team) || s.winner!==null || s.passiveCombat) return {ok:false,reason:'The Wizard requires an active battle.'};
+  if (s.wizardSummoned?.[team]) return {ok:false,reason:'You already summoned a Wizard this round.'};
+  const {x,z}=s.rallies[team];
+  const placement=deploymentPositions(s,team,x,z,'wizard',1,'free',null,false);
+  if (!placement) return {ok:false,reason:'There is no room to summon the Wizard.'};
+  const {positions}=placement, [{x:spawnX,z:spawnZ}]=positions;
+  const squad=addDeployedSquad(s,team,'wizard',{
+    positions,route:[{x:spawnX,z:spawnZ}],formation:'free',holding:true,destination:'castle'
+  });
+  s.units.at(-1).meteorAt=s.time+WIZARD_CAST_TIME;
+  (s.wizardSummoned??=[false,false])[team]=true;
+  return {ok:true,squadId:squad.id};
+}
+
+function addDeployedSquad(s,team,type,{positions,route:[anchor],formation,holding,destination},{level=1,role,rally=false}={}) {
+  const count=positions.length;
+  const slots=isCrowdFormation(formation) ? undefined
+    : formationSlots(formation,count,troops[type].radius,team,undefined,role==='shieldbearer' ? count : 0);
+  const squad=createSquad(s,team,type,holding,formation,anchor,[],slots);
+  for (const position of positions) {
     const unit={
-      id:++s.serial,squad:squad.id,type,level:house.level,team,x:position.x,z:position.z,
+      id:++s.serial,squad:squad.id,type,level,team,x:position.x,z:position.z,
       hp:troops[type].hp,hit:0,heading:team?0:Math.PI,hold:holding,destination
     };
     if (role) unit.role=role;
@@ -328,7 +359,7 @@ export function deploy(s,team,x,z,type='soldier',hold=false,options={}) {
     squad.ids.push(unit.id);
   }
   runtime(s,squad).originalSize=squad.ids.length;
-  return true;
+  return squad;
 }
 function clearSlot(s,x,z,radius,excluded) {
   return clearPlacement(s,x,z,radius,excluded);
@@ -2140,6 +2171,36 @@ function fireArrow(s,team,target,x,z,toX,toZ,damage,{height=1,missed=false,quali
     source:source?.id,sourceSquad:source?.squad});
 }
 
+function castMeteors(s) {
+  for (const unit of s.units) {
+    if (unit.meteorAt===undefined || unit.meteorAt>s.time+timeTolerance) continue;
+    delete unit.meteorAt;
+    s.meteors.push({id:++s.serial,team:unit.team,x:0,z:castleZ(s,1-unit.team),radius:meteorRadius,start:s.time,
+      impactAt:s.time+meteorFlight,end:s.time+meteorFlight+meteorAftermath});
+  }
+}
+
+function landMeteors(s,strike,passive) {
+  if (passive) {
+    s.meteors=[];
+    return;
+  }
+  s.meteors=s.meteors.filter(meteor=>{
+    if (!meteor.landed && meteor.impactAt<=s.time+timeTolerance) {
+      meteor.landed=true;
+      const {x,z,team,radius}=meteor, enemy=1-team;
+      for (const unit of s.units) {
+        if (unit.team===enemy && withinRadius(x,z,unit,radius)) strike(unit.id,enemy,meteorDamage,true);
+      }
+      for (const wall of s.barricades) {
+        if (wall.team===enemy && withinRadius(x,z,wall,radius)) strike(wall.id,enemy,meteorDamage,true);
+      }
+      strike(null,enemy,s.hp[enemy],true);
+    }
+    return s.time<meteor.end;
+  });
+}
+
 function defendCastles(s) {
   for (const team of [0,1]) {
     if (s.time+1e-8<s.castleReady[team] || s.hp[team]<=0) continue;
@@ -3308,6 +3369,7 @@ function fight(s,dt) {
     sound('arrowLanding',arrow.toX,arrow.toZ,material);
     return false;
   });
+  if (s.meteors?.length) landMeteors(s,strike,passive);
   // Guests render behind the host. Carry recent contacts through the ordinary snapshots.
   if (sounds || s.combatSounds) {
     const history=(s.combatSounds??[]).filter(batch=>s.time-batch.time<.5);
@@ -3431,20 +3493,33 @@ function advance(s,time) {
   s.time=time;
   for (const team of [0,1]) s.recruitPoints[team]+=dt*RECRUIT_RATE;
   fight(s,dt);
+  if (s.winner===null && !s.passiveCombat && s.wizardSummoned) castMeteors(s);
   if (towersUnlocked(s)) {
     const captureTime=Math.max(0,Math.min(dt,time-TOWER_UNLOCK_TIME));
     updateTowers(s,captureTime);
   }
 }
 
+function advanceTo(s,end) {
+  let next;
+  do {
+    next=end;
+    if (s.wizardSummoned && !s.passiveCombat) {
+      for (const unit of s.units) if (unit.meteorAt!==undefined && unit.meteorAt>s.time) next=Math.min(next,unit.meteorAt);
+    }
+    for (const meteor of s.meteors??[]) if (!meteor.landed && meteor.impactAt>s.time) next=Math.min(next,meteor.impactAt);
+    advance(s,next);
+  } while (s.winner===null && next<end);
+}
+
 export function step(s,dt) {
   if (s.winner!==null || !Number.isFinite(dt) || dt<=0) return;
   const end=s.time+dt;
   while (s.winner===null && s.nextWaveAt<=end+timeTolerance) {
-    advance(s,s.nextWaveAt);
+    advanceTo(s,s.nextWaveAt);
     if (s.winner!==null) return;
     spawnWave(s);
     s.nextWaveAt+=WAVE_INTERVAL;
   }
-  advance(s,end);
+  advanceTo(s,end);
 }

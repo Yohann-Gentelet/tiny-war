@@ -623,7 +623,7 @@ test('AI vs AI can start a fresh solo match from the lobby',()=>{
 test('development interface routes gameplay through the selected team and keeps host and guest roles',async()=>{
   const app=(await request(serveDevelopment,'/dist/app.js')).body;
   assert.match(app,/executeOrder\(game,controlledTeam,command\)/);
-  assert.match(app,/renderer\?\.draw\(view,controlledTeam,preview,selection\)/);
+  assert.match(app,/renderer\?\.draw\(view,controlledTeam,preview,selection,impactAge\)/);
   assert.match(app,/updateVillage\(houses,game,controlledTeam,/);
   assert.match(app,/if \(team===1\) \{\s*const id=\+\+orderSerial/);
   assert.match(app,/if \(!playing\(\) \|\| team !== 0/);

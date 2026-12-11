@@ -1,5 +1,5 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
-import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
+import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, recruitableTroops, squadCount} from '../../dist/game.js';
 import {MINUTES_PER_DAY,sunriseAndSunset,timeOfDay} from '../../dist/day-night.js';
 import {seasons} from '../../dist/seasons.js';
 import {battlefieldBounds} from '../../dist/terrain.js';
@@ -101,7 +101,7 @@ panel.innerHTML=`
         <legend>Maison</legend>
         <div class="dev-row dev-choice-groups">
           ${choiceGroup('team','Camp',teams)}
-          ${choiceGroup('troop','Troupe',Object.keys(troops).map(type=>[type,troopNames[type]]))}
+          ${choiceGroup('troop','Troupe',Object.keys(recruitableTroops).map(type=>[type,troopNames[type]]))}
         </div>
         <div class="dev-row">
           <label>Niveau<input id="dev-level" type="number" min="0" max="${MAX_LEVEL}" step="1"></label>
@@ -268,7 +268,7 @@ function loadHouse(game) {
 
 function updateManualOrders(game) {
   const order=value('order'), own=game.squads.filter(squad=>squad.team===1 && squad.ids.length);
-  const label=squad=>`${troopNames[squad.type]} #${squad.id} · ${squad.ids.length}`;
+  const label=squad=>`${squad.type==='wizard' ? 'Sorcier' : troopNames[squad.type]} #${squad.id} · ${squad.ids.length}`;
   options('squad',own.length ? own.map(squad=>[squad.id,label(squad)]) : [['','Aucune escouade rouge']]);
   const selected=own.find(squad=>squad.id===Number(value('squad')));
   const targets=order==='attack'

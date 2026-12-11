@@ -1,7 +1,7 @@
 import {
   castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=river-mounted1';
+} from './game.js?v=meteor2';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];

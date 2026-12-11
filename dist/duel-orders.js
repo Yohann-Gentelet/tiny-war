@@ -1,10 +1,10 @@
 import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
-  resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=river-mounted1';
+  resizeSquad, setPikes, summonWizard, turnSquad, ungroupSquad, unlinkSquads, upgrade
+} from './game.js?v=meteor2';
 
-export const RULES_VERSION = 44;
+export const RULES_VERSION = 46;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
@@ -22,6 +22,8 @@ const fieldCommands={
 
 export function executeOrder(game,team,order) {
   switch (order.action) {
+    case 'summon-wizard':
+      return summonWizard(game,team);
     case 'deploy': {
       const {x,z,troop,hold,formation,spawn,engineer}=order;
       const options={spawn,engineer};

@@ -3,12 +3,12 @@ import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
 import {PIKE_SETUP} from './specializations.js?v=river-mounted1';
-import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=river-mounted1';
+import {W,H,castleZ,CASTLE_WIDTH,CASTLE_DEPTH,WIZARD_CAST_TIME,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=meteor2';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,MAX_TERRAIN_HEIGHT,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
 import {onRiverbed} from './rivers.js?v=river-reflections1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
-import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=river-mounted1';
+import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=wizard1';
 import {createPrecipitation} from './precipitation.js?v=night-rain1-river-reflections1-river-snow1';
 import {wildflowerMix,wildflowerShapes} from './wildflowers.js?v=seasons8';
 const box = new T.BoxGeometry();
@@ -71,6 +71,19 @@ const scoutPennant = new T.ExtrudeGeometry(scoutPennantOutline,{depth:.035,bevel
   .rotateY(-Math.PI/2);
 const arrowShape = new T.ConeGeometry(.105,.64,5);
 const arrowPaint = new T.MeshBasicMaterial({color:0xffe5a0});
+const wizardHat = new T.ConeGeometry(.34,.66,7);
+const wizardBrim = new T.CylinderGeometry(.39,.42,.072,9);
+const wizardRobe = new T.CylinderGeometry(.23,.37,.60,7);
+const wizardPaint = colors.map(color=>new T.MeshStandardMaterial({color,roughness:.92}));
+const wizardGem = new T.MeshBasicMaterial({color:0xffd88f});
+const meteorBoulder = new T.IcosahedronGeometry(1,1);
+const meteorRock = new T.MeshStandardMaterial({color:0x321613,emissive:0x6a1709,emissiveIntensity:1.15,flatShading:true});
+const meteorEmber = new T.MeshBasicMaterial({color:0xffa143});
+const meteorFlame = new T.MeshBasicMaterial({color:0xff5425,transparent:true,opacity:.39,depthWrite:false,blending:T.AdditiveBlending});
+const meteorDebris = new T.MeshLambertMaterial({color:0xd9ae85});
+const meteorRing = new T.RingGeometry(.925,1,64).rotateX(-Math.PI/2);
+const ritualRune = new T.OctahedronGeometry(1);
+const ritualBeam = new T.CylinderGeometry(.28,.65,1,8,1,true);
 const holdRing = new T.RingGeometry(.33,.46,12).rotateX(-Math.PI/2);
 const teamRing = new T.RingGeometry(.55,1,16).rotateX(-Math.PI/2);
 const teamRingPaint = colors.map(color=>new T.MeshBasicMaterial({color}));
@@ -148,13 +161,28 @@ function troopModel(team,type,hold,role) {
   const head=joint(0,.83,0,torso);
   const left=joint(-.27,.63,0,torso), right=joint(.27,.63,0,torso);
   const rig={torso,head,left,right,feet:[]};
-  const archer=type==='archer', lightBoots=archer || role==='militia';
+  const archer=type==='archer', lightBoots=archer || type==='wizard' || role==='militia';
   for (const side of [-1,1]) {
     const x=side*(lightBoots ? .14 : .15);
     const foot=joint(x,0,0);
     if (lightBoots) part(box,x,.12,.08,.23,.23,.31,knightDark,foot);
     else part(box,x,.15,.07,.24,.29,.36,knightSteel,foot);
     rig.feet.push(foot);
+  }
+  if (type==='wizard') {
+    const robe=wizardPaint[team];
+    part(wizardRobe,0,.43,0,1,1,1,robe,torso);
+    part(box,0,.40,0,.60,.075,.53,timberPaint,torso);
+    part(hood,0,.97,.015,.85,.82,.83,robe,head);
+    part(greatHelm,0,.96,.16,.74,.72,.68,facePaint,head);
+    part(postShape,0,.85,.31,.85,.88,.62,metalPaint,head).rotation.z=Math.PI;
+    part(wizardBrim,0,1.14,0,1,1,1,robe,head);
+    part(wizardHat,.095,1.46,-.02,1,1,1,robe,head).rotation.z=-.29;
+    part(box,-.28,.52,.06,.19,.30,.23,robe,left);
+    part(box,.31,.56,.11,.21,.32,.27,robe,right).rotation.x=-.38;
+    part(box,.42,.74,.23,.069,1.33,.069,timberPaint,right).rotation.z=-.13;
+    part(meteorBoulder,.51,1.43,.23,.115,.145,.115,wizardGem,right);
+    return {figure,rig};
   }
   if (role==='militia') {
     part(tunic,0,.48,0,.54,.50,.46,paint,torso);
@@ -255,8 +283,11 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
     if (pose.brace<.002) pose.brace=0;
   }
   const escorting=unit.escort!==undefined;
+  const ritual=unit.meteorAt===undefined ? 0
+    : 1-T.MathUtils.clamp((unit.meteorAt-animationTime)/WIZARD_CAST_TIME,0,1);
   const changed=pose.reducedMotion!==reducedMotion || pose.escorting!==escorting || pose.brace!==previousBrace
-    || (!reducedMotion && (elapsed>0 || attacked || built));
+    || ritual!==pose.ritual || (!reducedMotion && (elapsed>0 || attacked || built));
+  pose.ritual=ritual;
   pose.escorting=escorting;
   pose.reducedMotion=reducedMotion;
   pose.animationTime=animationTime;
@@ -289,7 +320,7 @@ function poseCavalry({head,tail,rider,weapon,legs},{gait,phase,idle,strike}) {
   weapon.position.z=.27*strike;
 }
 
-function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role) {
+function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role,type) {
   const {gait,phase,idle,strike,brace,attackAge,escorting}=pose;
   const stride=gait*Math.sin(phase);
   const swing=gait*Math.cos(phase);
@@ -305,6 +336,15 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
   head.rotation.y=-.09*stride;
   left.rotation.x=.24*stride;
   right.rotation.x=-.24*stride;
+
+  if (type==='wizard') {
+    const lift=T.MathUtils.smoothstep(pose.ritual,0,.8);
+    left.rotation.z=.95*lift;
+    right.rotation.x=-1.42*lift+.10*idle;
+    right.rotation.z=-.42*lift;
+    head.rotation.x=-.34*lift;
+    return;
+  }
 
   if (string) {
     // At release, the drawn string snaps straight before the archer lowers the bow.
@@ -1707,7 +1747,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
      }
      if (animated || bodyChanged || pose.shape!==shape) {
        if (mounted) poseCavalry(rig,pose);
-       else poseFootTroop(rig,pose,role);
+       else poseFootTroop(rig,pose,role,unit.type);
        const matrices=pose.joints??=[];
        for (let index=0;index<joints.length;index++) {
          const {part,parent}=joints[index];
@@ -1776,6 +1816,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
  const flagPaint=[...colors,'#e4d7a4'].map(color=>
    windFlagMaterial(new T.MeshLambertMaterial({color,side:T.DoubleSide}),windTime));
  const flagDepth=windFlagMaterial(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide}),windTime);
+ const castleModels=colors.map(()=>new T.Group());
+ arena.add(...castleModels);
  const castleFlags=colors.map((_,team)=>addWindFlag(arena,castleFlagShape,flagPaint[team]));
  function addWindFlag(parent,geometry,paint) {
    const mesh=new T.Mesh(geometry,paint);
@@ -1914,8 +1956,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
  }
  const branchUp=new T.Vector3(0,1,0), branchDirection=new T.Vector3();
  function emitScenery(parent,castShadow=true) {
-   const colliderCosine=parent===structures ? cosine : 1;
-   const colliderSine=parent===structures ? sine : 0;
+   const rotatesWithMap=parent===structures || castleModels.includes(parent);
+   const colliderCosine=rotatesWithMap ? cosine : 1;
+   const colliderSine=rotatesWithMap ? sine : 0;
    for (const {color,snowy,geometry,tiles} of batches.values()) {
      const material=snowy ? snowyBoxMaterial(snowCover,{color}) : new T.MeshLambertMaterial({color});
      const mesh=new T.InstancedMesh(geometry,material,tiles.length);
@@ -1992,7 +2035,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    effects.flowerPixels.geometry.dispose();
    effects.flowerPixels.geometry=new T.BufferGeometry();
    effects.flowerPixels.geometry.setDrawRange(0,0);
-   for (const parent of [scenery,structures]) {
+   for (const parent of [scenery,structures,...castleModels]) {
      for (const mesh of parent.children) {
        if (mesh.geometry!==box && mesh.geometry!==taperedWood) mesh.geometry.dispose();
        mesh.material.dispose();
@@ -2014,9 +2057,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
      }
    }
    emitScenery(structures,false);
-   castle(0,castleZ(s),layoutScale);
-   castle(1,castleZ(s,1),layoutScale);
-   emitScenery(structures);
+   for (const [team,model] of castleModels.entries()) {
+     castle(team,castleZ(s,team),layoutScale);
+     emitScenery(model);
+   }
    drawnRoute=undefined;
    return true;
  }
@@ -2207,6 +2251,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
  }
  const arrowMeshes = new Map();
+ const ritualMeshes = new Map();
+ const meteorMeshes = new Map();
+ const meteorLight=new T.PointLight(0xff5d24,0,180,2);
+ arena.add(meteorLight);
  let outlinePositions=new Float32Array(4*6*6);
  const outlineGeometry=new T.BufferGeometry();
  outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
@@ -2277,6 +2325,180 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
    for (const [id,mesh] of arrowMeshes) if (!active.has(id)) {arena.remove(mesh);arrowMeshes.delete(id);}
  }
+ function drawRituals(s) {
+   const active=new Set();
+   for (const unit of s.units) {
+     if (unit.meteorAt===undefined || s.winner!==null) continue;
+     active.add(unit.id);
+     let effect=ritualMeshes.get(unit.id);
+     if (!effect) {
+       const group=new T.Group();
+       const light=new T.MeshBasicMaterial({color:0xc38aff,transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide});
+       const beamPaint=new T.MeshBasicMaterial({color:0xb991ff,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide});
+       const beam=new T.Mesh(ritualBeam,beamPaint);
+       const rings=[new T.Mesh(meteorRing,light),new T.Mesh(meteorRing,wizardGem)];
+       const focus=new T.Mesh(ritualRune,light);
+       const runes=Array.from({length:12},()=>new T.Mesh(ritualRune,light));
+       group.add(...rings,...runes,focus,beam);
+       arena.add(group);
+       effect={group,light,beam,beamPaint,rings,runes,focus};
+       ritualMeshes.set(unit.id,effect);
+     }
+     const {group,light,beam,beamPaint,rings,runes,focus}=effect;
+     const elapsed=WIZARD_CAST_TIME+troopAnimationTime-unit.meteorAt;
+     const charge=T.MathUtils.clamp(elapsed/WIZARD_CAST_TIME,0,1);
+     const spin=reducedMotion.matches ? 0 : elapsed*(.85+1.15*charge);
+     const radius=2.6+5.4*charge;
+     group.position.set(unit.x,groundY(unit.x,unit.z)+.48,unit.z);
+     rings[0].scale.setScalar(radius);
+     rings[1].scale.setScalar(radius*(.51+.21*charge));
+     rings[1].position.y=.045;
+     light.color.set(0xae78ff).lerp(wizardGem.color,charge**2);
+     light.opacity=.52+.36*charge;
+     for (const [index,rune] of runes.entries()) {
+       const angle=spin+2*Math.PI*index/runes.length;
+       const rise=reducedMotion.matches ? .9 : .9+(4.5*charge+.5)*(.5+.5*Math.sin(elapsed*3+index*2));
+       rune.position.set(Math.cos(angle)*radius*.84,rise,Math.sin(angle)*radius*.84);
+       rune.scale.set(.19+.25*charge,.46+.48*charge,.19+.25*charge);
+       rune.rotation.set(.28,angle,-.44);
+     }
+     const beamHeight=4+13*charge**2;
+     beam.position.y=beamHeight/2;
+     beam.scale.setScalar(1+charge);
+     beam.scale.y=beamHeight;
+     beamPaint.opacity=.25+.42*charge;
+     beamPaint.color.copy(light.color);
+     focus.position.y=beamHeight;
+     focus.scale.setScalar(.32+1.5*charge**2);
+     focus.rotation.set(spin*.75,spin,-.4);
+   }
+   for (const [id,{group,light,beamPaint}] of ritualMeshes) if (!active.has(id)) {
+     arena.remove(group);
+     light.dispose();
+     beamPaint.dispose();
+     ritualMeshes.delete(id);
+   }
+ }
+
+ function createMeteorEffect() {
+   const group=new T.Group(), flight=new T.Group(), eruption=new T.Group();
+   const rock=new T.Mesh(meteorBoulder,meteorRock);
+   rock.scale.set(15.6,13,14.4);
+   flight.add(rock);
+   for (let i=0;i<22;i++) {
+     const flame=new T.Mesh(meteorBoulder,i%5===0 ? meteorEmber : meteorFlame);
+     const distance=i*2.6;
+     const angle=i*2.4;
+     const offset=7-i*.23;
+     flame.position.set(offset*Math.cos(angle),9+distance,offset*Math.sin(angle));
+     const size=12-i*.38;
+     flame.scale.set(size*.63,size*1.35,size*.74);
+     flight.add(flame);
+   }
+   const wavePaint=new T.MeshBasicMaterial({color:0xff9a47,transparent:true,depthWrite:false,side:T.DoubleSide});
+   const wave=new T.Mesh(meteorRing.clone(),wavePaint);
+   const firePaint=new T.MeshBasicMaterial({color:0xff681f,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
+   const fire=new T.Mesh(meteorBoulder,firePaint);
+   const smokePaint=new T.MeshLambertMaterial({color:0x433334,transparent:true,depthWrite:false,opacity:.75});
+   const smoke=Array.from({length:16},()=>new T.Mesh(meteorBoulder,smokePaint));
+   const debris=Array.from({length:30},(_,i)=>new T.Mesh(meteorBoulder,i%4===0 ? meteorEmber : meteorDebris));
+   eruption.add(...smoke,fire,...debris);
+   group.add(flight,wave,eruption);
+   arena.add(group);
+   return {group,flight,rock,wave,wavePaint,eruption,fire,firePaint,smoke,smokePaint,debris};
+ }
+
+ function drawMeteors(s,impactAge) {
+   const active=new Set();
+   const reduced=reducedMotion.matches;
+   const collapse=[0,0];
+   let lightPower=0, shot;
+   for (const meteor of s.meteors??[]) {
+     if (s.winner!==null && !meteor.landed) continue;
+     active.add(meteor.id);
+     let effect=meteorMeshes.get(meteor.id);
+     if (!effect) {
+       effect=createMeteorEffect();
+       meteorMeshes.set(meteor.id,effect);
+     }
+     const {x,z,radius,start,impactAt,end}=meteor;
+     const {group,flight,rock,wave,wavePaint,eruption,fire,firePaint,smoke,smokePaint,debris}=effect;
+     const airborne=!meteor.landed;
+     const ground=groundY(x,z);
+     const progress=T.MathUtils.clamp((troopAnimationTime-start)/(impactAt-start),0,1);
+     const aftermath=T.MathUtils.clamp(impactAge/(end-impactAt),0,1);
+     const power=airborne ? 2000+22000*progress**2 : 3800+105000*Math.exp(-impactAge*4);
+     if (power>lightPower) {
+       lightPower=power;
+       meteorLight.position.set(x,ground+(airborne ? 28 : 15),z);
+     }
+     group.position.set(x,0,z);
+     flight.visible=airborne;
+     eruption.visible=!airborne;
+     eruption.position.y=ground;
+     wave.position.y=.35;
+     const spread=airborne || reduced ? radius : radius*(.20+1.48*Math.sqrt(aftermath));
+     if (effect.spread!==spread || effect.ground!==ground) {
+       wave.scale.set(spread,1,spread);
+       drapeRing(wave,meteorRing,x,z);
+       effect.spread=spread;
+       effect.ground=ground;
+     }
+     if (airborne) {
+       const drop=Math.max(160,1.22*halfHeight/depthProjection);
+       const height=drop*(1-progress)*(1+.28*progress);
+       flight.position.set(0,ground+12+height,0);
+       rock.rotation.set(progress*2.2,progress*3.4,progress*.8);
+       wavePaint.opacity=.35+.55*progress;
+     } else {
+       collapse[1-meteor.team]=reduced ? 1 : T.MathUtils.smoothstep(impactAge,.10,1.15);
+       if (!effect.sounded) {
+         weatherAudio?.thunder(arena.localToWorld(new T.Vector3(x,ground,z)),0);
+         effect.sounded=true;
+       }
+       const expansion=reduced ? .78 : Math.sqrt(aftermath);
+       wavePaint.opacity=.94*(1-aftermath);
+       fire.position.y=3+16*expansion;
+       fire.scale.set(9+20*expansion,9+25*expansion,9+20*expansion);
+       firePaint.opacity=(reduced ? .22 : .8)*(1-aftermath)**3;
+       smokePaint.opacity=.84-.43*aftermath;
+       for (const [index,puff] of smoke.entries()) {
+         const angle=index*2.4, column=index/smoke.length;
+         const drift=(3+expansion*19)*(1-.68*column);
+         puff.position.set(Math.cos(angle)*drift,3+column*(7+40*expansion),Math.sin(angle)*drift);
+         puff.rotation.set(index*.8,angle,index*.3);
+         puff.scale.setScalar((4+column*4)*(1+.9*expansion));
+       }
+       for (const [index,fragment] of debris.entries()) {
+         const angle=index*2.4, speed=8+(index%8)*3, travel=speed*impactAge;
+         const lift=(13+(index%9)*3)*impactAge-10*impactAge**2;
+         fragment.visible=!reduced && lift>0;
+         fragment.position.set(Math.cos(angle)*travel,1+lift,Math.sin(angle)*travel);
+         fragment.rotation.set(index+impactAge*3,angle,impactAge*4);
+         fragment.scale.setScalar(.32+(index%7)*.18);
+       }
+     }
+     if (!shot || meteor.team===facing) shot={x,z,height:ground+(airborne ? 14+27*(1-progress) : 14),
+       weight:airborne ? T.MathUtils.smoothstep(progress,0,.28) : 1};
+   }
+   meteorLight.intensity=reduced ? lightPower*.25 : lightPower;
+   let castlesChanged=false;
+   for (const [team,model] of castleModels.entries()) {
+     const destroyed=collapse[team];
+     const scale=1-.91*destroyed;
+     castlesChanged ||= model.scale.y!==scale;
+     model.scale.y=scale;
+     model.position.y=groundY(0,castleZ(s,team))*(1-scale);
+     castleFlags[team].visible=destroyed<.16;
+   }
+   for (const [id,effect] of meteorMeshes) if (!active.has(id)) {
+     arena.remove(effect.group);
+     effect.wave.geometry.dispose();
+     for (const paint of [effect.wavePaint,effect.firePaint,effect.smokePaint]) paint.dispose();
+     meteorMeshes.delete(id);
+   }
+   return {shot:reduced ? undefined : shot,castlesChanged};
+ }
  // Store the view center relative to the full battlefield view so it survives resizing.
  const elevation=Math.atan2(53,31), groundProjection=Math.sin(elevation), depthProjection=Math.cos(elevation);
  const focusPoint=new T.Vector2();
@@ -2284,6 +2506,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  const plantBounds=new T.Sphere(new T.Vector3(),4);
  let meadowViewDirty=true;
  let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY, focusY, focusRange;
+ let meteorShot;
+ const shotCenter=new T.Vector3();
  function uploadPlantAttribute(attribute,count) {
    attribute.clearUpdateRanges();
    attribute.addUpdateRange(0,count*attribute.itemSize);
@@ -2347,19 +2571,27 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const margin=1-1/zoom;
    centerX=T.MathUtils.clamp(centerX,-margin,margin);
    centerY=T.MathUtils.clamp(centerY,-margin,margin);
-   camera.left=(centerX-1/zoom)*halfWidth;
-   camera.right=(centerX+1/zoom)*halfWidth;
-   camera.top=framingY+(centerY+1/zoom)*halfHeight;
-   camera.bottom=framingY+(centerY-1/zoom)*halfHeight;
+   let x=centerX, y=centerY, frameZoom=zoom;
+   if (meteorShot) {
+     const {x:targetX,z,height,weight}=meteorShot;
+     arena.localToWorld(shotCenter.set(targetX,height,z)).applyMatrix4(camera.matrixWorldInverse);
+     x=T.MathUtils.lerp(x,shotCenter.x/halfWidth,weight);
+     y=T.MathUtils.lerp(y,(shotCenter.y-framingY)/halfHeight,weight);
+     frameZoom=T.MathUtils.lerp(zoom,Math.min(1.85,halfWidth/38),weight);
+   }
+   camera.left=(x-1/frameZoom)*halfWidth;
+   camera.right=(x+1/frameZoom)*halfWidth;
+   camera.top=framingY+(y+1/frameZoom)*halfHeight;
+   camera.bottom=framingY+(y-1/frameZoom)*halfHeight;
    camera.updateProjectionMatrix();
    // Focus on the terrain under the center, so troops crossing it cannot shift focus.
    ray.setFromCamera(focusPoint.set(0,focusY),camera);
    const ground=pickGround();
    if (ground) {
      const sideSign=facing===1 ? -1 : 1;
-     effects.setFocusPlane(ground,sideSign,focusRange/zoom);
+     effects.setFocusPlane(ground,sideSign,focusRange/frameZoom);
      meadowFocus.copy(ground);
-     weatherAudio?.setListener(ground,sideSign,zoom,audibleTrees,halfWidth/zoom,surface?.river);
+     weatherAudio?.setListener(ground,sideSign,frameZoom,audibleTrees,halfWidth/frameZoom,surface?.river);
    }
    meadowViewDirty=true;
  }
@@ -2431,14 +2663,13 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  function soundStrike(source,age) {
    weatherAudio?.thunder(lightningPosition(source),age);
  }
- return {draw(s,side,preview={},selection){
+ return {draw(s,side,preview={},selection,impactAge=0){
    const changed=drawLayout(s);
    if (side!==facing || changed) {
      facing=side;
      resize(side);
      updateLaneGuides(s,side);
    }
-   if (meadowViewDirty && !showElevation) updateMeadow();
    drawTowers(s,side,changed);
    drawBarricades(s);
    drawOrderRoutes(s,side);
@@ -2447,6 +2678,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const now=performance.now()/1000;
    const outlined=drawTroops(s,side,preview,changed,now);
    drawArrows(s);
+   drawRituals(s);
+   const {shot,castlesChanged}=drawMeteors(s,impactAge);
+   const previousShot=meteorShot;
+   meteorShot=shot;
+   if (shot || previousShot) updateProjection();
+   if (meadowViewDirty && !showElevation) updateMeadow();
    drawInspection(selection,s.units);
    const walls=s.barricades?.length??0;
    const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
@@ -2496,7 +2733,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      lightStart=s.dayStart;
      lightWeather=weather;
    }
-   const shadowGeometryChanged=changed || newLightStart || timeRewound || s.time-shadowTime>=1/30
+   const shadowGeometryChanged=changed || castlesChanged || newLightStart || timeRewound || s.time-shadowTime>=1/30
      || s.units.length!==shadowUnits || walls!==shadowWalls;
    if (shadowGeometryChanged && (sun.castShadow || flash)) {
      if (sun.castShadow) fitDirectionalShadow(sun,layoutWidth/2,layoutDepth/2);

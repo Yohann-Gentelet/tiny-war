@@ -17,9 +17,10 @@ Commit and push your work to GitHub first. From a checkout that contains the pub
 | `main` | `npm run pages -- main` | [Live game](https://yohann-gentelet.github.io/tiny-war/) |
 | `yoy` | `npm run pages -- yoy` | [Yoy preview](https://yohann-gentelet.github.io/tiny-war/yoy/) |
 | `jib` | `npm run pages -- jib` | [Jib preview](https://yohann-gentelet.github.io/tiny-war/jib/) |
-| All three | `npm run pages -- all` | All three URLs above |
+| `wiz` | `npm run pages -- wiz` | [Wiz preview](https://yohann-gentelet.github.io/tiny-war/wiz/) |
+| All branches | `npm run pages -- all` | All four URLs above |
 
-You can run every command from `yoy` without switching branches. Each command refreshes only the requested page or pages. Check [GitHub Actions](https://github.com/Yohann-Gentelet/tiny-war/actions) for the deployment. If another developer publishes during your run and Git rejects your push as non-fast-forward, rerun the command to build on the latest `gh-pages` commit.
+Run the command from a checkout whose publishing script lists the target branch. Each command refreshes only the requested page or pages. Check [GitHub Actions](https://github.com/Yohann-Gentelet/tiny-war/actions) for the deployment. If another developer publishes during your run and Git rejects your push as non-fast-forward, rerun the command to build on the latest `gh-pages` commit.
 
 ## Local play
 

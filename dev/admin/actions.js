@@ -1,11 +1,11 @@
-import {chooseSpecialization, MAX_LEVEL, squadSize, towerContested, troops, unlinkSquads} from '../../dist/game.js';
+import {chooseSpecialization, MAX_LEVEL, recruitableTroops, squadSize, towerContested, unlinkSquads} from '../../dist/game.js';
 import {executeOrder} from '../../dist/duel-orders.js';
 
 const invalidHouse='Choisis un camp et un type de troupe valides.';
 const result=(ok,message)=>({ok,message});
 
 function houseFor(game,team,type) {
-  if ((team!==0 && team!==1) || typeof type!=='string' || !Object.hasOwn(troops,type)) return null;
+  if ((team!==0 && team!==1) || typeof type!=='string' || !Object.hasOwn(recruitableTroops,type)) return null;
   return game.villages[team][type];
 }
 

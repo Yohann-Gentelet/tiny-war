@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import test from 'node:test';
 import {hostOrders} from '../dist/duel-orders.js';
-import {CASTLE_Z, create, deploy, rallySquadKey, snapshot, step, upgrade} from '../dist/game.js?v=river-mounted1';
+import {CASTLE_Z, create, deploy, rallySquadKey, snapshot, step, upgrade} from '../dist/game.js?v=meteor2';
 import {createStateReceiver, createStateSender} from '../dist/state-sync.js';
 
 globalThis.window = {};

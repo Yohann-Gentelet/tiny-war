@@ -1,16 +1,16 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=river-mounted1';
+  previewFormationResize} from './game.js?v=meteor2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=river-mounted1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=river-mounted1';
-import {battlefield} from './art.js?v=river-mounted1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=meteor2';
+import {battlefield} from './art.js?v=meteor-sky1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=wind-waves1-stereo-pan1-arrow-whistle2-river-audio1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=river-mounted1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=meteor2';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=river-mounted1';
+import {createOpponent} from './opponent.js?v=meteor2';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
 import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
@@ -52,6 +52,7 @@ const stateReceiver = team===1 ? createStateReceiver() : null;
 let myVote = false, theirVote = false, renderer;
 let noteUntil = 0;
 let soundUntil=Infinity;
+let meteorImpactAt;
 let selected = null;
 let squadSelection = null, dragPointer = null;
 let aim=null, touchAim=false, boardPointerType='', holdArchers=true;
@@ -63,6 +64,8 @@ const selectionBox=el('selection-box'), mergeAll=el('merge-all'), mergeField=el(
 const linkSelected=el('link-selected'), unlinkSelected=el('unlink-selected');
 const fieldSquadActions=el('field-squad-actions'), linkField=el('link-field');
 let ready=false, handshake, round=0, orderSerial=0, processGuestOrder=hostOrders(1,round);
+const konamiCode=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+const recentKeys=[];
 const pendingOrders=new Map();
 const weatherAudio=createWeatherAudio();
 let previewKey, previewValue;
@@ -232,6 +235,7 @@ function hideBarricadeRotation() {
   rotateBarricade.hidden=true;
 }
 function resetControls() {
+  recentKeys.length=0;
   selected=dragPointer=null;
   squadMotion=null;
   clearAim();
@@ -246,6 +250,7 @@ function resetControls() {
   cancelFieldOrder();
 }
 function dialog(title, description) {
+  recentKeys.length=0;
   settings.close();
   hoverPointer = null;
   clearAim();
@@ -366,6 +371,7 @@ function reset() {
   settings.close();
   weatherAudio.reset();
   soundUntil=Infinity;
+  meteorImpactAt=undefined;
   stateSender?.reset();
   stateReceiver?.reset();
   guestPlayback?.reset();
@@ -385,14 +391,15 @@ function rematch() {
 }
 function result() {
   ended = true;
+  const finish=game.meteors?.some(meteor=>meteor.landed) ? 'A meteor ended the duel.' : 'The duel is over.';
   if (opponent) {
-    dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'You win' : 'AI wins', 'The duel is over.');
+    dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'You win' : 'AI wins', finish);
     action('Play again', startSolo);
     action('Leave duel', () => location.assign(location.pathname));
     return;
   }
   dialog(game.winner === 2 ? 'Draw' : names[game.winner] + ' castle wins',
-    myVote ? 'Waiting for your opponent to accept.' : theirVote ? 'Your opponent wants a rematch.' : 'The duel is over.');
+    myVote ? 'Waiting for your opponent to accept.' : theirVote ? 'Your opponent wants a rematch.' : finish);
   if (!myVote) action('Play again', () => {
     myVote = true;
     send({type:'rematch',round});
@@ -444,8 +451,10 @@ function receive(msg) {
   }
   if (msg.type==='rematch' && msg.round===round && game.winner!==null) {
     theirVote = true;
-    result();
-    rematch();
+    if (ended) {
+      result();
+      rematch();
+    }
   }
 }
 function sendState() {
@@ -851,6 +860,7 @@ function measureSquadSpeed(key,members) {
   return speed;
 }
 function troopRoleName(type,role) {
+  if (type==='wizard') return 'Wizard';
   return role==='engineer' ? 'Engineers' : SPECIALIZATIONS[type]?.[role]?.name ?? squadNames[type];
 }
 function updateSquadTooltip() {
@@ -1120,7 +1130,7 @@ board.oncontextmenu=e=>{
     deployAt(e,selected,undefined,true);
   }
 };
-window.addEventListener('blur',()=>{hoverPointer=null;endGesture();cancelFieldOrder();});
+window.addEventListener('blur',()=>{recentKeys.length=0;hoverPointer=null;endGesture();cancelFieldOrder();});
 document.addEventListener('pointerdown',e=>{
   if (e.target!==board && !squadWheel.contains(e.target) && e.target!==rotateBarricade) cancelFieldOrder();
 });
@@ -1129,7 +1139,10 @@ board.onclick=e=>{
   suppressClick=false;
 };
 window.addEventListener('keydown',e=>{
-  if (settings.open) return;
+  if (settings.open) {
+    recentKeys.length=0;
+    return;
+  }
   if (e.key==='Escape') {
     hoverPointer=null;
     suppressClick=Boolean(gesture);
@@ -1141,7 +1154,20 @@ window.addEventListener('keydown',e=>{
     selected=null;
   }
   if (!canDeploy() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
-    || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    || e.target.closest?.('input, textarea, select, [contenteditable]')) {
+    recentKeys.length=0;
+    return;
+  }
+  if (!e.repeat) {
+    recentKeys.push(e.key.length===1 ? e.key.toLowerCase() : e.key);
+    if (recentKeys.length>konamiCode.length) recentKeys.shift();
+    if (recentKeys.length===konamiCode.length && konamiCode.every((key,index)=>key===recentKeys[index])) {
+      recentKeys.length=0;
+      e.preventDefault();
+      issue('summon-wizard',{},'Wizard summoned. Keep him alive for 10 seconds.');
+      return;
+    }
+  }
   if (e.key==='Tab' && (e.target===board || !e.target.matches?.(':focus-visible'))) {
     e.preventDefault();
     if (!e.repeat) toggleSquadMode();
@@ -1177,7 +1203,10 @@ window.addEventListener('keydown',e=>{
 el('options').onclick = () => {
   if (disconnectReason) return disconnected(disconnectReason);
   if (!playing()) return inviteLink ? invite() : lobby();
-  if (game.winner !== null) return result();
+  if (game.winner !== null) {
+    if (ended) result();
+    return;
+  }
   dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');
   action('Resume duel', () => menu.close());
   settingsAction();
@@ -1251,10 +1280,13 @@ function frame(now) {
   if (squadMode.getAttribute('aria-pressed')!==modePressed) squadMode.setAttribute('aria-pressed',modePressed);
   setLabel(squadMode,managingSquads ? 'Squad Management' : 'Normal Mode');
   const selection=updateSquadOrders();
-  // Give the final impact time to play on the same timeline the player is watching.
-  if (view.winner!==null && soundUntil===Infinity) soundUntil=now+350;
+  const landedMeteor=view.meteors?.find(meteor=>meteor.landed);
+  if (landedMeteor && meteorImpactAt===undefined) meteorImpactAt=now;
+  const impactAge=meteorImpactAt===undefined ? 0 : (now-meteorImpactAt)/1000;
+  const aftermath=landedMeteor ? landedMeteor.end-landedMeteor.impactAt : 0;
+  if (view.winner!==null && soundUntil===Infinity) soundUntil=now+350+1000*aftermath;
   weatherAudio.setActive(playing() && (!guestPlayback || Boolean(remoteView)) && now<soundUntil && !muteSound.checked && !document.hidden);
-  renderer?.draw(view,team,preview,selection);
+  renderer?.draw(view,team,preview,selection,impactAge);
   updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
   updateField();
@@ -1265,7 +1297,7 @@ function frame(now) {
     const text=deploymentHint(preview);
     if (hint.textContent!==text) hint.textContent=text;
   }
-  if (playing() && game.winner !== null && !ended) result();
+  if (playing() && view.winner!==null && !ended && impactAge>=aftermath) result();
   requestAnimationFrame(frame);
 }
 if (renderer && weatherAudio.available) {

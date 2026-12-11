@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const sourceBranches = ['main', 'yoy', 'jib'];
+const sourceBranches = ['main', 'yoy', 'jib', 'wiz'];
 const previewBranches = sourceBranches.slice(1);
 const pagesBranch = 'gh-pages';
 const remote = 'https://github.com/Yohann-Gentelet/tiny-war.git';
@@ -80,7 +80,7 @@ function publish(branches) {
 
 const [target, ...extra] = process.argv.slice(2);
 if (extra.length || (target !== 'all' && !sourceBranches.includes(target))) {
-  console.error('Usage: npm run pages -- <main|yoy|jib|all>');
+  console.error(`Usage: npm run pages -- <${sourceBranches.join('|')}|all>`);
   process.exitCode = 1;
 } else {
   try {
