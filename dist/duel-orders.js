@@ -2,7 +2,7 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=optimization2';
+} from './game.js?v=escort1';
 
 export const RULES_VERSION = 46;
 

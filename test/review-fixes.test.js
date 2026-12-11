@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {castleZ, create, deploy, orderEscort, reform, step} from '../dist/game.js?v=optimization2';
-import {createOpponent} from '../dist/opponent.js?v=optimization2';
-import {hostOrders} from '../dist/duel-orders.js?v=optimization2';
+import {castleZ, create, deploy, orderEscort, reform, step} from '../dist/game.js?v=escort1';
+import {createOpponent} from '../dist/opponent.js?v=escort1';
+import {hostOrders} from '../dist/duel-orders.js?v=escort1';
 import {MESSAGE_PART, messageParts, messageReader} from '../dist/peer.js?v=optimization2';
 
 function quiet(options) {

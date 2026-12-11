@@ -105,6 +105,8 @@ export function setPikes(state,team,squadId,plant) {
 }
 
 const escortFrames = new WeakMap();
+// Mean resultant length of the escorted headings below which they share no facing.
+const ESCORT_ALIGNMENT = .8;
 
 // Every shield of a squad measures the same escorted squad. The frame is reused
 // only while each escorted ally keeps the pose it was computed from.
@@ -127,9 +129,11 @@ function escortFrame(target,team) {
   }
   x/=count;
   z/=count;
-  const magnitude=Math.hypot(dx,dz);
-  dx=magnitude>.001 ? dx/magnitude : 0;
-  dz=magnitude>.001 ? dz/magnitude : team===0?-1:1;
+  // A jostled squad faces every way. Without a clear shared facing, the shields keep to the
+  // team's advance, so their wall does not swing around the archers and cut across their path.
+  const magnitude=Math.hypot(dx,dz), aligned=magnitude>=ESCORT_ALIGNMENT*count;
+  dx=aligned ? dx/magnitude : 0;
+  dz=aligned ? dz/magnitude : team===0?-1:1;
 
   let front=0, width=0;
   for (const ally of target) {

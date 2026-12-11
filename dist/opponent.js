@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=optimization2';
+} from './game.js?v=escort1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];
@@ -63,6 +63,9 @@ function commandSpecialists(game, team, forward) {
   const allies = game.units.filter(unit => unit.team === team && unit.squad !== undefined);
   const riders = game.units.filter(unit => unit.team !== team && unit.type === 'cavalry');
   const issued = new Set();
+  // One shield squad per archer squad. Escorting shields move as a rigid rank, and two ranks
+  // closing on the same archers stop each other for good.
+  const escorted = new Set(allies.filter(unit => unit.escort !== undefined).map(unit => unit.escort));
   for (const unit of allies) {
     if (!unit.role || issued.has(unit.squad)) continue;
     issued.add(unit.squad);
@@ -71,9 +74,9 @@ function commandSpecialists(game, team, forward) {
       if (brace !== Boolean(unit.planting)) setPikes(game, team, unit.squad, brace);
     }
     if (unit.role === 'shieldbearer' && !unit.escort) {
-      const ally = allies.find(other => other.type === 'archer'
+      const ally = allies.find(other => other.type === 'archer' && !escorted.has(other.squad)
         && Math.hypot(unit.x - other.x, unit.z - other.z) < 14);
-      if (ally) orderEscort(game, team, unit.squad, ally.squad);
+      if (ally && orderEscort(game, team, unit.squad, ally.squad)) escorted.add(ally.squad);
     }
     if (unit.role === 'engineer' && unit.engineerReady) {
       for (const [dx, dz] of [[0, 3], [-3, 3], [3, 3]]) {

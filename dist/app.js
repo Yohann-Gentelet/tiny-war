@@ -1,20 +1,20 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=optimization2';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=optimization1';
+  previewFormationResize} from './game.js?v=escort1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=escort1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=optimization2';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=optimization2';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=escort1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=escort1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimization1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=optimization2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=escort1';
 import {connect, request} from './peer.js?v=optimization2';
-import {createOpponent} from './opponent.js?v=optimization2';
+import {createOpponent} from './opponent.js?v=escort1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=optimization2';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=escort1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);

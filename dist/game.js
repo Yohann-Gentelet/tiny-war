@@ -12,9 +12,9 @@ import {
   buildRoleIndex, escortSpeed, heavyChargeHit, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
   roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=optimization1';
+} from './specializations.js?v=escort1';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=optimization1';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=escort1';
 
 export {W,H,CASTLE_WIDTH,CASTLE_DEPTH};
 export const CASTLE_Z = H/2-4;
@@ -3007,7 +3007,10 @@ function stopBlockedRanks(moves,neighbors,membership,dt) {
   const blocked=new Set();
   for (const [unit,target] of moves) {
     const group=membership.get(unit.id)?.group;
-    if (!group?.rigid || blocked.has(group)) continue;
+    // Only formation ranks keep their shape by refusing a step. A free squad that is rigid through
+    // its role, such as escorting shields, moves on and relies on its separation priority:
+    // refusing it left escorts stuck behind other ranks or each other for the rest of the match.
+    if (!group?.rigid || !formations[group.squad.formation].rigid || blocked.has(group)) continue;
     const range=Math.hypot(target.x-unit.x,target.z-unit.z)+1.5+5*dt;
     for (const other of neighbors(unit,range)) {
       if (other.team!==unit.team || other.squad===unit.squad) continue;
