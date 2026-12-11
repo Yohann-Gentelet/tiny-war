@@ -4,7 +4,9 @@ Lancer `node --watch dev/admin/server.mjs`, puis ouvrir [le jeu de développemen
 
 ## Utilisation
 
-Les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox) et **Camps** (contrôle des camps en solo). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
+Les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox), **Camps** (contrôle des camps en solo) et **Village** (profil local). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
+
+Dans **Village**, modifier la graine, les marques de service, la recherche, le niveau de la maison des archers, les provisions et les exercices terminés, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. Le profil est stocké dans le navigateur à l’adresse de développement.
 
 Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. Les cases de l’onglet **Plateau** sont décochées au début de chaque manche. Le camp rouge est sous contrôle manuel en solo.
 

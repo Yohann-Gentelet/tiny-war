@@ -21,7 +21,7 @@ export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize
           <div class="house-popover">
             <div class="role-options"></div>
             <p class="role-preview"></p>
-            <button type="button" class="commit-role" disabled>Choose for this match</button>
+            <button type="button" class="commit-role" aria-label="Choose this role for the match" disabled>Choose</button>
           </div>
         </details>
       </div>`;
@@ -103,7 +103,7 @@ export function updateVillage(views,game,team,selected,playing) {
   meter.max=cost||1;
   meter.value=ready>0 ? meter.max : progress;
   const damageLabel=document.getElementById('damage-label');
-  const damageText=budget===0 ? 'Limit reached' : ready>0 ? ready+' ready' : Math.floor(progress)+' / '+cost;
+  const damageText=budget===0 ? 'Max' : ready>0 ? ready+' ready' : Math.floor(progress)+'/'+cost;
   if (damageLabel.textContent!==damageText) damageLabel.textContent=damageText;
   const budgetText=budget===1 ? '1 upgrade left' : budget+' upgrades left';
   if (damageLabel.parentElement.title!==budgetText) damageLabel.parentElement.title=budgetText;

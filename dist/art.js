@@ -11,8 +11,23 @@ import {snowCoverAt} from './weather.js?v=storm-forecast1';
 import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=river-mounted1';
 import {createPrecipitation} from './precipitation.js?v=walkable-fog1';
 import {wildflowerMix,wildflowerShapes} from './wildflowers.js?v=seasons8';
+import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=village-life1';
+import {buildVillageArchitecture} from './village-architecture.js?v=village-life1';
+import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from './map-camera.js?v=village-camera1';
 const box = new T.BoxGeometry();
-export const CITY_KEEP_SETBACK = 1.52;
+export const CITY_KEEP_SETBACK=1.52;
+const gableProfile=new T.Shape().moveTo(-.5,-.5).lineTo(0,.5).lineTo(.5,-.5).closePath();
+const wellProfile=new T.Shape().absarc(0,0,.5,0,Math.PI*2,false);
+wellProfile.holes.push(new T.Path().absarc(0,0,.37,0,Math.PI*2,true));
+const prism={depth:1,bevelEnabled:false,curveSegments:2};
+const villageShapes={
+ gable:new T.ExtrudeGeometry(gableProfile,prism).translate(0,0,-.5).rotateY(Math.PI/2),
+ round:new T.CylinderGeometry(.5,.5,1,10),
+ ring:new T.ExtrudeGeometry(wellProfile,prism).translate(0,0,-.5).rotateX(-Math.PI/2),
+ target:new T.CylinderGeometry(.5,.5,1,8).rotateX(Math.PI/2),
+ spire:new T.ConeGeometry(Math.SQRT1_2,1,4).rotateY(Math.PI/4)
+};
+const villageGeometries=new Set(Object.values(villageShapes));
 const colors = ['#64bdd4', '#eb7767'];
 const soldierPaint = colors.map(color => new T.MeshLambertMaterial({color, flatShading:true}));
 const militiaPaint = ['#648d8b','#a67868'].map(color=>new T.MeshLambertMaterial({color,flatShading:true}));
@@ -22,6 +37,9 @@ const knightSteel = new T.MeshLambertMaterial({color:'#a7bacc',flatShading:true}
 const knightDark = new T.MeshLambertMaterial({color:'#293640',flatShading:true});
 const timberPaint = new T.MeshLambertMaterial({color:'#73543a',flatShading:true});
 const facePaint = new T.MeshLambertMaterial({color:'#d6aa79',flatShading:true});
+const villageClothes=Object.fromEntries(Object.entries({
+  ochre:'#c19858',green:'#80945d',blue:'#718aab',rust:'#b77456'
+}).map(([name,color])=>[name,new T.MeshLambertMaterial({color,flatShading:true})]));
 const horsePaint = new T.MeshLambertMaterial({color:'#704a36',flatShading:true});
 const manePaint = new T.MeshLambertMaterial({color:'#382820',flatShading:true});
 const round = new T.SphereGeometry(1, 12, 8);
@@ -98,7 +116,17 @@ function troopDetailAt(pixelsPerTile,previous) {
   return 'overview';
 }
 
-function overviewTroopGeometry(team,type,militia) {
+function villageCargo(part,cargo) {
+  if (cargo==='bucket') {
+    part(villageShapes.round,timberPaint,.22,.38,.30,.31,.32,.31);
+    part(villageShapes.round,metalPaint,.22,.51,.30,.33,.06,.33);
+  } else if (cargo==='basket') {
+    part(box,timberPaint,0,.49,.33,.40,.22,.31);
+    part(box,villageClothes.green,0,.61,.33,.34,.08,.23);
+  }
+}
+
+function overviewTroopGeometry(team,type,militia,villager,cargo) {
   const positions=[], colors=[];
   const transform=new T.Object3D(), vertex=new T.Vector3();
   const paint=militia ? militiaPaint[team] : soldierPaint[team];
@@ -113,7 +141,13 @@ function overviewTroopGeometry(team,type,militia) {
       colors.push(material.color.r,material.color.g,material.color.b);
     }
   }
-  if (type==='cavalry') {
+  if (villager) {
+    const cloth=villageClothes[villager];
+    part(box,cloth,0,.49,0,.53,.80,.43);
+    part(box,facePaint,0,1.02,0,.41,.42,.41);
+    part(box,cloth,0,1.23,-.025,.47,.19,.49);
+    villageCargo(part,cargo);
+  } else if (type==='cavalry') {
     part(simplifiedHorseBody,horsePaint,0,.60,0,.42,.55,.80);
     part(box,horsePaint,0,.97,.55,.41,.62,.56);
     part(box,paint,0,1.10,-.18,.59,.63,.54);
@@ -135,7 +169,7 @@ function overviewTroopGeometry(team,type,militia) {
   return geometry;
 }
 
-function troopModel(team,type,role) {
+function troopModel(team,type,role,villager,cargo) {
   const figure = new T.Group();
   const paint=role==='militia' ? militiaPaint[team] : soldierPaint[team];
   function part(geometry, x, y, z, width, height, depth, material=paint, parent=figure) {
@@ -203,13 +237,26 @@ function troopModel(team,type,role) {
   const head=joint(0,.83,0,torso);
   const left=joint(-.27,.63,0,torso), right=joint(.27,.63,0,torso);
   const rig={torso,head,left,right,feet:[]};
-  const archer=type==='archer', lightBoots=archer || role==='militia';
+  const archer=type==='archer', lightBoots=archer || role==='militia' || villager;
   for (const side of [-1,1]) {
     const x=side*(lightBoots ? .14 : .15);
     const foot=joint(x,0,0);
     if (lightBoots) part(box,x,.12,.08,.23,.23,.31,knightDark,foot);
     else part(box,x,.15,.07,.24,.29,.36,knightSteel,foot);
     rig.feet.push(foot);
+  }
+  if (villager) {
+    const cloth=villageClothes[villager];
+    part(tunic,0,.49,0,.53,.62,.44,cloth,torso);
+    part(box,0,.42,.225,.45,.19,.046,timberPaint,torso);
+    part(greatHelm,0,1.02,0,.83,.94,.77,facePaint,head);
+    part(hood,0,1.18,-.034,.84,.59,.79,cloth,head);
+    for (const [side,arm] of [[-1,left],[1,right]]) {
+      part(box,side*.26,.56,.052,.16,.30,.17,cloth,arm);
+      part(box,side*.27,.42,.081,.14,.15,.15,facePaint,arm);
+    }
+    villageCargo((geometry,material,x,y,z,w,h,d)=>part(geometry,x,y,z,w,h,d,material,torso),cargo);
+    return {figure,rig};
   }
   if (role==='militia') {
     part(tunic,0,.48,0,.54,.50,.46,paint,torso);
@@ -343,7 +390,7 @@ function poseCavalry({head,tail,rider,weapon,legs},{gait,phase,idle,strike}) {
   weapon.position.z=.27*strike;
 }
 
-function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role) {
+function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role,unit) {
   const {gait,phase,idle,strike,brace,attackAge,escorting}=pose;
   const stride=gait*Math.sin(phase);
   const swing=gait*Math.cos(phase);
@@ -359,6 +406,16 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
   head.rotation.y=-.09*stride;
   left.rotation.x=.24*stride;
   right.rotation.x=-.24*stride;
+
+  if (unit.villager) {
+    if (unit.cargo==='basket') left.rotation.x=right.rotation.x=-.85;
+    if (unit.cargo==='bucket') right.rotation.x=-.5;
+    if (unit.cargo && !unit.activity.moving) {
+      torso.rotation.x=.19+.12*idle;
+      head.rotation.x+=.22;
+    }
+    return;
+  }
 
   if (string) {
     // At release, the drawn string snaps straight before the archer lowers the bow.
@@ -1189,7 +1246,7 @@ function sceneryLevelAt(pixelsPerTile,previous) {
   return sceneryOverview;
 }
 
-export function battlefield(canvas,{header,reserves,weatherAudio}){
+export function battlefield(canvas,{header,reserves,weatherAudio,perspective=false}){
  const lightGraphics=matchMedia('(hover: none) and (pointer: coarse)').matches;
  const renderer=new T.WebGLRenderer({canvas,antialias:false});
  renderer.setClearColor('#728b54');
@@ -1205,7 +1262,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
  const windTime={value:0};
  const arena=new T.Group();
  scene.add(arena);
- const camera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
+ const orthographicCamera=new T.OrthographicCamera(-20,20,20,-20,.1,200);
+ const perspectiveCamera=new T.PerspectiveCamera();
+ let camera=perspective ? perspectiveCamera : orthographicCamera;
  const batches=new Map(), sceneryBatches=[];
  let sceneryLevel=sceneryOverview;
  // Keep static batches local so both the view and shadow cameras can skip distant forest.
@@ -1232,6 +1291,26 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
  const scenery=new T.Group(), structures=new T.Group();
  scene.add(outside,clearing,scenery);
  arena.add(structures);
+ const villageChimneys=[
+   {building:villageBuildings.workshop,requiresUpgrade:false},
+   {building:villageBuildings.archery,requiresUpgrade:true},
+   ...villageCottages.filter(cottage=>cottage.chimney).map(building=>({building,requiresUpgrade:false}))
+ ].map(({building,requiresUpgrade},index)=>{
+   const group=new T.Group();
+   const brick=new T.MeshLambertMaterial({color:'#877566'});
+   const stack=part(group,box,brick,0,.15,0,.19,.53,.21);
+   const cap=part(group,box,brick,0,.42,0,.23,.074,.24);
+   stack.castShadow=stack.receiveShadow=cap.castShadow=cap.receiveShadow=true;
+   const smoke=Array.from({length:5},()=>{
+     const puff=new T.Mesh(round,new T.MeshLambertMaterial({
+       color:'#dddad0',transparent:true,opacity:0,depthWrite:false
+     }));
+     group.add(puff);
+     return puff;
+   });
+   arena.add(group);
+   return {building,requiresUpgrade,index,group,smoke};
+ });
  const naturalOutside=outside.material;
  const forestTint=new T.Color('#d4dbdf');
  const stone=grassTexture(['#8b816d','#928773','#817865','#9b8e79','#777563'],rand);
@@ -1597,7 +1676,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
  function landscapeVegetation(s,halfWidth,halfDepth) {
    const map=s.map, angle=map?.angle??0, cellSize=4;
    const noiseSeed=(map?.seed??367)^0x7d42ee6b;
-   const castles=[0,1].map(team=>({x:0,z:castleZ(s,team),radius:5.4*castleScale(map)}));
+   const castles=[0,1].map(team=>({
+     x:0,z:castleZ(s,team),radius:(layoutVillage && team===0 ? VILLAGE_HALF_WIDTH+.2 : 5.4)*castleScale(map)
+   }));
    const footprints=castles.concat(s.towers.map(tower=>({
      x:towerBuildingX(map,tower.x),z:tower.z,radius:1.55*towerScale(map)
    })));
@@ -1903,6 +1984,19 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    flag.position.set(0,base+4.44*scale,z+keepDepth*front*scale);
    flag.scale.set(1.08*scale,.65*scale,1.08*scale);
  }
+ function expandedVillage(map,scale) {
+   const home=map.castleDepth;
+   const ground=(x,depth)=>groundY(x*scale,home-depth*scale)/scale;
+   const place=(x,y,depth,width,height,length,color,snowy=true,orientation,shape)=>{
+     tile(x*scale,y*scale,home-depth*scale,width*scale,height*scale,length*scale,color,snowy,orientation,
+       villageShapes[shape]??box);
+   };
+   buildVillageArchitecture(place,ground,colors[0]);
+   const {x,depth}=villageBuildings.castle;
+   const flag=castleFlags[0];
+   flag.position.set(x*scale,(ground(x,depth)+KEEP_FLAG_HEIGHT)*scale,home-depth*scale);
+   flag.scale.set(1.49*scale,.85*scale,1.49*scale);
+ }
  const dummy=new T.Object3D();
  const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
  const troopShapes=new Map(), troopBatches=new Map(), troopPoses=new Map();
@@ -1923,17 +2017,17 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
  }
  const teamRings=teamRingPaint.map(paint=>troopPart(teamRing,paint));
  const holdRings=troopPart(holdRing,arrowPaint);
- function troopShape(team,type,role) {
+ function troopShape(team,type,role,villager,cargo) {
    const overview=troopDetail==='overview';
-   const key=[troopDetail,team,type,overview ? role==='militia' : role].join('|');
+   const key=[troopDetail,team,type,overview ? role==='militia' : role,villager,cargo].join('|');
    if (troopShapes.has(key)) return troopShapes.get(key);
    const parts=[], joints=[];
    let rig;
    if (overview) {
-     const geometry=overviewTroopGeometry(team,type,role==='militia');
+     const geometry=overviewTroopGeometry(team,type,role==='militia',villager,cargo);
      parts.push({batch:troopPart(geometry,overviewTroopPaint)});
    } else {
-     const {figure,rig:fullRig}=troopModel(team,type,role);
+     const {figure,rig:fullRig}=troopModel(team,type,role,villager,cargo);
      rig=fullRig;
      const indices=new Map(), size=new T.Vector3();
      const legJoints=new Set(rig.feet??rig.legs.flatMap(({hip,knee})=>[hip,knee]));
@@ -1951,7 +2045,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
          // cross-section is below a pixel. Drop details small along every axis.
          if (!geometry.boundingBox) geometry.computeBoundingBox();
          geometry.boundingBox.getSize(size).multiply(part.scale);
-         if (Math.max(size.x,size.y,size.z)<.34 && !legJoints.has(part.parent)) return;
+         if (!villager && Math.max(size.x,size.y,size.z)<.34 && !legJoints.has(part.parent)) return;
          geometry=simplifiedTroopGeometry.get(geometry)??geometry;
        }
        part.updateMatrix();
@@ -2001,7 +2095,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    for (const unit of s.units) {
      const role=unit.militia ? 'militia' : unit.role;
      const mounted=unit.type==='cavalry';
-     const shape=troopShape(unit.team,unit.type,role);
+     const shape=troopShape(unit.team,unit.type,role,unit.villager,unit.cargo);
      const {parts,joints,rig}=shape;
      let pose=troopPoses.get(unit.id);
      if (!pose) {
@@ -2040,7 +2134,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
      }
      if (rig && (animated || bodyChanged || pose.shape!==shape)) {
        if (mounted) poseCavalry(rig,pose);
-       else poseFootTroop(rig,pose,role);
+       else poseFootTroop(rig,pose,role,unit);
        const matrices=pose.joints??=[];
        for (let index=0;index<joints.length;index++) {
          const {part,parent}=joints[index];
@@ -2060,8 +2154,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
          outlined=true;
        }
      }
-     if (unit.type==='archer' && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
-     addTroopPart(teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
+     if (!layoutVillage) {
+       if (unit.type==='archer' && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
+       addTroopPart(teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
+     }
      if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
        || preview.movementSquads?.has(unit.squad) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
        addTroopPart(troopPart(holdRing,selectedPaint),pose.ring,undefined,pose.positionRevision);
@@ -2320,14 +2416,17 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    for (let i=0;i+1<edges.length;i+=2) spans.push([edges[i],edges[i+1]]);
    return spans;
  }
- let layoutSeed=null, layoutRelief, layoutRiverbeds, layoutSeason, layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
+ let layoutSeed=null, layoutRelief, layoutRiverbeds, layoutSeason, layoutVillage=false;
+ let layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
  let layoutVegetation=defaultVegetation, borderDistanceAt;
- function drawLayout(s) {
-   if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutRiverbeds===s.map?.riverbeds && layoutSeason===s.season) return false;
+ function drawLayout(s,village) {
+   if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutRiverbeds===s.map?.riverbeds
+     && layoutSeason===s.season && layoutVillage===village) return false;
    layoutSeed=s.map?.seed;
    layoutRelief=s.map?.relief;
    layoutRiverbeds=s.map?.riverbeds;
    layoutSeason=s.season;
+   layoutVillage=village;
    layoutVegetation=vegetationPalettes.get(layoutSeason)??defaultVegetation;
    arena.rotation.y=maskArena.rotation.y=s.map?.angle??0;
    cosine=Math.cos(arena.rotation.y);
@@ -2375,7 +2474,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    effects.flowerPixels.geometry.setDrawRange(0,0);
    for (const parent of [scenery,structures]) {
      for (const mesh of parent.children) {
-       if (mesh.geometry!==box && mesh.geometry!==taperedWood) mesh.geometry.dispose();
+       if (mesh.geometry!==box && mesh.geometry!==taperedWood && !villageGeometries.has(mesh.geometry)) mesh.geometry.dispose();
        if (mesh.material!==tilePaint && mesh.material!==snowyTilePaint) mesh.material.dispose();
        mesh.dispose?.();
      }
@@ -2387,16 +2486,31 @@ export function battlefield(canvas,{header,reserves,weatherAudio}){
    emitLeafLitter();
    emitScenery(scenery);
    applySceneryLevel();
-   const limit=deploymentLine(s);
-   for (const side of [-1,1]) {
-     const z=side*limit;
-     for (const [left,right] of sliceOutline(layoutOutline,'z',z)) {
-       for (let x=left+.45;x<right-.45;x+=1.1) tile(x,groundY(x,z)+.12,z,.72,.04,.22,colors[side===1?0:1]);
+   if (!layoutVillage) {
+     const limit=deploymentLine(s);
+     for (const side of [-1,1]) {
+       const z=side*limit;
+       for (const [left,right] of sliceOutline(layoutOutline,'z',z)) {
+         for (let x=left+.45;x<right-.45;x+=1.1) tile(x,groundY(x,z)+.12,z,.72,.04,.22,colors[side===1?0:1]);
+       }
      }
+     emitScenery(structures,false);
    }
-   emitScenery(structures,false);
-   fortifiedCity(0,castleZ(s),layoutScale);
-   fortifiedCity(1,castleZ(s,1),layoutScale);
+   castleFlags[1].visible=!layoutVillage;
+   if (layoutVillage) expandedVillage(s.map,layoutScale);
+   else {
+     fortifiedCity(0,castleZ(s),layoutScale);
+     fortifiedCity(1,castleZ(s,1),layoutScale);
+   }
+   for (const {building,group} of villageChimneys) {
+     group.visible=false;
+     if (!layoutVillage) continue;
+     const {x,depth,chimney:[offsetX,offsetDepth,height]}=building;
+     const chimney=villagePosition(s.map,x+offsetX,depth+offsetDepth,height);
+     const house=villagePosition(s.map,x,depth);
+     group.position.set(chimney.x,groundY(house.x,house.z)+chimney.y,chimney.z);
+     group.scale.setScalar(layoutScale);
+   }
    emitScenery(structures);
    drawnRoute=undefined;
  }
@@ -2659,15 +2773,20 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  // Store the view center relative to the full battlefield view so it survives resizing.
  const startingElevation=Math.atan2(53,31), tiltLimit=T.MathUtils.degToRad(24);
+ const villageElevation=T.MathUtils.degToRad(56);
  const tiltPerScreenHeight=T.MathUtils.degToRad(72);
  const framingProjection=Math.sin(startingElevation), minProjection=Math.sin(startingElevation-tiltLimit);
- let elevation=startingElevation, groundProjection=framingProjection, depthProjection=Math.cos(elevation);
  const focusPoint=new T.Vector2();
  const meadowFocus=new T.Vector3(), meadowFrustum=new T.Frustum(), meadowClip=new T.Matrix4();
  const plantBounds=new T.Sphere(new T.Vector3(),4);
  let meadowViewDirty=true;
- let zoom=1, centerX=0, centerY=0, halfWidth, halfHeight, framingY, focusY, focusRange;
- let yaw=0, cameraDistance, panMargin=0, viewX=0, viewZ=1;
+ const battleCamera=cameraPose(startingElevation), villageCamera=cameraPose(villageElevation);
+ const currentCamera=()=>layoutVillage ? villageCamera : battleCamera;
+ let halfWidth, halfHeight, framingY, focusY, focusRange;
+ let villageZoom=1, activeZoom=1;
+ let villageFrameX=0, villageFrameY=0;
+ let cameraDistance, perspectiveDistance, viewWidth, viewX=0, viewZ=1;
+ const cameraTarget=new T.Vector3(), cameraDirection=new T.Vector3();
  function uploadPlantAttribute(attribute,count) {
    attribute.clearUpdateRanges();
    attribute.addUpdateRange(0,count*attribute.itemSize);
@@ -2681,13 +2800,14 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const pixelSizes=pixels.getAttribute('bloomSize');
    // Blades and petals lose their shape when a whole tile spans only a few render pixels.
    const screenLod=1-T.MathUtils.smoothstep(pixelsPerTile,1.5,5);
+   const viewSlope=Math.tan(currentCamera().elevation);
    let pixelCount=0;
    for (const {mesh,plants,opacity,bloomHeight} of meadowBatches) {
      let count=0;
      for (const {x,y,z,heading,scale,rank,color} of plants) {
-       // Orthographic zoom changes apparent distance without moving the camera.
-       const depth=viewX*(meadowFocus.x-x)+viewZ*(meadowFocus.z-z)+(meadowFocus.y-y)*groundProjection/depthProjection;
-       const lod=Math.max(screenLod,T.MathUtils.smoothstep(1/zoom+depth/layoutDepth,.35,1.45));
+       // Zoom changes apparent distance without moving the camera.
+       const depth=viewX*(meadowFocus.x-x)+viewZ*(meadowFocus.z-z)+(meadowFocus.y-y)*viewSlope;
+       const lod=Math.max(screenLod,T.MathUtils.smoothstep(1/activeZoom+depth/layoutDepth,.35,1.45));
        const density=1-.72*lod, fadeWidth=Math.min(.09,1-density);
        const coverage=T.MathUtils.smoothstep(density-rank,-fadeWidth,fadeWidth);
        if (coverage===0) continue;
@@ -2728,40 +2848,65 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      uploadPlantAttribute(pixelSizes,pixelCount);
    }
  }
- function updateProjection(){
-   const margin=Math.max(panMargin,1-1/zoom);
-   centerX=T.MathUtils.clamp(centerX,-margin,margin);
-   centerY=T.MathUtils.clamp(centerY,-margin,margin);
-   camera.left=(centerX-1/zoom)*halfWidth;
-   camera.right=(centerX+1/zoom)*halfWidth;
-   camera.top=framingY+(centerY+1/zoom)*halfHeight;
-   camera.bottom=framingY+(centerY-1/zoom)*halfHeight;
-   camera.updateProjectionMatrix();
+ function updateProjection(pivot){
+   const pose=currentCamera(), baseZoom=layoutVillage ? villageZoom : 1;
+   const frameX=layoutVillage ? villageFrameX : 0, frameY=layoutVillage ? villageFrameY : 0;
+   if (pivot) {
+     // Keep the ground under the screen center fixed when orbiting in perspective.
+     pivot.applyMatrix4(camera.matrixWorldInverse);
+     if (pivot.z<0) {
+       pivot.multiplyScalar(-perspectiveDistance/pivot.z);
+       pose.centerX=pivot.x*baseZoom/halfWidth-frameX;
+       pose.centerY=(pivot.y-framingY)*baseZoom/halfHeight-frameY;
+     }
+   }
+   limitCameraPan(pose);
+   activeZoom=pose.zoom*baseZoom;
+   viewWidth=2*halfWidth/activeZoom;
+   const viewHeight=2*halfHeight/activeZoom;
+   const centerX=(pose.centerX+frameX)*halfWidth/baseZoom;
+   const centerY=framingY+(pose.centerY+frameY)*halfHeight/baseZoom;
+   if (camera.isPerspectiveCamera) {
+     // Match the orthographic frame on the plane through the camera target.
+     camera.fov=T.MathUtils.radToDeg(2*Math.atan(viewHeight/(2*perspectiveDistance)));
+     camera.setViewOffset(viewWidth,viewHeight,centerX,-centerY,viewWidth,viewHeight);
+   } else {
+     camera.left=centerX-viewWidth/2;
+     camera.right=centerX+viewWidth/2;
+     camera.top=centerY+viewHeight/2;
+     camera.bottom=centerY-viewHeight/2;
+     camera.updateProjectionMatrix();
+   }
    // Focus on the terrain under the center, so troops crossing it cannot shift focus.
    ray.setFromCamera(focusPoint.set(0,focusY),camera);
    const ground=pickGround();
    if (ground) {
      const sideSign=facing===1 ? -1 : 1;
-     effects.setFocusPlane(ground,viewX,viewZ,focusRange/zoom);
+     effects.setFocusPlane(ground,viewX,viewZ,layoutVillage ? layoutScale*11 : focusRange/activeZoom);
      meadowFocus.copy(ground);
-     weatherAudio?.setListener(ground,sideSign,zoom,audibleTrees,halfWidth/zoom,surface?.river);
+     weatherAudio?.setListener(ground,sideSign,activeZoom,audibleTrees,halfWidth/activeZoom,surface?.river);
    }
    meadowViewDirty=true;
  }
  function screenPoint(e,r=canvas.getBoundingClientRect()){
    return {x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2};
  }
- let landscapeState, backdropRadius=0;
+ let landscapeState, backdropRadius=0, resizePending=true;
  function resize(side){
+   resizePending=false;
    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h;
    const bounds=canvas.getBoundingClientRect();
-   const topInset=Math.max(0,header.getBoundingClientRect().bottom-bounds.top)+12;
-   const bottomInset=Math.max(0,bounds.bottom-reserves.getBoundingClientRect().top)+8;
+   const topInset=layoutVillage ? 0 : Math.max(0,header.getBoundingClientRect().bottom-bounds.top)+12;
+   const bottomInset=layoutVillage ? 0 : Math.max(0,bounds.bottom-reserves.getBoundingClientRect().top)+8;
    const usableHeight=Math.max(h*.3,h-topInset-bottomInset);
    const fieldHeight=layoutDepth*framingProjection+8+4*(layoutScale-1)+(surface ? MAX_TERRAIN_HEIGHT : 0);
    const span=Math.max(fieldHeight*h/usableHeight,(layoutWidth+13)/ratio);
    halfWidth=span*ratio/2;
    halfHeight=span/2;
+   const localWidth=layoutScale*(w>760 ? 21 : 18.7);
+   villageZoom=span/Math.max(localWidth/ratio,layoutScale*19.0);
+   villageFrameX=w>760 ? .14 : 0;
+   villageFrameY=w>760 ? .095 : -.055;
    framingY=(topInset-bottomInset)*halfHeight/h;
    focusY=-framingY/halfHeight;
    focusRange=fieldHeight/(2*framingProjection);
@@ -2777,22 +2922,34 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
    precipitation.resize(2*halfWidth+24,terrainDepth);
    cameraDistance=terrainDepth+10;
-   camera.far=cameraDistance*2;
+   const baseZoom=layoutVillage ? villageZoom : 1;
+   perspectiveDistance=Math.max(4.5*(halfHeight+Math.abs(framingY)),2.5*halfWidth)/baseZoom;
+   orthographicCamera.far=cameraDistance*2;
+   perspectiveCamera.near=perspectiveDistance/4;
+   perspectiveCamera.far=perspectiveDistance*6;
    orientCamera(side);
    renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
  }
- function orientCamera(side){
-   const angle=yaw+(side===1 ? Math.PI : 0);
+ function orientCamera(side,pivot){
+   const pose=currentCamera();
+   const angle=pose.yaw+(layoutVillage ? arena.rotation.y+Math.PI+.34 : side===1 ? Math.PI : 0);
+   const tilt=pose.elevation;
    viewX=Math.sin(angle);
    viewZ=Math.cos(angle);
-   camera.position.set(viewX*cameraDistance*depthProjection,cameraDistance*groundProjection,viewZ*cameraDistance*depthProjection);
-   riverLighting.riverView.value.copy(camera.position).normalize();
-   camera.lookAt(0,0,0);
+   cameraTarget.set(0,0,0);
+   if (layoutVillage) {
+     const z=castleZ(landscapeState);
+     arena.localToWorld(cameraTarget.set(0,groundY(0,z)+layoutScale*1.72,z+layoutScale*.65));
+   }
+   cameraDirection.set(viewX*Math.cos(tilt),Math.sin(tilt),viewZ*Math.cos(tilt));
+   camera.position.copy(cameraTarget).addScaledVector(cameraDirection,camera.isPerspectiveCamera ? perspectiveDistance : cameraDistance);
+   riverLighting.riverView.value.copy(cameraDirection);
+   camera.lookAt(cameraTarget);
    camera.updateMatrixWorld();
-   updateProjection();
+   updateProjection(pivot);
  }
  let facing=0;
- const observer=new ResizeObserver(()=>resize(facing));
+ const observer=new ResizeObserver(()=>{resizePending=true;});
  for (const element of [canvas,header,reserves]) observer.observe(element);
  const screenVector=new T.Vector3(), troopPoint=new T.Vector3();
  const terrainCorners=Array.from({length:4},()=>new T.Vector3());
@@ -2840,14 +2997,14 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  function soundStrike(source,age) {
    weatherAudio?.thunder(lightningPosition(source),age);
  }
- return {draw(s,side,preview={},selection){
-   const changed=drawLayout(s);
-   if (side!==facing || changed) {
+ function draw(s,side,preview={},selection,village=false) {
+   const changed=drawLayout(s,village);
+   if (side!==facing || changed || resizePending) {
      facing=side;
      resize(side);
-     updateLaneGuides(s,side);
+     if (!village) updateLaneGuides(s,side);
    }
-   const pixelsPerTile=renderer.domElement.width/(camera.right-camera.left);
+   const pixelsPerTile=renderer.domElement.width/viewWidth;
    const nextSceneryLevel=sceneryLevelAt(pixelsPerTile,sceneryLevel);
    const sceneryLevelChanged=nextSceneryLevel!==sceneryLevel;
    if (sceneryLevelChanged) {
@@ -2855,12 +3012,25 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      applySceneryLevel();
    }
    if (meadowViewDirty && !showElevation) updateMeadow(pixelsPerTile);
-   drawTowers(s,side,changed);
+   if (changed) for (const {group} of towerModels.values()) group.visible=!village;
+   if (!village) drawTowers(s,side,changed);
    drawBarricades(s);
    drawOrderRoutes(s,side);
    drawPreview(s,preview);
    drawRallies(s,side);
    const now=performance.now()/1000;
+   for (const {requiresUpgrade,index,group,smoke} of villageChimneys) {
+     const visible=village && (!requiresUpgrade || s.lodgeLevel===2);
+     if (group.visible!==visible) renderer.shadowMap.needsUpdate=true;
+     group.visible=visible;
+     if (!visible) continue;
+     for (const [i,puff] of smoke.entries()) {
+       const phase=((reducedMotion.matches ? .7 : now*.49+index*.17)+i/smoke.length)%1;
+       puff.position.set(phase*.75,.47+phase*1.65,phase*.25);
+       puff.scale.setScalar(.09+.2*phase);
+       puff.material.opacity=.32*(1-phase);
+     }
+   }
    const nextDetail=troopDetailAt(pixelsPerTile,troopDetail);
    const detailChanged=nextDetail!==troopDetail;
    if (detailChanged) {
@@ -2937,7 +3107,16 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    snowCover.value=showElevation ? 0 : cover;
    effects.setWeather(weather,sun,s.map?.seed);
    precipitation.draw(weather,now,pixelsPerTile);
-   effects.draw(scene,camera,outlined,s.time,zoom,showElevation);
+   effects.draw(scene,camera,outlined,s.time,activeZoom,showElevation);
+ }
+ return {
+ draw,
+ drawVillage(s){draw(s,0,undefined,undefined,true);},
+ setPerspective(enabled){
+   const next=enabled ? perspectiveCamera : orthographicCamera;
+   if (next===camera) return;
+   camera=next;
+   orientCamera(facing);
  },
  setElevationVisible(visible){
    showElevation=visible;
@@ -2948,46 +3127,48 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    scenery.visible=!visible;
    renderer.shadowMap.needsUpdate=true;
  },
+ zoomLevel(){return currentCamera().zoom;},
+ villageCameraMoved(){
+   const {zoom,centerX,centerY,yaw,elevation}=villageCamera;
+   return zoom!==1 || centerX!==0 || centerY!==0 || yaw!==0 || elevation!==villageElevation;
+ },
+ resetVillageCamera(){
+   Object.assign(villageCamera,cameraPose(villageElevation));
+   if (layoutVillage) orientCamera(facing);
+ },
  zoomTo(level,e){
-   if(e){
-     const anchor=screenPoint(e);
-     const shift=1/zoom-1/level;
-     centerX+=anchor.x*shift;
-     centerY+=anchor.y*shift;
-   }
-   if (level===1) panMargin=0;
-   zoom=level;
+   zoomCamera(currentCamera(),level,e && screenPoint(e));
    updateProjection();
  },
  alignToCastle(map){
-   yaw=map?.angle??0;
-   if (cameraDistance) orientCamera(facing);
+   battleCamera.yaw=map?.angle??0;
+   if (cameraDistance && !layoutVillage) orientCamera(facing);
  },
  rotateBy(dx,dy){
-   const nextElevation=T.MathUtils.clamp(elevation+dy*tiltPerScreenHeight/canvas.clientHeight,
-     startingElevation-tiltLimit,startingElevation+tiltLimit);
-   if (!dx && nextElevation===elevation) return;
+   const pose=currentCamera();
+   const initialElevation=layoutVillage ? villageElevation : startingElevation;
+   const nextElevation=T.MathUtils.clamp(pose.elevation+dy*tiltPerScreenHeight/canvas.clientHeight,
+     initialElevation-tiltLimit,initialElevation+tiltLimit);
+   if (!dx && nextElevation===pose.elevation) return;
    const delta=-dx*2*Math.PI/canvas.clientWidth;
-   const x=centerX*halfWidth, z=-centerY*halfHeight/groundProjection;
-   elevation=nextElevation;
-   groundProjection=Math.sin(elevation);
-   depthProjection=Math.cos(elevation);
-   centerX=(x*Math.cos(delta)-z*Math.sin(delta))/halfWidth;
-   centerY=-(x*Math.sin(delta)+z*Math.cos(delta))*groundProjection/halfHeight;
-   yaw+=delta;
-   orientCamera(facing);
+   const frameX=layoutVillage ? villageFrameX : 0, frameY=layoutVillage ? villageFrameY : 0;
+   let pivot;
+   if (camera.isPerspectiveCamera) {
+     ray.setFromCamera(focusPoint.set(0,0),camera);
+     pivot=pickGround();
+   }
+   rotateCamera(pose,delta,nextElevation,halfWidth/halfHeight,frameX,frameY);
+   orientCamera(facing,pivot);
  },
  panBy(dx,dy,freePan=false){
-   if (freePan) panMargin=1;
    const r=canvas.getBoundingClientRect();
-   centerX-=2*dx/(r.width*zoom);
-   centerY+=2*dy/(r.height*zoom);
+   panCamera(currentCamera(),dx/r.width,dy/r.height,freePan);
    updateProjection();
  },
  troopAt(e,bounds,troops,padding=0){
    ray.setFromCamera(screenPoint(e,bounds),camera);
    let closest, distance=Infinity;
-   const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(zoom*bounds.width) : 0;
+   const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(activeZoom*bounds.width) : 0;
    for (const troop of troops) {
      arena.localToWorld(troopPoint.set(troop.x,groundY(troop.x,troop.z)+(troop.type==='cavalry' ? .95 : .8),troop.z));
      const d=ray.ray.distanceSqToPoint(troopPoint);
@@ -3000,7 +3181,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  },
  project(x,z,y=0,clip=true){
    arena.localToWorld(screenVector.set(x,y+groundY(x,z),z)).project(camera);
-   if (clip && (Math.abs(screenVector.x)>.995 || Math.abs(screenVector.y)>.995)) return null;
+   if (clip && (Math.abs(screenVector.x)>.995 || Math.abs(screenVector.y)>.995 || Math.abs(screenVector.z)>1)) return null;
    return {x:(screenVector.x+1)*canvas.clientWidth/2,y:(1-screenVector.y)*canvas.clientHeight/2};
  },
  point(e){

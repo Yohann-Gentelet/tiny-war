@@ -127,8 +127,8 @@ export function developmentApp(source) {
     'selected,playing() && game.winner===null && !isAIControlled(controlledTeam));');
   source=replaceRequired(source,'async function start() {','async function start() {\n  roomConnecting=true;');
   source=replaceRequired(source,'function disconnected(reason) {','function disconnected(reason) {\n  roomConnecting=false;');
-  source=replaceRequired(source,"dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');",
-    "dialog('Match menu', isAIControlled(controlledTeam) ? 'Both castles are controlled by AI.' : 'You command the ' + names[team].toLowerCase() + ' castle.');");
+  source=replaceRequired(source,"dialog('Match menu');",
+    "dialog('Match menu', isAIControlled(controlledTeam) ? 'AI vs AI' : names[team] + ' castle');");
   source=replaceRequired(source,'const squadActions = {',
     "const squadActions = {\n  devDelete: {label:'Supprimer cette escouade', icon:'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 10v7 M14 10v7'},");
   source=replaceRequired(source,"if (linked.length>1) options.push('ungroup');",

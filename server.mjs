@@ -67,7 +67,8 @@ export async function serveAsset(name,res) {
     return res.end('{}');
   }
   const data = await readFile(new URL('./dist/' + name, import.meta.url));
-  res.writeHead(200, {'Cache-Control':'no-cache','Content-Type':({html:'text/html',js:'text/javascript',css:'text/css'})[name.split('.').pop()] || 'text/plain'});
+  const contentType={html:'text/html',js:'text/javascript',css:'text/css',ttf:'font/ttf'}[name.split('.').pop()];
+  res.writeHead(200, {'Cache-Control':'no-cache','Content-Type':contentType || 'text/plain'});
   res.end(data);
 }
 
