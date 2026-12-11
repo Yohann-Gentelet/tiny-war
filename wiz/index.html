@@ -1,0 +1,107 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=audio-settings1"></head><body>
+<main>
+<header class="match-hud">
+  <div class="match-identity">
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 29V8h4v4h3V5h4v6h6V5h4v7h3V8h4v21H19v-7h-6v7z"/></svg>TINY WAR</div>
+    <span id="players">Waiting for opponent</span>
+  </div>
+  <div class="battle-time"><span id="wave-clock" aria-label="Next castle wave"></span><span class="clock" id="clock">00:00</span></div>
+  <button id="options" aria-label="Match menu"><span>Match menu</span> <b aria-hidden="true">☰</b></button>
+</header>
+<div class="field">
+  <canvas id="board" aria-label="Battlefield. Press Tab for Squad Management. Shift-click or drag a box to select squads. Right-click or touch and hold a friendly squad for its actions. Right-drag to turn it." tabindex="0"></canvas>
+  <div id="selection-box" hidden aria-hidden="true"></div>
+  <div id="field-squad-actions" role="group" aria-label="Selected squad actions" hidden>
+    <button id="merge-field" class="tactical-button" type="button" aria-label="Merge selected squads" hidden>Merge</button>
+    <button id="link-field" class="tactical-button" type="button" aria-label="Link selected squads" hidden>Link</button>
+  </div>
+  <div id="tower-controls" role="group" aria-label="Tower deployment">
+    <button id="west-tower" class="tower-control" type="button" aria-label="West tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
+    <button id="east-tower" class="tower-control" type="button" aria-label="East tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
+  </div>
+  <div id="troop-stats" class="troop-stats" role="tooltip" hidden>
+    <strong></strong>
+    <div class="troop-team"></div>
+    <dl>
+      <dt>Living troops</dt><dd data-stat="count"></dd>
+      <dt>Range</dt><dd data-stat="range"></dd>
+      <dt>Max speed</dt><dd data-stat="maxSpeed"></dd>
+      <dt>Actual speed</dt><dd data-stat="actualSpeed"></dd>
+    </dl>
+    <div class="squad-composition" hidden></div>
+  </div>
+  <div id="red-castle-health" class="castle-health red" role="meter" aria-label="Red castle health" aria-valuemin="0" hidden><span></span></div>
+  <div id="blue-castle-health" class="castle-health blue" role="meter" aria-label="Blue castle health" aria-valuemin="0" hidden><span></span></div>
+  <div id="squad-wheel" role="group" aria-label="Squad actions" hidden></div>
+</div>
+<div id="map-controls" class="map-controls" role="group" aria-label="Battlefield view" hidden>
+  <div class="map-buttons">
+    <button id="show-elevation" class="tactical-button" type="button" aria-pressed="false" aria-controls="elevation-legend">Elevation</button>
+    <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
+    <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+    <button id="zoom-reset" type="button" aria-label="Reset zoom" title="Reset zoom" disabled>↺</button>
+  </div>
+  <div id="elevation-legend" class="elevation-legend" hidden>
+    <div class="elevation-scale"><span>0</span><span id="elevation-mid"></span><span id="elevation-max"></span></div>
+    <div class="elevation-blocked">Impassable terrain</div>
+  </div>
+</div>
+<div id="tactics">
+  <button id="squad-mode" class="tactical-button" type="button" aria-label="Squad Management" aria-pressed="false" aria-keyshortcuts="Tab" title="Toggle Squad Management (Tab)" hidden>Normal Mode</button>
+<div class="tactical-controls">
+  <div id="archer-stance" role="group" aria-label="Archer stance" hidden>
+    <button class="tactical-button" id="advance-archers" type="button" aria-pressed="false">Advance</button>
+    <button class="tactical-button" id="hold-archers" type="button" aria-pressed="true">Hold</button>
+  </div>
+  <section id="squad-orders" aria-label="Squad Management" hidden>
+    <label for="squad-list">Battlefield squad</label>
+    <select id="squad-list"></select>
+    <p id="squad-details"></p>
+    <button id="link-selected" class="tactical-button" type="button" hidden>Link</button>
+    <button id="unlink-selected" class="tactical-button" type="button" hidden>Unlink</button>
+    <button id="merge-all" class="tactical-button" type="button" hidden>Merge selected squads</button>
+    <div id="squad-actions" hidden>
+      <label for="merge-choice">Nearby allied squad</label>
+      <select id="merge-choice"></select>
+      <button id="merge" class="tactical-button" type="button">Merge</button>
+    </div>
+  </section>
+</div>
+</div>
+<aside id="village" aria-label="Troop recruitment">
+  <div class="reserve-actions">
+    <div id="hint" role="status">Waiting for a duel.</div>
+    <button id="confirm-deploy" class="tactical-button" type="button" hidden>Deploy squad</button>
+    <button id="rotate-barricade" class="tactical-button" type="button" title="Rotate barricade (R)" aria-keyshortcuts="R" hidden>↻ Rotate barricade</button>
+  </div>
+  <div id="houses"></div>
+  <div class="recruit-status">
+    <div title="Gain one recruit point per second"><span>Recruit points</span> <b id="recruit-points">150</b></div>
+    <div class="upgrade-meter"><span>Upgrades</span> <b id="damage-label"></b><progress id="damage-meter" aria-label="Charge toward next upgrade" value="0"></progress></div>
+  </div>
+</aside>
+</main>
+<dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third and set rally points to move your squads.</p><div id="actions"></div>
+  <details class="controls-guide">
+    <summary>Battlefield controls</summary>
+    <p>Spend recruit points by dragging a troop card onto home ground or an owned tower. Towers can be captured after five minutes. Press 1, 2, or 3 to select a troop. On the focused battlefield, use the arrows to aim and Enter to deploy.</p>
+    <p>Drag a troop to order its squad. Ctrl-drag a linked troop to reposition only its squad. Right-click during a drag to add a waypoint or enemy target. Shift-click or drag from open ground to select squads. Press Tab on the battlefield to toggle Squad Management.</p>
+    <p>Active squad routes stay visible. Cyan marks movement, coral marks attacks, gold marks tower orders, green marks escorts, and violet marks merges.</p>
+    <p>Right-click or touch and hold a squad for its actions. Right-drag to turn a squad. Ctrl + right-drag to resize a formation with ranks. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
+  </details>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
+  <h2 id="settings-title">Settings</h2>
+  <fieldset id="audio-settings">
+    <legend>Audio</legend>
+    <label class="audio-mute"><input name="muted" type="checkbox"> Mute all sound</label>
+    <label class="audio-level">Master volume <output aria-hidden="true">100%</output><input name="master" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Ambient wind <output aria-hidden="true">100%</output><input name="wind" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Rain <output aria-hidden="true">100%</output><input name="rain" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Thunder <output aria-hidden="true">100%</output><input name="thunder" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Wind in trees <output aria-hidden="true">100%</output><input name="trees" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
+  </fieldset>
+</dialog>
+<script type="module" src="app.js?v=meteor-sky1"></script></body></html>
