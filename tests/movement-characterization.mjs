@@ -226,6 +226,7 @@ async function characterize(engine,name,{trace=false}={}) {
   if (name==='route') assert.equal(summary.stages.length,4,JSON.stringify(summary.stages));
   if (name==='crossing') assert.ok(summary.crossing.pairs>0);
   if (name==='reform') assert.ok(summary.reform.endsAt && summary.reform.rankChanges===0);
+  if (name.startsWith('rest-')) assert.ok(Object.values(summary.window).every(value=>value<=epsilon),JSON.stringify(summary));
   if (name==='pursuit') assert.notEqual(observed.seed,seed,'Le témoin doit exercer le hasard du combat');
   if (trace) for (const frame of frames) console.log(JSON.stringify(frame));
   else console.log(JSON.stringify({name,ticks:frames.length,...summary,...observed.fixture.measure?.()}));

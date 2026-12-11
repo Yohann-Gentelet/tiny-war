@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=river-mounted1';
 import {hostOrders} from '../dist/duel-orders.js';
-import {angleDifference,mountedStep} from '../dist/mounted-motion.js?v=movement2';
+import {angleDifference,mountedStep,mountedHeadingTolerance} from '../dist/mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from '../dist/column-path.js?v=movement2';
 
 function battle() {
@@ -202,7 +202,7 @@ test('mounted line turns around a fixed center and settles to the requested head
   tick(game,500);
   assert.equal(g.reforming,false);
   assert.ok(Math.hypot(g.x-x,g.z-z)<.001);
-  assert.ok(game.units.every(u=>Math.abs(angleDifference(u.heading,Math.PI/2))<.001));
+  assert.ok(game.units.every(u=>Math.abs(angleDifference(u.heading,Math.PI/2))<=mountedHeadingTolerance));
 });
 
 for (const team of [0,1]) test('opposite mounted columns finish passing a dense friendly crowd, team '+team,()=>{
@@ -243,12 +243,38 @@ test('a mounted Line keeps its Turn heading after a completed rally',()=>{
   assert.deepEqual({x:squad.x,z:squad.z},pivot);
   assert.deepEqual(poses(),atFinish);
   assert.ok(game.units.every(unit=>unit.order==='waiting'
-    && Math.abs(angleDifference(unit.heading,heading))<1e-6));
+    && Math.abs(angleDifference(unit.heading,heading))<=mountedHeadingTolerance));
   assert.ok(rankError(game,squad)<=.06);
   assert.ok(rallySquads(game,0,[squad.id],37,16));
   tick(game,20);
   assert.ok(squad.x>pivot.x+1);
   assert.ok(game.units.every(unit=>unit.rallyX===37 && unit.rallyZ===16));
+});
+
+test('a mounted Turn crosses zero in either direction and accepts a small cap error',()=>{
+  const game=battle(),squad=deployLot(game,0,'cavalry',{formation:'line'});
+  const [rider]=game.units;
+  const radians=degrees=>degrees*Math.PI/180;
+  tick(game,42);
+  const {x,z}=rider;
+  const turnTo=(degrees,sign)=>{
+    assert.ok(turnSquad(game,0,squad.id,radians(degrees)).ok);
+    for (let i=0;i<60 && squad.reforming;i++) {
+      const before=rider.heading;
+      tick(game,1);
+      if (sign) assert.ok(angleDifference(rider.heading,before)*sign>=-1e-8);
+      assert.deepEqual([rider.x,rider.z],[x,z]);
+    }
+    assert.equal(squad.reforming,false);
+    assert.ok(Math.abs(angleDifference(radians(degrees),rider.heading))<=mountedHeadingTolerance);
+  };
+  turnTo(-10);
+  turnTo(10,1);
+  turnTo(-10,-1);
+  const atRest=rider.heading;
+  turnTo(atRest*180/Math.PI+.5);
+  tick(game,80);
+  assert.equal(rider.heading,atRest);
 });
 
 test('a moving Column turns, preserves its checkpoints and reaches the board edge',()=>{
@@ -282,6 +308,26 @@ test('a blocked mounted column clears the same route when the barricade is remov
   tick(game,600);
   assert.ok(Math.hypot(squad.x-4,squad.z-12)<.12);
   assert.ok(rankError(game,squad)<=.06);
+});
+
+test('a mounted Column comes to rest after catching its slots and moves on a new rally',()=>{
+  const game=battle(),squad=deployLot(game,0,'cavalry',{formation:'column',count:8,x:14,z:39});
+  game.passiveCombat=true;
+  assert.ok(rallySquads(game,0,[squad.id],27,16));
+  tick(game,280);
+  assert.ok(Math.hypot(squad.x-27,squad.z-16)<.12);
+  assert.ok(game.units.every(u=>u.order==='waiting'));
+  const poses=()=>game.units.map(({x,z,heading})=>[x,z,heading]);
+  const stopped=poses();
+  for (let i=0;i<80;i++) {
+    tick(game,1);
+    assert.deepEqual(poses(),stopped);
+  }
+  assert.ok(rankError(game,squad)<=.006+1e-8);
+  assert.ok(rallySquads(game,0,[squad.id],35,8));
+  tick(game,280);
+  assert.ok(Math.hypot(squad.x-35,squad.z-8)<.12);
+  assert.ok(game.units.every(u=>u.order==='waiting'));
 });
 
 test('a Column can stop after a short rally, reverse and claim a tower',()=>{

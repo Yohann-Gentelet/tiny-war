@@ -297,6 +297,76 @@ test('development steering exposes its own turn limit without altering mounted m
   assert.match(app,/if \(!inviteId && deleteSquad\(game,controlledTeam,squad\)\)/);
 });
 
+test('cavalry debug shows curved movement and allows short pivots before stabilizing',async t=>{
+  const [gameReply,motionReply,debugReply]=await Promise.all([
+    '/dist/__dev-game.js','/dist/mounted-motion.js','/dev/admin/cavalry-debug.js'
+  ].map(path=>request(serveDevelopment,path)));
+  for (const reply of [gameReply,motionReply,debugReply]) assert.equal(reply.status,200);
+  const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
+  const motionUrl=moduleUrl(motionReply.body);
+  const base=new URL('../../dist/',import.meta.url);
+  const gameUrl=moduleUrl(gameReply.body.replace(/from '\.\/([^']+)'/g,(_,name)=>
+    `from '${name.startsWith('mounted-motion.js') ? motionUrl : new URL(name,base).href}'`));
+  const engine=await import(gameUrl), plain=await import('../../dist/game.js');
+  const {setCavalryDebug,drawCavalryDebug}=await import(moduleUrl(
+    debugReply.body.replace('../../dist/game.js',gameUrl)));
+  setCavalryDebug({trail:true,target:true,velocity:true,turn:true});
+  t.after(()=>setCavalryDebug({}));
+  const matches=[engine,plain].map(api=>{
+    const game=api.create({season:'spring'});
+    game.units=[];
+    game.nextWaveAt=Infinity;
+    game.passiveCombat=true;
+    assert.ok(api.deploy(game,0,14,39,'cavalry',true,'free'));
+    return {api,game,squad:game.squads.at(-1)};
+  });
+  const [{game,squad}]=matches;
+  const poses=state=>state.units.map(({x,z,heading,order})=>({x,z,heading,order}));
+  const radii=[];
+  const directions=new Set();
+  let trailSegments=0, movingTurns=0, pivots=0;
+  const context={beginPath(){},moveTo(){},lineTo(){trailSegments++;},arc(x,z,radius){radii.push(radius);}};
+  function tick(count) {
+    for (let i=0;i<count;i++) {
+      const before=poses(game);
+      for (const match of matches) match.api.step(match.game,.05);
+      const after=poses(game);
+      assert.deepEqual(after,poses(matches[1].game));
+      for (const [j,pose] of after.entries()) {
+        const previous=before[j], angle=pose.heading-previous.heading;
+        const turn=Math.atan2(Math.sin(angle),Math.cos(angle));
+        if (Math.abs(turn)<1e-8) continue;
+        directions.add(Math.sign(turn));
+        if (Math.hypot(pose.x-previous.x,pose.z-previous.z)>1e-8) movingTurns++;
+        else pivots++;
+      }
+      drawCavalryDebug(context,null,game,1,()=>{});
+    }
+  }
+  tick(42);
+  for (const scene of matches) assert.ok(scene.api.reform(scene.game,0,scene.squad.id,'line').ok);
+  tick(100);
+  assert.equal(squad.reforming,false);
+  for (const heading of [Math.PI/2,Math.PI*.9]) {
+    for (const scene of matches) assert.ok(scene.api.turnSquad(scene.game,0,scene.squad.id,heading).ok);
+    for (let i=0;i<160 && squad.reforming;i++) tick(1);
+    assert.equal(squad.reforming,false);
+    assert.ok(game.units.every(unit=>Math.abs(unit.heading-heading)<=Math.PI/180+1e-8));
+  }
+  for (const [x,z] of [[27,16],[14,39]]) {
+    for (const scene of matches) assert.ok(scene.api.rallySquads(scene.game,0,[scene.squad.id],x,z));
+    tick(500);
+    assert.ok(game.units.every(unit=>unit.order==='waiting'));
+  }
+  assert.ok(movingTurns>0 && pivots>0 && trailSegments>0 && radii.length>0);
+  assert.deepEqual(directions,new Set([-1,1]));
+  assert.ok(radii.every(radius=>radius>=.7-1e-8));
+  const stopped=poses(game), turns=radii.length;
+  tick(80);
+  assert.deepEqual(poses(game),stopped);
+  assert.equal(radii.length,turns);
+});
+
 test('development towers start locked, unlock independently and preserve capture on relocking',async()=>{
   const source=developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8'));
   const base=new URL('../../dist/',import.meta.url).href;
