@@ -1,15 +1,19 @@
 import {
-  castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
+  CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=optimization1';
+} from './game.js?v=optimization2';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];
 
+// The thresholds below were tuned on the classic field. Generated maps are deeper and wider.
+const fieldDepth = game => Math.abs(castleZ(game))/CASTLE_Z;
+const fieldWidth = game => laneEdge(game)/LANE_EDGE;
+
 function formationFor(game,team,forward,type) {
   const fronts=new Map();
   for (const unit of game.units) {
-    if (unit.team===team || unit.militia || unit.z*forward>=12) continue;
+    if (unit.team===team || unit.militia || unit.z*forward>=12*fieldDepth(game)) continue;
     const front=fronts.get(unit.squad)??{x:0,count:0,melee:unit.type!=='archer'};
     front.x+=unit.x;
     front.count++;
@@ -111,15 +115,16 @@ export function createOpponent(team = 1) {
     let enemyCavalry = false;
     let centralAllies = 0;
     let centralEnemies = 0;
+    const deep = fieldDepth(game), central = 14*fieldWidth(game);
     for (const unit of game.units) {
       const depth = unit.z * forward;
       if (unit.team === team) {
-        if (Math.abs(unit.x) < 14 && depth > -30) centralAllies++;
+        if (Math.abs(unit.x) < central && depth > -30*deep) centralAllies++;
         continue;
       }
-      if (Math.abs(unit.x) < 14 && depth < 15) centralEnemies++;
+      if (Math.abs(unit.x) < central && depth < 15*deep) centralEnemies++;
       if (depth < 0 && (!threat || depth < threat.z * forward)) threat = unit;
-      if (unit.type === 'archer' && depth < 3) exposedArcher ??= unit;
+      if (unit.type === 'archer' && depth < 3*deep) exposedArcher ??= unit;
       if (unit.type === 'cavalry') enemyCavalry = true;
     }
 
@@ -127,7 +132,7 @@ export function createOpponent(team = 1) {
       ? game.towers.map(tower => towerSituation(game, team, tower)).sort((a, b) => b.score - a.score)
       : [];
     const flank = situations.find(({score}) => score > 0);
-    const castleUnderPressure = (threat && threat.z * forward < castleZ(game,team) * forward + 16)
+    const castleUnderPressure = (threat && threat.z * forward < castleZ(game,team) * forward + 16*deep)
       || centralEnemies > centralAllies + 12;
     const useFlank = flank && !castleUnderPressure && (flank.threatened || lastStation === 'castle');
     const rotation = [...DEFAULT_ORDER.slice(nextCenter), ...DEFAULT_ORDER.slice(0,nextCenter)];
@@ -160,7 +165,12 @@ export function createOpponent(team = 1) {
     if (castleUnderPressure && type === 'soldier' && canSpareSoldiers
       && !game.units.some(unit => unit.team === team && unit.role === 'engineer' && unit.engineerReady)) {
       const x = threat?.x ?? 0;
-      if (deploy(game, team, x, -42*forward, 'soldier', false, {engineer: true})) return;
+      // Three quarters of the way back to the castle, and always behind the deployment line.
+      // Where that ground is a cliff or a river, step forward toward the line.
+      const line = -deploymentLine(game), home = Math.min(line, .75*castleZ(game,team)*forward);
+      for (const share of [1, .75, .5, .25, 0]) {
+        if (deploy(game, team, x, (line+(home-line)*share)*forward, 'soldier', false, {engineer: true})) return;
+      }
     }
     if (useFlank && deployAtHome(game, team, forward, type, flank.tower, null)) {
       lastStation = flank.tower.id;

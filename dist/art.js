@@ -3,7 +3,7 @@ import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {isCrowdFormation} from './formations.js?v=optimization1';
 import {PIKE_SETUP} from './specializations.js?v=optimization1';
-import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=optimization1';
+import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=optimization2';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,landform,MAX_TERRAIN_HEIGHT,movementMargin,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
@@ -2277,7 +2277,11 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      rallyFlags.delete(point);
    }
  }
+ // Rebuilding the scenery clears the rain surfaces, including the tower roofs.
+ let towerRoofsCleared=false;
  function drawTowers(s,side,changed) {
+   const roofs=changed || towerRoofsCleared;
+   towerRoofsCleared=false;
    const unlocked=towersUnlocked(s), scale=towerScale(s.map);
    for (const tower of s.towers) {
      let model=towerModels.get(tower.id);
@@ -2306,13 +2310,15 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        model.group.position.set(tower.x,0,tower.z);
        model.building.position.y=groundY(towerBuildingX(s.map,tower.x),tower.z);
        model.building.scale.setScalar(scale);
-       for (const piece of model.building.children) {
-         if (piece.material!==towerStone) continue;
-         const {x,y,z}=piece.position;
-         const top=model.building.position.y+(y+piece.scale.y/2)*scale;
-         precipitation.surfaces.add(tower.x+x*scale,top,tower.z+z*scale,
-           piece.scale.x*scale,piece.scale.z*scale,cosine,sine);
-       }
+     }
+     if (roofs) for (const piece of model.building.children) {
+       if (piece.material!==towerStone) continue;
+       const {x,y,z}=piece.position;
+       const top=model.building.position.y+(y+piece.scale.y/2)*scale;
+       precipitation.surfaces.add(tower.x+x*scale,top,tower.z+z*scale,
+         piece.scale.x*scale,piece.scale.z*scale,cosine,sine);
+     }
+     if (changed) {
        for (const ring of [model.capture,model.progress]) {
          ring.scale.set(tower.radius,1,tower.radius);
          drapeRing(ring,towerCaptureRing,tower.x,tower.z);
@@ -2501,6 +2507,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  function rebuildScenery(s) {
    const {halfWidth,halfDepth}=battlefieldSize(s.map);
    const river=surface?.river;
+   towerRoofsCleared=true;
    precipitation.reset(surface && {heightAt:sceneryHeight,river:river && {
      level:river.level,depthAt:(x,z)=>sceneryRiverbed(x,z) ? Math.max(0,river.level-sceneryHeight(x,z)) : 0
    }},s.map?.seed);

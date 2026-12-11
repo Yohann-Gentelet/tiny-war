@@ -1,4 +1,4 @@
-import {troopStats} from './game.js?v=optimization1';
+import {troopStats} from './game.js?v=optimization2';
 import {applyVillageAction} from './village-profile.js?v=village1';
 import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=optimization1';
 

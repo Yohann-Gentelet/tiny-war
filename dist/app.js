@@ -1,20 +1,20 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=optimization1';
+  previewFormationResize} from './game.js?v=optimization2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=optimization1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=optimization1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=optimization1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=optimization2';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=optimization2';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimization1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=optimization1';
-import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=optimization1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=optimization2';
+import {connect, request} from './peer.js?v=optimization2';
+import {createOpponent} from './opponent.js?v=optimization2';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=optimization1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=optimization2';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -1383,12 +1383,22 @@ el('options').onclick = () => {
   action('Village',opponent ? showVillage : ()=>location.assign(location.pathname));
 };
 let ticks = 0;
-setInterval(() => {
+function tick() {
   if (!playing() || team !== 0 || prepareMap || (opponent && (menu.open || mapLoading))) return;
   opponent?.(game);
   step(game, .05);
   if (ready && ++ticks % 2 === 0) sendState();
-}, 50);
+}
+// Browsers slow the timers of a hidden page to about one per second, which would stall the
+// guest of a duel. A worker keeps its pace, so it drives the host while the page is hidden.
+let backgroundClock;
+try {
+  backgroundClock=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'],{type:'text/javascript'})));
+  backgroundClock.onmessage=()=>{ if (hostingHidden()) tick(); };
+  backgroundClock.onerror=()=>{ backgroundClock=undefined; };
+} catch { backgroundClock=undefined; }
+const hostingHidden=()=>Boolean(backgroundClock) && document.hidden && ready && !opponent;
+setInterval(() => { if (!hostingHidden()) tick(); }, 50);
 function positionFieldMarker(marker,point) {
   setHidden(marker,!point);
   if (!point) return;
@@ -1438,7 +1448,7 @@ function updateField() {
     positionFieldMarker(button,posts.shift());
   }
 }
-function frame(now) {
+function drawFrame(now) {
   if (!homeRoot.hidden) {
     if (!villageMapFailed) {
       try {
@@ -1455,12 +1465,10 @@ function frame(now) {
         console.error('Village map could not be rendered.',error);
       }
     }
-    requestAnimationFrame(frame);
     return;
   }
   const remoteView=guestPlayback?.sample(now);
   if (prepareMap || (mapLoading && ready && guestPlayback && !remoteView)) {
-    requestAnimationFrame(frame);
     return;
   }
   view = remoteView ?? game;
@@ -1515,6 +1523,16 @@ function frame(now) {
     if (hint.textContent!==text) hint.textContent=text;
   }
   if (playing() && game.winner !== null && !ended) result();
+}
+// One failed frame must not end the loop: the match and its controls keep running.
+let frameFailure;
+function frame(now) {
+  try {
+    drawFrame(now);
+  } catch (error) {
+    if (frameFailure!==String(error)) console.error('The frame could not be drawn.',error);
+    frameFailure=String(error);
+  }
   requestAnimationFrame(frame);
 }
 try { alignCastle.checked=localStorage.getItem(alignCastleKey)==='true'; }

@@ -3074,6 +3074,12 @@ function fight(s,dt) {
   for (const unit of s.units) unitsById.set(unit.id,unit);
   const impacts=[],piked=new Set();
   const {squads,escorts}=buildRoleIndex(s.units);
+  // Shields whose escorted squad has fallen return to their own orders.
+  for (const [escorted,shields] of escorts) {
+    if (squads.get(escorted)?.length) continue;
+    for (const shield of shields) delete shield.escort;
+    escorts.delete(escorted);
+  }
   const rallyTargets=new Map();
   for (const unit of s.units) if (unit.order==='focus') rallyTargets.set(unit.destination,[]);
   for (const squad of s.squads) {

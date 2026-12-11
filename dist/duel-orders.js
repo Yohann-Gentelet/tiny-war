@@ -2,9 +2,9 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=optimization1';
+} from './game.js?v=optimization2';
 
-export const RULES_VERSION = 45;
+export const RULES_VERSION = 46;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
@@ -58,7 +58,8 @@ export function hostOrders(team,round) {
   return (game,order)=>{
     if (order.round!==round || !Number.isSafeInteger(order.id) || order.id<1) return null;
     if (results.has(order.id)) return results.get(order.id);
-    const {ok,reason,squadId}=executeOrder(game,team,order);
+    // Engineer squads are not a player order. Ignore the flag from a modified client.
+    const {ok,reason,squadId}=executeOrder(game,team,order.engineer===undefined ? order : {...order,engineer:undefined});
     const reply={type:'order-result',round,id:order.id,ok,reason,squadId};
     results.set(order.id,reply);
     return reply;
