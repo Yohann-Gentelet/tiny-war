@@ -79,8 +79,9 @@ export function setCavalryObserver(observer) {
 function developmentMountedMotion(source) {
   source=replaceRequired(source,'mountedStep(unit,speed,intent,dt,fits,path)',
     'mountedStep(unit,speed,intent,dt,fits,path,observeTurn)');
-  return replaceRequired(source,'    const delta=Math.max',
-    '    observeTurn?.(x,z,heading,speed/angularLimit,Math.sign(turn));\n    const delta=Math.max');
+  return replaceRequired(source,'    if (!allowed) {',
+    `    if (allowed && delta) observeTurn?.(x,z,heading,length/Math.abs(delta),Math.sign(delta));
+    if (!allowed) {`);
 }
 
 function developmentArt(source) {
