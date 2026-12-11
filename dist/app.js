@@ -1,23 +1,28 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=river-mounted1';
+  previewFormationResize} from './game.js?v=walkable-fog1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=river-mounted1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=river-mounted1';
-import {battlefield} from './art.js?v=river-mounted1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=walkable-fog1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=fortified-city4';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=wind-waves1-stereo-pan1-arrow-whistle2-river-audio1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=river-mounted1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=walkable-fog1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=river-mounted1';
+import {createOpponent} from './opponent.js?v=walkable-fog1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
-import {castleScale,clampToBattlefield,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=river-reflections1';
+import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=walkable-fog1';
 
 const el = id => document.getElementById(id);
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
+const mapClouds=el('map-clouds'), mapStatus=el('map-loading-status');
+const loadingControls=[board.closest('.field'),el('map-controls'),el('tactics'),el('village')];
+let mapLoading=false, mapDrawn=false, prepareMap;
 const settings=el('settings'), audioSettings=el('audio-settings');
+const alignCastle=el('align-castle'), alignCastleKey='tiny-war-align-castle';
+let openingViewPending=true;
 const muteSound=audioSettings.querySelector('input[name="muted"]');
 const volumeSliders=[...audioSettings.querySelectorAll('input[type="range"]')];
 const audioSettingsKey='tiny-war-audio';
@@ -39,12 +44,13 @@ let zoom = 1, gesture = null, suppressClick = false, hoverPointer = null;
 let squadMotion = null;
 let waypointContextMenu = false;
 let turnContextMenu = false;
+let spaceHeld = false;
 const inviteId = new URLSearchParams(location.search).get('room');
 const publicHosting = location.protocol === 'https:';
 const team = inviteId ? 1 : 0;
 const names = ['Blue', 'Red'];
 const newMatch = () => team===0 ? create({mapSeed:Math.floor(Math.random()*2**32)}) : create();
-let game = newMatch(), send, inviteLink, disconnectReason, ended = false;
+let game = create(), send, inviteLink, disconnectReason, ended = false;
 let view = game;
 const guestPlayback = team===1 ? createGuestPlayback() : null;
 const stateSender = team===0 ? createStateSender() : null;
@@ -68,7 +74,7 @@ const weatherAudio=createWeatherAudio();
 let previewKey, previewValue;
 let opponent = null;
 const playing = () => Boolean(opponent || ready);
-const canDeploy = () => playing() && !menu.open && game.winner===null;
+const canDeploy = () => playing() && !mapLoading && !menu.open && game.winner===null;
 const commandFailures = {
   deploy:'The formation is blocked or the squad is unavailable.',
   upgrade:'That upgrade is unavailable.',
@@ -129,10 +135,6 @@ const houses = village(el('houses'),{
   onUpgrade:type=>issue('upgrade',{troop:type}),
   onSpecialize:(type,role)=>issue('specialize',{troop:type,role})
 });
-try {
-  renderer = battlefield(board,{header:document.querySelector('.match-hud'),reserves:el('village'),weatherAudio});
-} catch { /* Display a rendering error in the lobby. */ }
-el('map-controls').hidden = !renderer;
 elevationLegend.style.setProperty('--elevation-colors',elevationRamp.join(','));
 elevationLegend.style.setProperty('--impassable-color',impassableColor);
 el('elevation-mid').textContent = MAX_TERRAIN_HEIGHT/2;
@@ -290,10 +292,6 @@ function lobby() {
   dialog(inviteId ? 'Join castle duel' : 'Choose your opponent', inviteId
     ? 'Command the red castle on this device. The duel begins when both players connect.'
     : 'Command the blue castle against the AI, or create a room to challenge a friend.');
-  if (!renderer) {
-    el('mdesc').textContent = 'Open this game in a browser with WebGL enabled.';
-    return;
-  }
   if (!inviteId) action('Play against AI', startSolo);
   settingsAction();
   if (!window.RTCPeerConnection) {
@@ -302,10 +300,47 @@ function lobby() {
   }
   action(inviteId ? 'Join as red' : 'Create room', start);
 }
-function startSolo() {
-  reset();
-  opponent = createOpponent();
-  el('players').textContent = 'Blue · vs AI';
+function setMapLoading(loading,animateCover=false) {
+  mapLoading=loading;
+  mapClouds.classList.toggle('is-loading',loading);
+  mapClouds.classList.toggle('is-instant',loading && !animateCover);
+  mapStatus.hidden=!loading;
+  for (const control of loadingControls) control.inert=loading;
+}
+function loadMap(build) {
+  const animateCover=mapDrawn && !document.hidden;
+  setMapLoading(true,animateCover);
+  const prepare=()=>{
+    if (prepareMap!==prepare) return;
+    clearTimeout(backgroundTimer);
+    prepareMap=undefined;
+    if (!renderer) {
+      try {
+        renderer=battlefield(board,{header:document.querySelector('.match-hud'),reserves:el('village'),weatherAudio});
+      } catch {
+        disconnected('Open this game in a browser with WebGL enabled.');
+        return;
+      }
+    }
+    try {build?.();} catch (error) {disconnected(error.message);}
+  };
+  prepareMap=prepare;
+  const transitions=animateCover ? mapClouds.firstElementChild.getAnimations() : [];
+  const coverTime=Math.max(0,...transitions.map(animation=>animation.effect.getComputedTiming().endTime));
+  // Keep the current map until the reverse transition has covered it.
+  if (transitions.length) Promise.allSettled(transitions.map(animation=>animation.finished)).then(prepare);
+  else requestAnimationFrame(()=>requestAnimationFrame(prepare));
+  // A host must still be able to load when backgrounded mid-transition.
+  const backgroundTimer=setTimeout(prepare,coverTime+120);
+}
+function startSolo(onStart) {
+  loadMap(()=>{
+    reset();
+    opponent = createOpponent();
+    el('players').textContent = 'Blue · vs AI';
+    onStart?.();
+  });
+  menu.close();
 }
 function invite() {
   dialog('Invite your opponent', publicHosting ? 'Send this link to your opponent and keep this page open while they join.' : 'Share this link with a friend on the same network. Keep this page open while they join.');
@@ -324,7 +359,6 @@ function invite() {
   });
 }
 async function start() {
-  if (team===0) reset();
   dialog('Connecting', 'Setting up your peer-to-peer duel…');
   function showInvite(id, address) {
     const link = new URL(location.href);
@@ -336,7 +370,7 @@ async function start() {
   function connected(write) {
     send = write;
     dialog('Checking game version', 'Waiting for your opponent’s game to respond…');
-    handshake=setTimeout(versionMismatch,5000);
+    handshake=setTimeout(()=>{if (!ready) versionMismatch();},5000);
     send({type:'hello',version:RULES_VERSION});
   }
   if (publicHosting) {
@@ -349,6 +383,8 @@ async function start() {
   await connect(room, connected, receive, disconnected);
 }
 function disconnected(reason) {
+  prepareMap=undefined;
+  setMapLoading(false);
   send = null;
   ready=false;
   clearTimeout(handshake);
@@ -362,6 +398,7 @@ function versionMismatch() {
   disconnected('Both players need the same Tiny War version. Refresh and use a new invite.');
 }
 function reset() {
+  openingViewPending=true;
   view = game = newMatch();
   settings.close();
   weatherAudio.reset();
@@ -372,13 +409,15 @@ function reset() {
   resetControls();
   noteUntil = 0;
   ended = myVote = theirVote = false;
-  menu.close();
 }
 function restartDuel() {
   round++;
-  reset();
+  loadMap(()=>{
+    reset();
+    sendState();
+  });
+  menu.close();
   send({type:'restart',round});
-  sendState();
 }
 function rematch() {
   if (team === 0 && myVote && theirVote) restartDuel();
@@ -408,6 +447,8 @@ function receive(msg) {
       ready=true;
       clearTimeout(handshake);
       el('players').textContent=names[team]+' · Connected';
+      if (team===0) loadMap(reset);
+      else loadMap();
       settings.close();
       menu.close();
     }
@@ -440,7 +481,9 @@ function receive(msg) {
   }
   if (team===1 && msg.type==='restart' && msg.round===round+1) {
     round=msg.round;
+    loadMap();
     reset();
+    menu.close();
   }
   if (msg.type==='rematch' && msg.round===round && game.winner!==null) {
     theirVote = true;
@@ -948,6 +991,14 @@ board.addEventListener('wheel',e=>{
 },{passive:false});
 board.onpointerdown=e=>{
   trackHover(e);
+  if (spaceHeld && canDeploy() && renderer && !gesture && e.pointerType==='mouse' && (e.button===0 || e.button===2)) {
+    e.preventDefault();
+    turnContextMenu=e.button===2;
+    suppressClick=true;
+    gesture={id:e.pointerId,pointerType:e.pointerType,button:e.button,x:e.clientX,y:e.clientY,camera:true};
+    board.setPointerCapture(e.pointerId);
+    return;
+  }
   if (e.button===2 && !gesture) {
     turnContextMenu=false;
     if (!e.isPrimary || e.pointerType!=='mouse' || !renderer || !canDeploy()) return;
@@ -987,6 +1038,13 @@ board.onpointermove=e=>{
   trackHover(e);
   if (gesture?.id!==e.pointerId) return;
   const dx=e.clientX-gesture.x, dy=e.clientY-gesture.y;
+  if (gesture.camera) {
+    if (gesture.button===0) renderer.panBy(dx,dy,true);
+    else renderer.rotateBy(dx,dy);
+    gesture.x=e.clientX;
+    gesture.y=e.clientY;
+    return;
+  }
   if (!gesture.moved) {
     if (Math.hypot(dx,dy)<5) return;
     gesture.moved=true;
@@ -1060,7 +1118,8 @@ function resizePreview(e) {
   return previewFormationResize(game,team,unit.squad,point.x-turn.x,point.z-turn.z);
 }
 function finishGesture(e) {
-  if (gesture.button===0 && e.button===0) {
+  if (gesture.camera) suppressClick=true;
+  else if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints,reposition}=gesture;
     const point=unit ? pointAt(e) : null;
     suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
@@ -1120,7 +1179,12 @@ board.oncontextmenu=e=>{
     deployAt(e,selected,undefined,true);
   }
 };
-window.addEventListener('blur',()=>{hoverPointer=null;endGesture();cancelFieldOrder();});
+function releaseCameraKey() {
+  spaceHeld=false;
+  if (gesture?.camera) endGesture();
+}
+window.addEventListener('keyup',e=>{if (e.code==='Space') releaseCameraKey();});
+window.addEventListener('blur',()=>{releaseCameraKey();hoverPointer=null;endGesture();cancelFieldOrder();});
 document.addEventListener('pointerdown',e=>{
   if (e.target!==board && !squadWheel.contains(e.target) && e.target!==rotateBarricade) cancelFieldOrder();
 });
@@ -1130,6 +1194,12 @@ board.onclick=e=>{
 };
 window.addEventListener('keydown',e=>{
   if (settings.open) return;
+  if (e.code==='Space' && canDeploy() && !e.altKey && !e.ctrlKey && !e.metaKey
+    && !e.target.closest?.('input, textarea, select, [contenteditable], button:focus-visible')) {
+    e.preventDefault();
+    spaceHeld=true;
+    return;
+  }
   if (e.key==='Escape') {
     hoverPointer=null;
     suppressClick=Boolean(gesture);
@@ -1163,7 +1233,7 @@ window.addEventListener('keydown',e=>{
       e.preventDefault();
       const [x,z]=keys[e.key], side=team ? -1 : 1, from=aim??defaultAim();
       const offset=rotateBattlefieldPoint(x*side,z*side,-(game.map?.angle??0));
-      aim=clampToBattlefield(game.map,from.x+offset.x,from.z+offset.z);
+      aim=clampToBattlefield(game.map,from.x+offset.x,from.z+offset.z,movementMargin(game.map));
       touchAim=false;
       return;
     }
@@ -1177,6 +1247,7 @@ window.addEventListener('keydown',e=>{
 el('options').onclick = () => {
   if (disconnectReason) return disconnected(disconnectReason);
   if (!playing()) return inviteLink ? invite() : lobby();
+  if (mapLoading) return;
   if (game.winner !== null) return result();
   dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');
   action('Resume duel', () => menu.close());
@@ -1185,7 +1256,7 @@ el('options').onclick = () => {
 };
 let ticks = 0;
 setInterval(() => {
-  if (!playing() || team !== 0 || (opponent && menu.open)) return;
+  if (!playing() || team !== 0 || prepareMap || (opponent && (menu.open || mapLoading))) return;
   opponent?.(game);
   step(game, .05);
   if (ready && ++ticks % 2 === 0) sendState();
@@ -1207,7 +1278,9 @@ function updateField() {
   if (!renderer) return;
   const enabled=canDeploy();
   for (const [i,bar] of castleHealth.entries()) {
-    positionFieldMarker(bar,0,castleZ(game,i),5.6*castleScale(game.map));
+    const scale=castleScale(game.map);
+    const keepZ=castleZ(game,i)+(i===0 ? 1 : -1)*CITY_KEEP_SETBACK*scale;
+    positionFieldMarker(bar,0,keepZ,5.9*scale);
     const hp=Math.max(0,Math.min(CASTLE_HP,game.hp[i]));
     const value=String(Math.ceil(hp));
     if (bar.getAttribute('aria-valuenow')!==value) bar.setAttribute('aria-valuenow',value);
@@ -1235,6 +1308,10 @@ function updateField() {
 }
 function frame(now) {
   const remoteView=guestPlayback?.sample(now);
+  if (prepareMap || (mapLoading && ready && guestPlayback && !remoteView)) {
+    requestAnimationFrame(frame);
+    return;
+  }
   view = remoteView ?? game;
   let squad=[], record;
   if (squadSelection) {
@@ -1254,7 +1331,25 @@ function frame(now) {
   // Give the final impact time to play on the same timeline the player is watching.
   if (view.winner!==null && soundUntil===Infinity) soundUntil=now+350;
   weatherAudio.setActive(playing() && (!guestPlayback || Boolean(remoteView)) && now<soundUntil && !muteSound.checked && !document.hidden);
-  renderer?.draw(view,team,preview,selection);
+  const firstMatchFrame=openingViewPending && playing() && (!guestPlayback || Boolean(remoteView));
+  if (firstMatchFrame) {
+    if (alignCastle.checked) renderer?.alignToCastle(view.map);
+    openingViewPending=false;
+  }
+  try {
+    renderer?.draw(view,team,preview,selection);
+    mapDrawn=Boolean(renderer);
+  }
+  catch (error) {
+    if (!mapLoading) throw error;
+    renderer=undefined;
+    el('map-controls').hidden=true;
+    disconnected('The battlefield could not be rendered. Start a new duel to try again.');
+  }
+  if (mapLoading) {
+    el('map-controls').hidden=false;
+    setMapLoading(false);
+  }
   updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
   updateField();
@@ -1268,7 +1363,13 @@ function frame(now) {
   if (playing() && game.winner !== null && !ended) result();
   requestAnimationFrame(frame);
 }
-if (renderer && weatherAudio.available) {
+try { alignCastle.checked=localStorage.getItem(alignCastleKey)==='true'; }
+catch { /* The preference still works for this tab. */ }
+alignCastle.addEventListener('change',()=>{
+  try { localStorage.setItem(alignCastleKey,String(alignCastle.checked)); }
+  catch { /* The preference still works for this tab. */ }
+});
+if (weatherAudio.available) {
   try {
     const saved=JSON.parse(localStorage.getItem(audioSettingsKey));
     muteSound.checked=saved?.muted===true;

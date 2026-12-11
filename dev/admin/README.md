@@ -32,7 +32,7 @@ Les modes manuels restent actifs jusqu’au prochain choix et peuvent forcer la 
 
 Dans **Plateau**, les tours ouest et est restent verrouillées jusqu’à ce que leurs cases soient cochées. Chaque tour peut être déverrouillée dès le début de la manche. Une tour verrouillée conserve son propriétaire, sa recharge et sa progression de capture. Ces réglages s’appliquent aussi à l’invité et à l’IA.
 
-La case **Suspendre les vagues de milice** arrête les nouveaux renforts automatiques des deux camps. Les unités déjà déployées et l’entraînement des maisons continuent. Décocher la case relance le compte à rebours là où il s’était arrêté. Les vagues sont actives au début d’une nouvelle manche.
+Chaque manche de développement commence avec les vagues de milice suspendues. Activer l’IA bleue, l’IA rouge ou **IA contre IA** relance automatiquement les vagues des deux camps. La case **Suspendre les vagues de milice** permet de les suspendre puis de reprendre le compte à rebours. La première vague part dès la reprise. Les unités déjà déployées et l’entraînement des maisons continuent pendant la suspension.
 
 Cocher **Mode passif** neutralise les attaques des deux camps et des châteaux, et retire les projectiles déjà en vol. Les troupes gardent leur camp, leurs ordres de déplacement et les collisions entre ennemis. Décocher la case réactive le combat. Le mode passif se désactive à la manche suivante.
 

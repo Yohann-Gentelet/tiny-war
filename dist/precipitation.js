@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=river-reflections1';
+import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=walkable-fog1';
 
 const maxDrops=4600, maxImpacts=480;
 const stormDensityIncrease=.65;

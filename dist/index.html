@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=audio-settings1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=map-clouds3"></head><body>
 <main>
 <header class="match-hud">
   <div class="match-identity">
@@ -9,15 +9,15 @@
   <button id="options" aria-label="Match menu"><span>Match menu</span> <b aria-hidden="true">☰</b></button>
 </header>
 <div class="field">
-  <canvas id="board" aria-label="Battlefield. Press Tab for Squad Management. Shift-click or drag a box to select squads. Right-click or touch and hold a friendly squad for its actions. Right-drag to turn it." tabindex="0"></canvas>
+  <canvas id="board" aria-label="Battlefield. Hold Space and drag with the left mouse button to pan. With Space held, right-drag sideways to rotate or up and down to tilt the camera. Press Tab for Squad Management. Shift-click or drag a box to select squads. Right-click or touch and hold a friendly squad for its actions. Right-drag to turn it." tabindex="0"></canvas>
   <div id="selection-box" hidden aria-hidden="true"></div>
   <div id="field-squad-actions" role="group" aria-label="Selected squad actions" hidden>
     <button id="merge-field" class="tactical-button" type="button" aria-label="Merge selected squads" hidden>Merge</button>
     <button id="link-field" class="tactical-button" type="button" aria-label="Link selected squads" hidden>Link</button>
   </div>
   <div id="tower-controls" role="group" aria-label="Tower deployment">
-    <button id="west-tower" class="tower-control" type="button" aria-label="West tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
-    <button id="east-tower" class="tower-control" type="button" aria-label="East tower" disabled><span class="tower-lock" aria-hidden="true"></span></button>
+    <button id="west-tower" class="tower-control" type="button" aria-label="West tower" disabled hidden><span class="tower-lock" aria-hidden="true"></span></button>
+    <button id="east-tower" class="tower-control" type="button" aria-label="East tower" disabled hidden><span class="tower-lock" aria-hidden="true"></span></button>
   </div>
   <div id="troop-stats" class="troop-stats" role="tooltip" hidden>
     <strong></strong>
@@ -80,6 +80,11 @@
     <div class="upgrade-meter"><span>Upgrades</span> <b id="damage-label"></b><progress id="damage-meter" aria-label="Charge toward next upgrade" value="0"></progress></div>
   </div>
 </aside>
+<div id="map-clouds" class="map-clouds">
+  <div class="map-cloud-bank" aria-hidden="true"></div>
+  <div class="map-cloud-bank" aria-hidden="true"></div>
+  <div role="status"><span id="map-loading-status" hidden>Loading battlefield…</span></div>
+</div>
 </main>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>TINY WAR</small><h2 id="mtitle">Match menu</h2><p id="mdesc">Deploy in your home third and set rally points to move your squads.</p><div id="actions"></div>
   <details class="controls-guide">
@@ -87,15 +92,20 @@
     <p>Spend recruit points by dragging a troop card onto home ground or an owned tower. Towers can be captured after five minutes. Press 1, 2, or 3 to select a troop. On the focused battlefield, use the arrows to aim and Enter to deploy.</p>
     <p>Drag a troop to order its squad. Ctrl-drag a linked troop to reposition only its squad. Right-click during a drag to add a waypoint or enemy target. Shift-click or drag from open ground to select squads. Press Tab on the battlefield to toggle Squad Management.</p>
     <p>Active squad routes stay visible. Cyan marks movement, coral marks attacks, gold marks tower orders, green marks escorts, and violet marks merges.</p>
-    <p>Right-click or touch and hold a squad for its actions. Right-drag to turn a squad. Ctrl + right-drag to resize a formation with ranks. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
+    <p>Right-click or touch and hold a squad for its actions. Right-drag to turn a squad. Ctrl + right-drag to resize a formation with ranks.</p>
+    <p>Hold Space and left-drag to pan. With Space held, right-drag sideways to rotate the camera or up and down to tilt it. Middle-drag or drag open ground with a finger to pan when zoomed in.</p>
   </details>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
   <h2 id="settings-title">Settings</h2>
+  <fieldset>
+    <legend>Camera</legend>
+    <label class="settings-toggle"><input id="align-castle" type="checkbox"> Rotate the starting view so my castle is at the bottom center</label>
+  </fieldset>
   <fieldset id="audio-settings">
     <legend>Audio</legend>
-    <label class="audio-mute"><input name="muted" type="checkbox"> Mute all sound</label>
+    <label class="settings-toggle"><input name="muted" type="checkbox"> Mute all sound</label>
     <label class="audio-level">Master volume <output aria-hidden="true">100%</output><input name="master" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Ambient wind <output aria-hidden="true">100%</output><input name="wind" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Rain <output aria-hidden="true">100%</output><input name="rain" type="range" min="0" max="100" value="100"></label>
@@ -104,4 +114,4 @@
     <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
   </fieldset>
 </dialog>
-<script type="module" src="app.js?v=river-mounted1"></script></body></html>
+<script type="module" src="app.js?v=menu-map-load1-fortified-city4"></script></body></html>

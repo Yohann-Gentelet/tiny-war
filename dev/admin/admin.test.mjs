@@ -90,9 +90,35 @@ test('the development server reuses ordinary signaling and advertises a loopback
   assert.equal(JSON.parse(guest.body).team,1);
 });
 
+test('the development renderer keeps the city layout export alongside its wrapped battlefield',async()=>{
+  const [entry,artist]=await Promise.all([
+    request(serveDevelopment,'/dist/art.js'),
+    request(serveDevelopment,'/dist/__dev-art.js')
+  ]);
+  assert.equal(entry.status,200);
+  assert.equal(artist.status,200);
+  const dist=new URL('../../dist/',import.meta.url).href;
+  const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
+  const rendererUrl=moduleUrl(artist.body.replaceAll("from './",`from '${dist}`));
+  const source=entry.body.replaceAll('./__dev-art.js',rendererUrl)
+    .replace('/dev/admin/hitboxes.js',moduleUrl('export function withHitboxes() {}'));
+  const [renderer,wrapped]=await Promise.all([import(rendererUrl),import(moduleUrl(source))]);
+  assert.equal(wrapped.CITY_KEEP_SETBACK,renderer.CITY_KEEP_SETBACK);
+  assert.ok(wrapped.CITY_KEEP_SETBACK>0);
+  assert.notEqual(wrapped.battlefield,renderer.battlefield);
+});
+
 async function loadDevelopmentEngine() {
-  const {body}=await request(serveDevelopment,'/dist/game.js');
-  const source=body.replaceAll('./__dev-game.js',new URL('../../dist/game.js',import.meta.url).href)
+  const [entry,engine]=await Promise.all([
+    request(serveDevelopment,'/dist/game.js'),
+    request(serveDevelopment,'/dist/__dev-game.js')
+  ]);
+  assert.equal(entry.status,200);
+  assert.equal(engine.status,200);
+  const base=new URL('../../dist/',import.meta.url).href;
+  const instrumentedSource=engine.body.replaceAll("from './",`from '${base}`);
+  const engineUrl='data:text/javascript;base64,'+Buffer.from(instrumentedSource).toString('base64');
+  const source=entry.body.replaceAll('./__dev-game.js',engineUrl)
     .replace('/dev/admin/session.js',new URL('./session.js',import.meta.url).href);
   return import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 }
@@ -347,24 +373,43 @@ test('development point settings affect gain and spending independently for each
   assert.deepEqual(game.recruitPoints,[5,5]);
 });
 
-test('new development matches initialize both camps and default to manual control',()=>{
-  const game=create();
-  recordMatch(game);
+test('new development matches initialize both camps and default to manual control with militia paused',async()=>{
+  const engine=await loadDevelopmentEngine();
+  const game=engine.create();
   for (const village of game.villages) for (const [type,house] of Object.entries(village)) {
     assert.equal(house.level,3);
     assert.equal(house.specialization,undefined);
     assert.equal(house.stock.length,5);
     assert.ok(house.stock.every(lot=>lot.count===squadSize(type,3)));
   }
-  assert.ok(game.units.length>0 && game.units.every(unit=>unit.militia));
-  assert.equal(game.nextWaveAt,WAVE_INTERVAL);
-  assert.equal(developmentSession().waveDelay,null);
+  assert.deepEqual(game.units,[]);
+  assert.equal(game.nextWaveAt,Infinity);
+  assert.equal(developmentSession().waveDelay,0);
   assert.equal(developmentSession().manual,true);
   const opponent=controlOpponent(()=>assert.fail('The AI should be paused'));
   opponent(game);
-  recordMatch(create());
-  assert.equal(developmentSession().manual,true);
-  assert.equal(developmentSession().waveDelay,null);
+  engine.step(game,WAVE_INTERVAL+1);
+  assert.deepEqual(game.units,[]);
+});
+
+test('enabling either AI releases the opening militia wave for both camps on the next tick',async()=>{
+  const engine=await loadDevelopmentEngine();
+  for (const team of [0,1]) {
+    const game=engine.create();
+    controlOpponent(()=>{},()=>{});
+    engine.step(game,WAVE_INTERVAL+1);
+    assert.deepEqual(game.units,[]);
+    assert.ok(setAIControl(team,true));
+    const enabledAt=game.time;
+    assert.equal(game.nextWaveAt,enabledAt);
+    assert.equal(developmentSession().waveDelay,null);
+    engine.step(game,.05);
+    assert.deepEqual(new Set(game.units.map(unit=>unit.team)),new Set([0,1]));
+    assert.ok(game.units.every(unit=>unit.militia && unit.wave===enabledAt));
+    assert.equal(game.nextWaveAt,enabledAt+WAVE_INTERVAL);
+    assert.ok(setAIControl(team,false));
+    assert.equal(game.nextWaveAt,enabledAt+WAVE_INTERVAL);
+  }
 });
 
 test('time controls pause, slow and accelerate fixed simulation steps without resetting state',()=>{
@@ -530,21 +575,30 @@ test('Blue AI deploys on its own side, and AI vs AI enables both sides in the sa
   assert.equal(developmentSession().blueAI,false);
 });
 
-test('AI vs AI can start a fresh solo match from the lobby',()=>{
-  recordMatch(create());
-  let started=0;
+test('AI vs AI can start a fresh solo match from the lobby',async()=>{
+  const engine=await loadDevelopmentEngine();
+  engine.create();
+  let finishLoading;
   bindMatchControls({
     canStartSolo:()=>true,
-    startSolo() {
-      started++;
-      recordMatch(create());
-      controlOpponent(()=>{},()=>{});
+    startSolo(onStart) {
+      finishLoading=()=>{
+        engine.create();
+        controlOpponent(()=>{},()=>{});
+        onStart();
+      };
     }
   });
   try {
     assert.ok(startAIDuel());
-    assert.equal(started,1);
+    assert.ok(!isAIControlled(0) && !isAIControlled(1));
+    assert.equal(developmentSession().game.nextWaveAt,Infinity);
+    finishLoading();
     assert.ok(isAIControlled(0) && isAIControlled(1));
+    const {game}=developmentSession();
+    assert.equal(game.nextWaveAt,0);
+    engine.step(game,.05);
+    assert.deepEqual(new Set(game.units.map(unit=>unit.team)),new Set([0,1]));
   } finally {
     bindMatchControls(undefined);
   }
@@ -561,7 +615,7 @@ test('development interface routes gameplay through the selected team and keeps 
   assert.match(app,/const canDeploy = .* !isAIControlled\(controlledTeam\)/);
   assert.match(app,/let controlledTeam=team/);
   assert.match(app,/if \(team===0\) bindMatchControls\(\{/);
-  assert.match(app,/if \(ready\) restartDuel\(\);\s*else if \(opponent\) startSolo\(\);\s*else reset\(\);/);
+  assert.match(app,/if \(ready\) restartDuel\(\);\s*else if \(opponent\) startSolo\(\);\s*else loadMap\(reset\);/);
   assert.equal((await request(serveDevelopment,'/dist/__dev-opponent.js')).status,200);
   assert.match(app,/bindControlledTeam\(side=>\{ controlledTeam=team===1 \? team : side;/);
 });
@@ -584,17 +638,18 @@ test('public snapshots encode suspended development waves and preserve their hos
   }
 });
 
-test('militia pause freezes both wave timers and resumes without spawning missed waves',()=>{
-  const game=create();
-  recordMatch(game);
+test('militia pause freezes both wave timers and resumes without spawning missed waves',async()=>{
+  const engine=await loadDevelopmentEngine();
+  const game=engine.create();
   assert.ok(setLevel(game,0,'soldier',1).ok);
-  step(game,3);
+  setMilitiaPaused(false);
+  engine.step(game,3);
   const initialUnits=[...game.units], previousZ=initialUnits[0].z;
   setMilitiaPaused(true);
   setMilitiaPaused(true);
   assert.equal(JSON.parse(JSON.stringify(snapshot(game))).nextWaveAt,null);
   const balance=game.recruitPoints[0];
-  for (let i=0;i<600;i++) step(game,.05);
+  for (let i=0;i<600;i++) engine.step(game,.05);
   assert.ok(game.units.every(unit=>initialUnits.includes(unit)));
   assert.notEqual(initialUnits[0].z,previousZ);
   assert.ok(Math.abs(game.recruitPoints[0]-balance-30)<1e-8);
@@ -603,18 +658,19 @@ test('militia pause freezes both wave timers and resumes without spawning missed
   setMilitiaPaused(false);
   const resumedAt=game.time+WAVE_INTERVAL-3;
   assert.equal(game.nextWaveAt,resumedAt);
-  step(game,WAVE_INTERVAL-3-.05);
+  engine.step(game,WAVE_INTERVAL-3-.05);
   assert.ok(game.units.every(unit=>initialUnits.includes(unit)));
-  step(game,.05);
+  engine.step(game,.05);
   const newMilitia=game.units.filter(unit=>!initialUnits.includes(unit));
   assert.deepEqual(new Set(newMilitia.map(unit=>unit.team)),new Set([0,1]));
   assert.ok(newMilitia.every(unit=>unit.militia && unit.wave===resumedAt));
   assert.equal(game.nextWaveAt,resumedAt+WAVE_INTERVAL);
 
   setMilitiaPaused(true);
-  recordMatch(create());
-  assert.equal(developmentSession().waveDelay,null);
-  assert.equal(developmentSession().game.nextWaveAt,WAVE_INTERVAL);
+  const rematch=engine.create();
+  assert.equal(developmentSession().waveDelay,0);
+  assert.equal(rematch.nextWaveAt,Infinity);
+  assert.deepEqual(rematch.units,[]);
 });
 
 function deploySingle(game,team,type,hold=false) {
