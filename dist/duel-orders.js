@@ -2,7 +2,7 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=walkable-fog1';
+} from './game.js?v=optimization1';
 
 export const RULES_VERSION = 45;
 

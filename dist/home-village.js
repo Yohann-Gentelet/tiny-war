@@ -1,6 +1,6 @@
-import {troopStats} from './game.js?v=walkable-fog1';
+import {troopStats} from './game.js?v=optimization1';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=village-life1';
+import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=optimization1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});
 const pinSprites={
@@ -255,13 +255,19 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings}) {
     currentView=villageView(now,store.profile,drillTime);
     renderer.drawVillage(currentView);
     updateActivity();
-    for (const [id,{x,depth,height}] of locations) {
+    // Project every pin before moving any, and leave unmoved pins alone. A style
+    // write between projections makes each canvas size read recompute the layout.
+    const points=locations.map(([,{x,depth,height}])=>{
       const position=villagePosition(currentView.map,x,depth,height);
-      const button=buttons[id], point=renderer.project(position.x,position.z,position.y);
-      button.hidden=!point;
+      return renderer.project(position.x,position.z,position.y);
+    });
+    for (const [index,[id]] of locations.entries()) {
+      const button=buttons[id], point=points[index];
+      if (button.hidden!==!point) button.hidden=!point;
       if (!point) continue;
-      button.style.left=Math.round(point.x)+'px';
-      button.style.top=Math.round(point.y)+'px';
+      const left=Math.round(point.x)+'px', top=Math.round(point.y)+'px';
+      if (button.style.left!==left) button.style.left=left;
+      if (button.style.top!==top) button.style.top=top;
     }
   }
 

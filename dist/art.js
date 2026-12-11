@@ -1,18 +1,18 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {isCrowdFormation} from './formations.js?v=formation-cohesion1';
-import {PIKE_SETUP} from './specializations.js?v=river-mounted1';
-import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=walkable-fog1';
-import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,landform,MAX_TERRAIN_HEIGHT,movementMargin,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=walkable-fog1';
+import {isCrowdFormation} from './formations.js?v=optimization1';
+import {PIKE_SETUP} from './specializations.js?v=optimization1';
+import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=optimization1';
+import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,landform,MAX_TERRAIN_HEIGHT,movementMargin,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
-import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=river-mounted1';
-import {createPrecipitation} from './precipitation.js?v=walkable-fog1';
+import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=wind-waves1';
+import {createPrecipitation} from './precipitation.js?v=optimization1';
 import {wildflowerMix,wildflowerShapes} from './wildflowers.js?v=seasons8';
-import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=village-life1';
-import {buildVillageArchitecture} from './village-architecture.js?v=village-life1';
+import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=optimization1';
+import {buildVillageArchitecture} from './village-architecture.js?v=optimization1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from './map-camera.js?v=village-camera1';
 const box = new T.BoxGeometry();
 export const CITY_KEEP_SETBACK=1.52;
@@ -1291,6 +1291,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  const scenery=new T.Group(), structures=new T.Group();
  scene.add(outside,clearing,scenery);
  arena.add(structures);
+ // The scene root, the scenery group and its batches stay at the origin. Opting
+ // them out lets three.js skip about a thousand matrix updates on every frame.
+ scene.matrixAutoUpdate=scenery.matrixAutoUpdate=false;
  const villageChimneys=[
    {building:villageBuildings.workshop,requiresUpgrade:false},
    {building:villageBuildings.archery,requiresUpgrade:true},
@@ -1551,6 +1554,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    const mesh=new T.Mesh(geometry,terrainMaterial(null,snowCover,null,{leafLitter:true}));
    mesh.name='Fallen leaves';
    mesh.receiveShadow=true;
+   mesh.matrixAutoUpdate=false;
    scenery.add(mesh);
    sceneryBatches.push({mesh,counts:{[sceneryFull]:1}});
    positions.length=colors.length=indices.length=0;
@@ -1663,14 +1667,28 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
    mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(3*plants.length),3).setUsage(T.DynamicDrawUsage);
    // Give every plant a stable rank without changing the map's scatter sequence.
-   let rankSeed=0;
+   // Each view change reads every plant, so pack their values into flat arrays:
+   // x, y, z, heading, scale, rank and the yaw terms of the instance matrix.
+   const fields=new Float64Array(8*plants.length), tints=new Float32Array(3*plants.length);
+   let rankSeed=0, field=0;
    for (const plant of plants) {
      rankSeed=(Math.imul(rankSeed,1664525)+1013904223)>>>0;
-     plant.rank=rankSeed/4294967296;
-     plant.y=sceneryHeight(plant.x,plant.z)+.025;
-     plant.color=colorAt(plant);
+     const {x,z,heading,scale}=plant;
+     // Use the same half-angle arithmetic as Object3D to keep the matrices unchanged.
+     const halfSine=Math.sin(heading/2), doubleSine=halfSine+halfSine;
+     fields[field]=x;
+     fields[field+1]=sceneryHeight(x,z)+.025;
+     fields[field+2]=z;
+     fields[field+3]=heading;
+     fields[field+4]=scale;
+     fields[field+5]=rankSeed/4294967296;
+     fields[field+6]=1-halfSine*doubleSine;
+     fields[field+7]=Math.cos(heading/2)*doubleSine;
+     colorAt(plant).toArray(tints,3*field/8);
+     field+=8;
    }
-   meadowBatches.push({mesh,plants,opacity,bloomHeight});
+   meadowBatches.push({mesh,fields,tints,opacity,bloomHeight});
+   mesh.matrixAutoUpdate=false;
    scenery.add(mesh);
  }
  function landscapeVegetation(s,halfWidth,halfDepth) {
@@ -2095,13 +2113,24 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    for (const unit of s.units) {
      const role=unit.militia ? 'militia' : unit.role;
      const mounted=unit.type==='cavalry';
-     const shape=troopShape(unit.team,unit.type,role,unit.villager,unit.cargo);
-     const {parts,joints,rig}=shape;
      let pose=troopPoses.get(unit.id);
      if (!pose) {
        pose={body:new T.Matrix4(),ring:new T.Matrix4(),teamRing:new T.Matrix4(),revision:0,positionRevision:0};
        troopPoses.set(unit.id,pose);
      }
+     // A unit's look rarely changes, so reuse its shape without rebuilding the lookup key.
+     let shape=pose.shape;
+     if (!shape || pose.lookDetail!==troopDetail || pose.lookTeam!==unit.team || pose.lookType!==unit.type
+       || pose.lookRole!==role || pose.lookVillager!==unit.villager || pose.lookCargo!==unit.cargo) {
+       shape=troopShape(unit.team,unit.type,role,unit.villager,unit.cargo);
+       pose.lookDetail=troopDetail;
+       pose.lookTeam=unit.team;
+       pose.lookType=unit.type;
+       pose.lookRole=role;
+       pose.lookVillager=unit.villager;
+       pose.lookCargo=unit.cargo;
+     }
+     const {parts,joints,rig}=shape;
      pose.frame=troopFrame;
      const animated=rig && advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted);
      const bob=rig && mounted ? pose.gait*(.08+.08*Math.cos(pose.phase)) : 0;
@@ -2221,8 +2250,13 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  const rallyFlags=new Map(), rallyPaint=colors.map(fieldPaint);
  function drawRallies(s,side) {
    const active=new Set();
+   let lastX, lastZ;
    for (const unit of s.units) {
      if (unit.team!==side || unit.rallyX===undefined) continue;
+     // Squad members share a rally point. Skip the ones that repeat the flag just handled.
+     if (unit.rallyX===lastX && unit.rallyZ===lastZ) continue;
+     lastX=unit.rallyX;
+     lastZ=unit.rallyZ;
      const point=`${unit.rallyX},${unit.rallyZ}`;
      if (active.has(point)) continue;
      active.add(point);
@@ -2344,6 +2378,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    }
  }
  const branchUp=new T.Vector3(0,1,0), branchDirection=new T.Vector3();
+ // Thousands of tiles share a few palette entries. Parse each color once.
+ const sceneryTints=new Map();
  function applySceneryLevel() {
    for (const {mesh,counts} of sceneryBatches) {
      const count=counts[sceneryLevel]??0;
@@ -2354,7 +2390,6 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  function emitScenery(parent,castShadow=true) {
    const colliderCosine=parent===structures ? cosine : 1;
    const colliderSine=parent===structures ? sine : 0;
-   const tint=new T.Color();
    for (const {material,geometry,tiers} of batches.values()) {
      // Broadest visibility masks go first, so each level draws a prefix of
      // the instance buffer. Replacement silhouettes each have a single tier.
@@ -2362,6 +2397,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      const capacity=groups.reduce((total,[,tiles])=>total+tiles.length,0);
      const mesh=new T.InstancedMesh(geometry,material,capacity);
      mesh.castShadow=mesh.receiveShadow=castShadow;
+     mesh.matrixAutoUpdate=parent!==scenery;
      const top=geometry===taperedWood ? taperedTop : 1;
      const counts={};
      let index=0;
@@ -2377,7 +2413,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
          dummy.scale.set(w,h,d);
          dummy.updateMatrix();
          mesh.setMatrixAt(index,dummy.matrix);
-         mesh.setColorAt(index,tint.set(color));
+         let tint=sceneryTints.get(color);
+         if (!tint) sceneryTints.set(color,tint=new T.Color(color));
+         mesh.setColorAt(index,tint);
          index++;
          // Weather uses the detailed canopy footprints at every zoom level.
          if (castShadow && !tilt && (levels&sceneryFull)) {
@@ -2580,8 +2618,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }));
  orderLines.frustumCulled=false;
  arena.add(orderLines);
+ const starts=[], ends=[], colorValues=[];
  function drawOrderRoutes(s,side) {
-   const starts=[], ends=[], colorValues=[];
+   starts.length=ends.length=colorValues.length=0;
    for (const points of orderTrajectories(s,side)) {
      for (let i=1;i<points.length;i++) {
        const from=points[i-1], to=points[i], {r,g,b}=orderColors[to.kind];
@@ -2802,9 +2841,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const screenLod=1-T.MathUtils.smoothstep(pixelsPerTile,1.5,5);
    const viewSlope=Math.tan(currentCamera().elevation);
    let pixelCount=0;
-   for (const {mesh,plants,opacity,bloomHeight} of meadowBatches) {
+   for (const {mesh,fields,tints,opacity,bloomHeight} of meadowBatches) {
      let count=0;
-     for (const {x,y,z,heading,scale,rank,color} of plants) {
+     const matrices=mesh.instanceMatrix.array, colors=mesh.instanceColor.array;
+     for (let field=0,tint=0;field<fields.length;field+=8,tint+=3) {
+       const x=fields[field], y=fields[field+1], z=fields[field+2], heading=fields[field+3];
+       const scale=fields[field+4], rank=fields[field+5];
        // Zoom changes apparent distance without moving the camera.
        const depth=viewX*(meadowFocus.x-x)+viewZ*(meadowFocus.z-z)+(meadowFocus.y-y)*viewSlope;
        const lod=Math.max(screenLod,T.MathUtils.smoothstep(1/activeZoom+depth/layoutDepth,.35,1.45));
@@ -2819,18 +2861,25 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        if (bloomHeight && lod>=.70+.17*heading/(2*Math.PI)) {
          if (rank<density) {
            pixelPositions.setXYZ(pixelCount,x,y+bloomHeight*plantScale,z);
-           pixelColors.setXYZW(pixelCount,color.r,color.g,color.b,distanceOpacity);
+           pixelColors.setXYZW(pixelCount,tints[tint],tints[tint+1],tints[tint+2],distanceOpacity);
            pixelSizes.setXY(pixelCount,plantScale,bloomHeight);
            pixelCount++;
          }
          continue;
        }
-       dummy.position.set(x,y,z);
-       dummy.rotation.set(0,heading,0);
-       dummy.scale.setScalar(plantScale);
-       dummy.updateMatrix();
-       mesh.setMatrixAt(count,dummy.matrix);
-       mesh.setColorAt(count,color);
+       // Only the yaw, uniform scale and position vary. The other entries keep the
+       // identity values that InstancedMesh starts with.
+       const offset=16*count;
+       matrices[offset]=matrices[offset+10]=fields[field+6]*plantScale;
+       matrices[offset+2]=-fields[field+7]*plantScale;
+       matrices[offset+8]=fields[field+7]*plantScale;
+       matrices[offset+5]=plantScale;
+       matrices[offset+12]=x;
+       matrices[offset+13]=y;
+       matrices[offset+14]=z;
+       colors[3*count]=tints[tint];
+       colors[3*count+1]=tints[tint+1];
+       colors[3*count+2]=tints[tint+2];
        opacity.setX(count,coverage*distanceOpacity);
        count++;
      }
@@ -3169,8 +3218,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    ray.setFromCamera(screenPoint(e,bounds),camera);
    let closest, distance=Infinity;
    const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(activeZoom*bounds.width) : 0;
+   // Refresh the arena transform once instead of once per troop, as localToWorld would.
+   arena.updateWorldMatrix(true,false);
    for (const troop of troops) {
-     arena.localToWorld(troopPoint.set(troop.x,groundY(troop.x,troop.z)+(troop.type==='cavalry' ? .95 : .8),troop.z));
+     troopPoint.set(troop.x,groundY(troop.x,troop.z)+(troop.type==='cavalry' ? .95 : .8),troop.z).applyMatrix4(arena.matrixWorld);
      const d=ray.ray.distanceSqToPoint(troopPoint);
      const radius=Math.max(touchRadius,(troop.type==='cavalry' ? .95 : .76)+padding);
      if (d>=distance || d>radius**2) continue;

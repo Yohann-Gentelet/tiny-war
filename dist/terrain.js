@@ -11,15 +11,23 @@ export const movementMargin=(map,clearance=0)=>clearance-(map ? 48 : 0);
 const movementExtents=new WeakMap();
 export function movementBounds(map) {
   if (!map) return defaultBounds;
-  if (!movementExtents.has(map)) {
+  let extents=movementExtents.get(map);
+  if (!extents) {
     const local=battlefieldOutline(map,movementMargin(map)).map(({x,z})=>rotateBattlefieldPoint(x,z,-map.angle));
-    movementExtents.set(map,{halfWidth:Math.max(...local.map(p=>Math.abs(p.x))),halfDepth:Math.max(...local.map(p=>Math.abs(p.z)))});
+    extents={halfWidth:Math.max(...local.map(p=>Math.abs(p.x))),halfDepth:Math.max(...local.map(p=>Math.abs(p.z)))};
+    movementExtents.set(map,extents);
   }
-  return movementExtents.get(map);
+  return extents;
 }
 const profiles=new WeakMap();
 const elevations=new WeakMap();
 const tolerance=1e-8;
+const borderLimit=1+tolerance;
+const edgeStride=5;
+// One-entry caches in front of the WeakMaps. The sentinel never equals a caller's map.
+const noMap={};
+let profileMap=noMap, cachedProfile=null;
+let elevationMap=noMap, cachedElevation=null;
 const castleFoundationRadius=15;
 
 export function battlefieldBounds(map) {
@@ -298,9 +306,31 @@ function fillRiverLandforms(map,surface) {
   }
 }
 
+// The sweep reads the slow columns of each row from flat arrays instead of the row objects.
+function elevationRecord(map) {
+  if (map===elevationMap) return cachedElevation;
+  let record=elevations.get(map);
+  if (!record) {
+    const surface=buildElevation(map), {slowRows}=surface;
+    const slowFirst=new Int32Array(slowRows.length), slowLast=new Int32Array(slowRows.length);
+    for (let row=0;row<slowRows.length;row++) {
+      slowFirst[row]=slowRows[row].first;
+      slowLast[row]=slowRows[row].last;
+    }
+    record={surface,pace:surface.pace,slowFirst,slowLast};
+    elevations.set(map,record);
+  }
+  elevationMap=map;
+  cachedElevation=record;
+  return record;
+}
+
 export function battlefieldElevation(map) {
   if (!map) return null;
-  if (elevations.has(map)) return elevations.get(map);
+  return elevationRecord(map).surface;
+}
+
+function buildElevation(map) {
   const heights=new Float32Array(elevationColumns*elevationRows);
   if (map.relief) fillLandforms(map,heights);
   else fillLegacyTerraces(map,heights);
@@ -318,40 +348,59 @@ export function battlefieldElevation(map) {
     heightAt:(x,z)=>heightOnGrid(heights,x,z)
   };
   if (map.relief && map.riverbeds) fillRiverLandforms(map,surface);
-  elevations.set(map,surface);
   return surface;
-}
-
-function gridPoint(map,point) {
-  return worldGridPoint(rotateBattlefieldPoint(point.x,point.z,map.angle));
-}
-
-function worldGridPoint({x,z}) {
-  return {x:(x+elevationHalfWidth)/elevationSpacing,z:(z+elevationHalfDepth)/elevationSpacing};
 }
 
 export function elevationPace(map,from,to=from,radius=0) {
   if (!map?.relief) return 1;
-  const {pace,slowRows}=battlefieldElevation(map);
-  const a=gridPoint(map,from), b=from===to ? a : gridPoint(map,to);
-  return sweepPace(pace,slowRows,a,b,radius);
+  const {pace,slowFirst,slowLast}=elevationRecord(map);
+  // Rotate into world coordinates, then into grid units, without intermediate points.
+  loadRotation(map.angle);
+  const cosine=rotationCosine, sine=rotationSine;
+  let x=from.x, z=from.z;
+  const ax=(x*cosine+z*sine+elevationHalfWidth)/elevationSpacing;
+  const az=(z*cosine-x*sine+elevationHalfDepth)/elevationSpacing;
+  if (from===to) return sweepPace(pace,slowFirst,slowLast,ax,az,ax,az,radius);
+  x=to.x;
+  z=to.z;
+  return sweepPace(pace,slowFirst,slowLast,ax,az,
+    (x*cosine+z*sine+elevationHalfWidth)/elevationSpacing,(z*cosine-x*sine+elevationHalfDepth)/elevationSpacing,radius);
 }
 
-function sweepPace(pace,slowRows,a,b,radius) {
+function sweepPace(pace,slowFirst,slowLast,ax,az,bx,bz,radius) {
   const clearance=radius/elevationSpacing;
-  const near=Math.min(a.z,b.z)-clearance, far=Math.max(a.z,b.z)+clearance;
-  const start=a.z<=b.z ? a : b, end=start===a ? b : a;
-  const dx=end.x-start.x, dz=end.z-start.z, stride=elevationColumns-1;
+  const near=Math.min(az,bz)-clearance, far=Math.max(az,bz)+clearance;
+  let startX=bx, startZ=bz, endX=ax, endZ=az;
+  if (az<=bz) {
+    startX=ax;
+    startZ=az;
+    endX=bx;
+    endZ=bz;
+  }
+  const dx=endX-startX, dz=endZ-startZ, stride=elevationColumns-1;
+  const firstRow=Math.max(0,Math.floor(near)), lastRow=Math.min(elevationRows-2,Math.floor(far));
+  if (!(firstRow<=lastRow)) return 1;
+  const bounded=dz<Infinity;
   let speed=1;
   // Sweep the clearance through each intersected row of the height grid.
-  for (let row=Math.max(0,Math.floor(near));row<=Math.min(elevationRows-2,Math.floor(far));row++) {
-    const enter=dz ? Math.max(0,(row-clearance-start.z)/dz) : 0;
-    const exit=dz ? Math.min(1,(row+1+clearance-start.z)/dz) : 1;
-    const x0=start.x+dx*enter, x1=start.x+dx*exit;
-    const first=Math.max(slowRows[row].first,Math.floor(Math.min(x0,x1)-clearance));
-    const last=Math.min(slowRows[row].last,Math.floor(Math.max(x0,x1)+clearance));
-    for (let column=first;column<=last;column++) {
-      const value=pace[row*stride+column];
+  for (let row=firstRow|0, finalRow=lastRow|0;row<=finalRow;row++) {
+    const slowStart=slowFirst[row], slowEnd=slowLast[row];
+    // A row without slow tiles leaves the pace unchanged.
+    if (slowStart>slowEnd) continue;
+    let enter=0, exit=1;
+    if (dz) {
+      // dz is positive here. A finite quotient at or beyond its clamp needs no division.
+      const before=row-clearance-startZ, after=row+1+clearance-startZ;
+      if (!(bounded && before<=0)) enter=Math.max(0,before/dz);
+      if (!(bounded && after>=dz)) exit=Math.min(1,after/dz);
+    }
+    const x0=startX+dx*enter, x1=startX+dx*exit;
+    const first=Math.max(slowStart,Math.floor(Math.min(x0,x1)-clearance));
+    const last=Math.min(slowEnd,Math.floor(Math.max(x0,x1)+clearance));
+    if (!(first<=last)) continue;
+    const offset=row*stride;
+    for (let column=first|0, finalColumn=last|0;column<=finalColumn;column++) {
+      const value=pace[offset+column];
       if (!value) return 0;
       speed=Math.min(speed,value);
     }
@@ -359,79 +408,187 @@ function sweepPace(pace,slowRows,a,b,radius) {
   return speed;
 }
 
+// Number of tiles in the cliff path grid. A search reports each step to the pace callback
+// as the tile it leaves and a direction, (dz+1)*3+(dx+1), which is never 4.
+export const CLIFF_PATH_CELLS=(elevationColumns-1)*(elevationRows-1);
+const diagonalStep=Math.SQRT2*elevationSpacing;
+const cliffGrids=new WeakMap();
+let cliffGridMap=noMap, cachedCliffGrid=null;
+
+// Tile centers in gameplay coordinates. They depend only on the map angle.
+function cliffGrid(map) {
+  let grid=map===cliffGridMap ? cachedCliffGrid : cliffGrids.get(map);
+  const {angle}=map;
+  if (!grid || !Object.is(grid.angle,angle)) {
+    const stride=elevationColumns-1;
+    const xs=new Float64Array(CLIFF_PATH_CELLS), zs=new Float64Array(CLIFF_PATH_CELLS);
+    loadRotation(-angle);
+    const cosine=rotationCosine, sine=rotationSine;
+    for (let index=0;index<CLIFF_PATH_CELLS;index++) {
+      const x=(index%stride+.5)*elevationSpacing-elevationHalfWidth;
+      const z=(Math.floor(index/stride)+.5)*elevationSpacing-elevationHalfDepth;
+      xs[index]=x*cosine+z*sine;
+      zs[index]=z*cosine-x*sine;
+    }
+    // Shared points are handed to the pace callback, which must only read them.
+    grid={angle,xs,zs,cells:new Array(CLIFF_PATH_CELLS)};
+    cliffGrids.set(map,grid);
+  }
+  cliffGridMap=map;
+  cachedCliffGrid=grid;
+  return grid;
+}
+
+function createCliffSearch() {
+  return {
+    scores:new Float64Array(CLIFF_PATH_CELLS).fill(Infinity), parents:new Int32Array(CLIFF_PATH_CELLS).fill(-1),
+    touched:new Int32Array(CLIFF_PATH_CELLS), touchedCount:0, remaining:new Float64Array(CLIFF_PATH_CELLS),
+    heapIndex:new Int32Array(1024), heapCost:new Float64Array(1024), heapPriority:new Float64Array(1024),
+    nearCost:new Float64Array(121), nearIndex:new Int32Array(121)
+  };
+}
+
+// One set of buffers serves every search. A nested or interrupted search gets its own.
+let idleCliffSearch=null;
+
 export function findCliffPath(map,from,to,paceBetween) {
+  const search=idleCliffSearch??createCliffSearch();
+  idleCliffSearch=null;
+  try {
+    return searchCliffPath(map,from,to,paceBetween,search);
+  } finally {
+    const {scores,parents,touched}=search;
+    for (let i=0;i<search.touchedCount;i++) {
+      const index=touched[i];
+      scores[index]=Infinity;
+      parents[index]=-1;
+    }
+    search.touchedCount=0;
+    idleCliffSearch=search;
+  }
+}
+
+// Returns the passable tile whose center is nearest to the position, preferring
+// the earlier tile in row order between equal distances.
+function nearestCliffTile(map,grid,search,position,connected,paceBetween) {
   const stride=elevationColumns-1, rows=elevationRows-1;
-  const point=index=>rotateBattlefieldPoint((index%stride+.5)*elevationSpacing-elevationHalfWidth,
-    (Math.floor(index/stride)+.5)*elevationSpacing-elevationHalfDepth,-map.angle);
-  function nearest(position,connected) {
-    const grid=gridPoint(map,position);
-    const x=Math.floor(grid.x), z=Math.floor(grid.z);
+  const {xs,zs,cells}=grid, {nearCost,nearIndex}=search;
+  loadRotation(map.angle);
+  const px=position.x, pz=position.z;
+  const gridX=(px*rotationCosine+pz*rotationSine+elevationHalfWidth)/elevationSpacing;
+  const gridZ=(pz*rotationCosine-px*rotationSine+elevationHalfDepth)/elevationSpacing;
+  const x=Math.floor(gridX), z=Math.floor(gridZ);
+  const lastRow=Math.min(rows-1,z+5), lastColumn=Math.min(stride-1,x+5);
+  let count=0;
+  for (let row=Math.max(0,z-5);row<=lastRow;row++) {
+    for (let column=Math.max(0,x-5);column<=lastColumn;column++) {
+      nearCost[count]=(column+.5-gridX)**2+(row+.5-gridZ)**2;
+      nearIndex[count++]=row*stride+column;
+    }
+  }
+  // Test tiles from the nearest outward, so the first passable tile is the answer.
+  for (;;) {
     let best=-1, distance=Infinity;
-    for (let row=Math.max(0,z-5);row<=Math.min(rows-1,z+5);row++) {
-      for (let column=Math.max(0,x-5);column<=Math.min(stride-1,x+5);column++) {
-        const cost=(column+.5-grid.x)**2+(row+.5-grid.z)**2;
-        if (cost>=distance) continue;
-        const index=row*stride+column, candidate=point(index);
-        if (!paceBetween(connected ? position : candidate,candidate)) continue;
-        best=index;
-        distance=cost;
+    for (let i=0;i<count;i++) {
+      if (nearCost[i]<distance) {
+        distance=nearCost[i];
+        best=i;
       }
     }
-    return best;
+    if (best<0) return -1;
+    const index=nearIndex[best];
+    const candidate=cells[index]??(cells[index]={x:xs[index],z:zs[index]});
+    if (paceBetween(connected ? position : candidate,candidate)) return index;
+    nearCost[best]=Infinity;
   }
-  const start=nearest(from,true), end=nearest(to,false);
+}
+
+function searchCliffPath(map,from,to,paceBetween,search) {
+  const stride=elevationColumns-1, rows=elevationRows-1;
+  const grid=cliffGrid(map), {xs,zs,cells}=grid;
+  const start=nearestCliffTile(map,grid,search,from,true,paceBetween);
+  const end=nearestCliffTile(map,grid,search,to,false,paceBetween);
   if (start<0 || end<0) return [];
-  const goal=point(end), scores=new Float64Array(stride*rows).fill(Infinity);
-  const parents=new Int32Array(scores.length).fill(-1);
-  const open=[];
-  function push(entry) {
-    let index=open.length;
-    open.push(entry);
-    while (index>0) {
-      const parent=(index-1)>>>1;
-      if (open[parent].priority<=entry.priority) break;
-      open[index]=open[parent];
-      index=parent;
-    }
-    open[index]=entry;
-  }
-  function pop() {
-    const first=open[0], last=open.pop();
-    if (!open.length) return first;
-    let index=0;
-    while (2*index+1<open.length) {
-      let child=2*index+1;
-      if (open[child+1]?.priority<open[child].priority) child++;
-      if (open[child].priority>=last.priority) break;
-      open[index]=open[child];
-      index=child;
-    }
-    open[index]=last;
-    return first;
-  }
+  const goalX=xs[end], goalZ=zs[end];
+  // remaining holds the straight distance to the goal of each tile reached in this search.
+  const {scores,parents,touched,remaining}=search;
+  // The open set is a binary heap stored in parallel arrays.
+  let {heapIndex,heapCost,heapPriority}=search;
+  let size=1;
   scores[start]=0;
-  push({index:start,cost:0,priority:0});
-  while (open.length) {
-    const {index,cost}=pop();
+  remaining[start]=Math.hypot(xs[start]-goalX,zs[start]-goalZ);
+  touched[search.touchedCount++]=start;
+  heapIndex[0]=start;
+  heapCost[0]=0;
+  heapPriority[0]=0;
+  while (size) {
+    const index=heapIndex[0], cost=heapCost[0];
+    size--;
+    if (size) {
+      const lastIndex=heapIndex[size], lastCost=heapCost[size], lastPriority=heapPriority[size];
+      let slot=0;
+      for (;;) {
+        let child=2*slot+1;
+        if (child>=size) break;
+        if (child+1<size && heapPriority[child+1]<heapPriority[child]) child++;
+        if (heapPriority[child]>=lastPriority) break;
+        heapIndex[slot]=heapIndex[child];
+        heapCost[slot]=heapCost[child];
+        heapPriority[slot]=heapPriority[child];
+        slot=child;
+      }
+      heapIndex[slot]=lastIndex;
+      heapCost[slot]=lastCost;
+      heapPriority[slot]=lastPriority;
+    }
     if (cost!==scores[index]) continue;
     if (index===end) {
       const path=[];
-      for (let current=end;current!==-1;current=parents[current]) path.push(point(current));
+      for (let current=end;current!==-1;current=parents[current]) path.push({x:xs[current],z:zs[current]});
       return path.reverse();
     }
-    const current=point(index), row=Math.floor(index/stride), column=index%stride;
+    const current=cells[index]??(cells[index]={x:xs[index],z:zs[index]});
+    const row=Math.floor(index/stride), column=index%stride;
     for (let dz=-1;dz<=1;dz++) for (let dx=-1;dx<=1;dx++) {
       const x=column+dx, z=row+dz;
       if ((!dx && !dz) || x<0 || x>=stride || z<0 || z>=rows) continue;
-      const next=z*stride+x, step=(dx && dz ? Math.SQRT2 : 1)*elevationSpacing;
-      if (cost+step>=scores[next]) continue;
-      const target=point(next), pace=paceBetween(current,target);
+      const next=z*stride+x, step=dx && dz ? diagonalStep : elevationSpacing;
+      const known=scores[next];
+      if (cost+step>=known) continue;
+      const target=cells[next]??(cells[next]={x:xs[next],z:zs[next]});
+      // The tile and direction identify this step for callers that remember its pace.
+      const pace=paceBetween(current,target,index,(dz+1)*3+(dx+1));
       if (!pace) continue;
       const total=cost+step/pace;
-      if (total>=scores[next]) continue;
+      if (total>=known) continue;
+      if (known===Infinity) {
+        touched[search.touchedCount++]=next;
+        remaining[next]=Math.hypot(xs[next]-goalX,zs[next]-goalZ);
+      }
       scores[next]=total;
       parents[next]=index;
-      push({index:next,cost:total,priority:total+Math.hypot(target.x-goal.x,target.z-goal.z)});
+      const priority=total+remaining[next];
+      if (size===heapIndex.length) {
+        const grownIndex=new Int32Array(2*size), grownCost=new Float64Array(2*size), grownPriority=new Float64Array(2*size);
+        grownIndex.set(heapIndex);
+        grownCost.set(heapCost);
+        grownPriority.set(heapPriority);
+        search.heapIndex=heapIndex=grownIndex;
+        search.heapCost=heapCost=grownCost;
+        search.heapPriority=heapPriority=grownPriority;
+      }
+      let slot=size++;
+      while (slot>0) {
+        const parent=(slot-1)>>>1;
+        if (heapPriority[parent]<=priority) break;
+        heapIndex[slot]=heapIndex[parent];
+        heapCost[slot]=heapCost[parent];
+        heapPriority[slot]=heapPriority[parent];
+        slot=parent;
+      }
+      heapIndex[slot]=next;
+      heapCost[slot]=total;
+      heapPriority[slot]=priority;
     }
   }
   return [];
@@ -492,28 +649,57 @@ function makeProfile(outline) {
     const previous=edges.at(index-1), next=edges[index];
     return cross(previous.x,previous.z,next.x,next.z)<-tolerance;
   });
-  return {ordered,edges,innerRadius,inlets};
+  // Flat copies for the border tests: each edge is its direction, cross product and start point.
+  const count=ordered.length;
+  const angles=new Float64Array(count), edgeData=new Float64Array(edgeStride*count);
+  for (let index=0;index<count;index++) {
+    const edge=edges[index], base=edgeStride*index;
+    angles[index]=ordered[index].angle;
+    edgeData[base]=edge.x;
+    edgeData[base+1]=edge.z;
+    edgeData[base+2]=edge.cross;
+    edgeData[base+3]=edge.a.x;
+    edgeData[base+4]=edge.a.z;
+  }
+  // Edges can be selected by heading when the outline winds once around the origin inside the unit square.
+  const sectored=innerRadius>=.05 && edges.every(edge=>edge.cross>0)
+    && ordered.every(({x,z})=>Math.abs(x)<=1.000001 && Math.abs(z)<=1.000001);
+  return {ordered,edges,innerRadius,inlets,count,angles,edgeData,sectored,
+    innerRadiusSq:innerRadius**2,hits:new Float64Array(count)};
 }
 
 function borderProfile(map) {
-  if (profiles.has(map)) return profiles.get(map);
-  const profile=makeProfile(baseOutline(map.seed));
-  profiles.set(map,profile);
+  if (map===profileMap) return cachedProfile;
+  let profile=profiles.get(map);
+  if (!profile) {
+    profile=makeProfile(baseOutline(map.seed));
+    profiles.set(map,profile);
+  }
+  profileMap=map;
+  cachedProfile=profile;
   return profile;
+}
+
+// Counts the outline points at or before a heading. The edge of a heading starts at the last of them.
+function headingRank(angles,count,angle) {
+  let left=0, right=count;
+  while (left<right) {
+    const middle=(left+right)>>>1;
+    if (angles[middle]<=angle) left=middle+1;
+    else right=middle;
+  }
+  return left;
 }
 
 function extent(profile,x,z) {
   if (x===0 && z===0) return 0;
-  const angle=Math.atan2(z,x);
-  const {ordered,edges}=profile;
-  let left=0, right=ordered.length;
-  while (left<right) {
-    const middle=(left+right)>>>1;
-    if (ordered[middle].angle<=angle) left=middle+1;
-    else right=middle;
-  }
-  const edge=edges[(left+edges.length-1)%edges.length];
-  return cross(x,z,edge.x,edge.z)/edge.cross;
+  return extentAlong(profile,x,z,Math.atan2(z,x));
+}
+
+function extentAlong(profile,x,z,angle) {
+  const {edgeData,count}=profile;
+  const base=edgeStride*((headingRank(profile.angles,count,angle)+count-1)%count);
+  return (x*edgeData[base+1]-z*edgeData[base])/edgeData[base+2];
 }
 
 export function generateMap(seed) {
@@ -554,13 +740,13 @@ export function onBattlefieldWorld(map,x,z,margin=0) {
   if (!map) return Math.abs(x)<=W/2-margin+tolerance && Math.abs(z)<=H/2-margin+tolerance;
   const nx=x/(fullSize.halfWidth-margin), nz=z/(fullSize.halfDepth-margin);
   const profile=borderProfile(map);
-  return nx*nx+nz*nz<=profile.innerRadius**2 || extent(profile,nx,nz)<=1+tolerance;
+  return nx*nx+nz*nz<=profile.innerRadiusSq || extent(profile,nx,nz)<=borderLimit;
 }
 
 export function onBattlefield(map,x,z,margin=0) {
   if (!map) return onBattlefieldWorld(map,x,z,margin);
-  const world=rotateBattlefieldPoint(x,z,map.angle);
-  return onBattlefieldWorld(map,world.x,world.z,margin);
+  loadRotation(map.angle);
+  return onBattlefieldWorld(map,x*rotationCosine+z*rotationSine,z*rotationCosine-x*rotationSine,margin);
 }
 
 export function clampToBattlefield(map,x,z,margin=0) {
@@ -569,8 +755,9 @@ export function clampToBattlefield(map,x,z,margin=0) {
     x:Math.max(-halfWidth,Math.min(halfWidth,x)),
     z:Math.max(-halfDepth,Math.min(halfDepth,z))
   };
-  const world=rotateBattlefieldPoint(x,z,map.angle);
-  const scale=1/Math.max(1,extent(borderProfile(map),world.x/halfWidth,world.z/halfDepth));
+  loadRotation(map.angle);
+  const worldX=x*rotationCosine+z*rotationSine, worldZ=z*rotationCosine-x*rotationSine;
+  const scale=1/Math.max(1,extent(borderProfile(map),worldX/halfWidth,worldZ/halfDepth));
   return {x:x*scale,z:z*scale};
 }
 
@@ -579,70 +766,145 @@ export function battlefieldOutline(map,margin=0) {
   return borderProfile(map).ordered.map(({x,z})=>({x:x*(fullSize.halfWidth-margin),z:z*(fullSize.halfDepth-margin)}));
 }
 
-function normalizedPoint(map,x,z,margin) {
-  const world=rotateBattlefieldPoint(x,z,map.angle);
-  return {x:world.x/(fullSize.halfWidth-margin),z:world.z/(fullSize.halfDepth-margin)};
-}
+// The border tests take points in world coordinates divided by the field half-size.
+// A crossing lies on the segment and on its edge, so it shares a heading with both.
+// The margins are far wider than the rounding of the crossing test, which moves a
+// crossing by less than 1e-5 of the field half-size when both ends are within reach.
+const headingMargin=.01, straightMargin=.1, sectorReachSq=2.25;
 
-function segmentFits(profile,from,to) {
-  const radiusSq=profile.innerRadius**2;
-  if (from.x**2+from.z**2<=radiusSq && to.x**2+to.z**2<=radiusSq) return true;
-  if (extent(profile,from.x,from.z)>1+tolerance || extent(profile,to.x,to.z)>1+tolerance) return false;
-  const dx=to.x-from.x, dz=to.z-from.z;
-  const hits=[0,1];
-  for (const edge of profile.edges) {
-    const divisor=cross(dx,dz,edge.x,edge.z);
-    if (Math.abs(divisor)<tolerance) continue;
-    const x=edge.a.x-from.x, z=edge.a.z-from.z;
-    const along=cross(x,z,edge.x,edge.z)/divisor;
-    const across=cross(x,z,dx,dz)/divisor;
-    if (along>0 && along<1 && across>=-tolerance && across<=1+tolerance) hits.push(along);
+function segmentFits(profile,fromX,fromZ,toX,toZ) {
+  const radiusSq=profile.innerRadiusSq;
+  const fromSq=fromX**2+fromZ**2, toSq=toX**2+toZ**2;
+  if (fromSq<=radiusSq && toSq<=radiusSq) return true;
+  const fromAngle=Math.atan2(fromZ,fromX), toAngle=Math.atan2(toZ,toX);
+  if ((fromX!==0 || fromZ!==0) && extentAlong(profile,fromX,fromZ,fromAngle)>borderLimit) return false;
+  if ((toX!==0 || toZ!==0) && extentAlong(profile,toX,toZ,toAngle)>borderLimit) return false;
+  const dx=toX-fromX, dz=toZ-fromZ;
+  const {edgeData,hits,count:edgeCount}=profile;
+  // Test every edge unless the headings swept by the segment select a shorter run.
+  let firstEdge=0, lastEdge=edgeCount-1;
+  if (profile.sectored && fromSq<=sectorReachSq && toSq<=sectorReachSq) {
+    const low=Math.min(fromAngle,toAngle), high=Math.max(fromAngle,toAngle), span=high-low;
+    let first=0, last=edgeCount;
+    if (span<Math.PI-straightMargin && low-headingMargin>=-Math.PI && high+headingMargin<=Math.PI) {
+      first=headingRank(profile.angles,edgeCount,low-headingMargin)-1;
+      last=headingRank(profile.angles,edgeCount,high+headingMargin)-1;
+    } else if (span>Math.PI+straightMargin) {
+      // The segment crosses the negative x axis, where headings wrap around.
+      first=headingRank(profile.angles,edgeCount,high-headingMargin)-1;
+      last=headingRank(profile.angles,edgeCount,low+headingMargin)-1+edgeCount;
+    }
+    if (last-first<edgeCount) {
+      firstEdge=first;
+      lastEdge=last;
+    }
   }
-  hits.sort((a,b)=>a-b);
-  return hits.every((end,index)=>{
-    if (index===0) return true;
-    const t=(hits[index-1]+end)/2;
-    return extent(profile,from.x+t*dx,from.z+t*dz)<=1+tolerance;
-  });
+  let count=0;
+  for (let edge=firstEdge;edge<=lastEdge;edge++) {
+    const base=edgeStride*(edge<0 ? edge+edgeCount : edge>=edgeCount ? edge-edgeCount : edge);
+    const edgeX=edgeData[base], edgeZ=edgeData[base+1];
+    const divisor=dx*edgeZ-dz*edgeX;
+    if (Math.abs(divisor)<tolerance) continue;
+    const x=edgeData[base+3]-fromX, z=edgeData[base+4]-fromZ;
+    const along=(x*edgeZ-z*edgeX)/divisor;
+    if (!(along>0 && along<1)) continue;
+    const across=(x*dz-z*dx)/divisor;
+    if (across>=-tolerance && across<=borderLimit) {
+      // Keep the crossings in ascending order.
+      let slot=count++;
+      while (slot>0 && hits[slot-1]>along) {
+        hits[slot]=hits[slot-1];
+        slot--;
+      }
+      hits[slot]=along;
+    }
+  }
+  // The middle of each span between crossings must lie inside the border.
+  let previous=0;
+  for (let index=0;index<count;index++) {
+    const end=hits[index], t=(previous+end)/2;
+    if (!(extent(profile,fromX+t*dx,fromZ+t*dz)<=borderLimit)) return false;
+    previous=end;
+  }
+  const t=(previous+1)/2;
+  return extent(profile,fromX+t*dx,fromZ+t*dz)<=borderLimit;
 }
 
 export function battlefieldSegmentFits(map,from,to,margin=0) {
-  return !map || segmentFits(borderProfile(map),normalizedPoint(map,from.x,from.z,margin),
-    normalizedPoint(map,to.x,to.z,margin));
+  if (!map) return true;
+  const profile=borderProfile(map);
+  loadRotation(map.angle);
+  const cosine=rotationCosine, sine=rotationSine;
+  const halfWidth=fullSize.halfWidth-margin, halfDepth=fullSize.halfDepth-margin;
+  const fromX=from.x, fromZ=from.z, toX=to.x, toZ=to.z;
+  return segmentFits(profile,(fromX*cosine+fromZ*sine)/halfWidth,(fromZ*cosine-fromX*sine)/halfDepth,
+    (toX*cosine+toZ*sine)/halfWidth,(toZ*cosine-toX*sine)/halfDepth);
 }
 
 export function battlefieldDetour(map,from,x,z,margin) {
   if (!map) return null;
   const profile=borderProfile(map);
-  const start=normalizedPoint(map,from.x,from.z,margin);
-  let end=normalizedPoint(map,x,z,margin), clamped=null;
-  if (segmentFits(profile,start,end)) return null;
-  if (extent(profile,start.x,start.z)>1+tolerance) return clampToBattlefield(map,from.x,from.z,margin);
-  const reach=extent(profile,end.x,end.z);
-  if (reach>1+tolerance) {
-    end={x:end.x/reach,z:end.z/reach};
+  loadRotation(map.angle);
+  const cosine=rotationCosine, sine=rotationSine;
+  const halfWidth=fullSize.halfWidth-margin, halfDepth=fullSize.halfDepth-margin;
+  const fromX=from.x, fromZ=from.z;
+  const startX=(fromX*cosine+fromZ*sine)/halfWidth, startZ=(fromZ*cosine-fromX*sine)/halfDepth;
+  let endX=(x*cosine+z*sine)/halfWidth, endZ=(z*cosine-x*sine)/halfDepth, clamped=null;
+  if (segmentFits(profile,startX,startZ,endX,endZ)) return null;
+  if (extent(profile,startX,startZ)>borderLimit) return clampToBattlefield(map,fromX,fromZ,margin);
+  const reach=extent(profile,endX,endZ);
+  if (reach>borderLimit) {
+    endX/=reach;
+    endZ/=reach;
     clamped={x:x/reach,z:z/reach};
     x=clamped.x;
     z=clamped.z;
-    if (Math.hypot(x-from.x,z-from.z)<=tolerance) return null;
+    if (Math.hypot(x-fromX,z-fromZ)<=tolerance) return null;
   }
-  if (clamped && segmentFits(profile,start,end)) return clamped;
+  if (clamped && segmentFits(profile,startX,startZ,endX,endZ)) return clamped;
 
   // The border is star-shaped, so the center provides a clear fallback.
-  let waypoint={x:0,z:0}, distance=Math.hypot(from.x,from.z)+Math.hypot(x,z);
+  let waypoint={x:0,z:0}, distance=Math.hypot(fromX,fromZ)+Math.hypot(x,z);
+  loadRotation(-map.angle);
+  const localCosine=rotationCosine, localSine=rotationSine;
   for (const inlet of profile.inlets) {
-    const point={x:inlet.x*.96,z:inlet.z*.96};
-    const local=rotateBattlefieldPoint(point.x*(fullSize.halfWidth-margin),point.z*(fullSize.halfDepth-margin),-map.angle);
-    const length=Math.hypot(local.x-from.x,local.z-from.z)+Math.hypot(local.x-x,local.z-z);
-    if (length<distance && segmentFits(profile,start,point) && segmentFits(profile,point,end)) {
-      waypoint=local;
+    const pointX=inlet.x*.96, pointZ=inlet.z*.96;
+    const worldX=pointX*halfWidth, worldZ=pointZ*halfDepth;
+    const localX=worldX*localCosine+worldZ*localSine, localZ=worldZ*localCosine-worldX*localSine;
+    const length=Math.hypot(localX-fromX,localZ-fromZ)+Math.hypot(localX-x,localZ-z);
+    if (length<distance && segmentFits(profile,startX,startZ,pointX,pointZ) && segmentFits(profile,pointX,pointZ,endX,endZ)) {
+      waypoint={x:localX,z:localZ};
       distance=length;
     }
   }
   return waypoint;
 }
 
+// Gameplay rotates by the map angle and back, so the last two angles cover nearly every call.
+// Zero is never cached because 0 and -0 compare equal and have sines of opposite sign.
+let firstAngle=NaN, firstCosine=1, firstSine=0, secondAngle=NaN, secondCosine=1, secondSine=0;
+let rotationCosine=1, rotationSine=0;
+function loadRotation(angle) {
+  if (angle===firstAngle) {
+    rotationCosine=firstCosine;
+    rotationSine=firstSine;
+  } else if (angle===secondAngle) {
+    rotationCosine=secondCosine;
+    rotationSine=secondSine;
+  } else {
+    rotationCosine=Math.cos(angle);
+    rotationSine=Math.sin(angle);
+    if (typeof angle!=='number' || angle===0 || angle!==angle) return;
+    secondAngle=firstAngle;
+    secondCosine=firstCosine;
+    secondSine=firstSine;
+    firstAngle=angle;
+    firstCosine=rotationCosine;
+    firstSine=rotationSine;
+  }
+}
+
 export function rotateBattlefieldPoint(x,z,angle) {
-  const cosine=Math.cos(angle), sine=Math.sin(angle);
-  return {x:x*cosine+z*sine,z:z*cosine-x*sine};
+  loadRotation(angle);
+  return {x:x*rotationCosine+z*rotationSine,z:z*rotationCosine-x*rotationSine};
 }

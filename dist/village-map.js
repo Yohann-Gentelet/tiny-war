@@ -1,5 +1,5 @@
 import {chooseSeason} from './seasons.js?v=seasons4';
-import {castleScale,generateMap} from './terrain.js?v=walkable-fog1';
+import {castleScale,generateMap} from './terrain.js?v=optimization1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 
 export const VILLAGE_HALF_WIDTH=8.35;

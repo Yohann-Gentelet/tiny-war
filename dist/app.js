@@ -1,20 +1,20 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=walkable-fog1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=river-mounted1';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=walkable-fog1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=camera-projection1';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=wind-waves1-stereo-pan1-arrow-whistle2-river-audio1';
+  previewFormationResize} from './game.js?v=optimization1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=optimization1';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=optimization1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=optimization1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimization1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=medieval-ui1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=optimization1';
 import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=walkable-fog1';
+import {createOpponent} from './opponent.js?v=optimization1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
-import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=walkable-fog1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=medieval-ui1';
+import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=optimization1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -665,7 +665,7 @@ function updateSquadWheel(squad,record) {
   squadWheel.style.top=Math.max(yMargin,Math.min(point.y,board.clientHeight-yMargin))+'px';
   squadWheel.style.setProperty('--wheel-radius',radius+'px');
   for (const [id,button] of Object.entries(squadButtons)) {
-    button.hidden=!options.includes(id);
+    setHidden(button,!options.includes(id));
     button.disabled=Boolean(squadSelection.pending);
     if (squadActions[id].shape) button.setAttribute('aria-pressed',String(record.formation===id));
   }
@@ -840,8 +840,8 @@ for (const [id,button] of Object.entries(towerButtons)) {
 }
 function updateDeployment(preview) {
   const visible=Boolean(selected && canDeploy() && !managingSquads && !squadSelection);
-  archerStance.hidden=!visible || selected!=='archer';
-  confirmDeploy.hidden=!(visible && touchAim);
+  setHidden(archerStance,!visible || selected!=='archer');
+  setHidden(confirmDeploy,!(visible && touchAim));
   confirmDeploy.disabled=!preview.positions;
 }
 function setArcherStance(hold) {
@@ -868,7 +868,7 @@ function selectedAllies() {
 }
 
 function updateSquadOrders() {
-  squadOrders.hidden=!managingSquads;
+  setHidden(squadOrders,!managingSquads);
   if (!managingSquads && !selectedSquads.length) return [];
   const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
   selectedSquads=selectedSquads.filter(id=>byId.has(id));
@@ -877,10 +877,10 @@ function updateSquadOrders() {
   const linked=allOwn ? selection.map(group=>movementSquads(game,team,group.id)) : [];
   const sameBattalion=Boolean(linked[0]?.length && selection.every(group=>linked[0].includes(group.id)));
   const enabled=canDeploy();
-  mergeAll.hidden=selection.length<2;
+  setHidden(mergeAll,selection.length<2);
   mergeAll.disabled=!enabled || Boolean(mergeSelectionIssue(game,team,selection));
-  linkSelected.hidden=!allOwn || selection.length<2 || sameBattalion;
-  unlinkSelected.hidden=!linked.some(ids=>ids.length);
+  setHidden(linkSelected,!allOwn || selection.length<2 || sameBattalion);
+  setHidden(unlinkSelected,!linked.some(ids=>ids.length));
   linkSelected.disabled=unlinkSelected.disabled=!enabled;
   if (!managingSquads) return selection;
   const squad=selection.length===1 ? selection[0] : null;
@@ -933,14 +933,14 @@ function updateFieldSquadActions(selection) {
   const canMerge=selection.length>1 && !mergeAll.disabled;
   const canLink=selection.length>1 && !linkSelected.hidden && !linkSelected.disabled;
   if (!renderer || !selectionBox.hidden || squadSelection || (!canMerge && !canLink)) {
-    fieldSquadActions.hidden=true;
+    setHidden(fieldSquadActions,true);
     return;
   }
   const ids=new Set(selection.map(squad=>squad.id));
   const points=view.units.filter(unit=>ids.has(unit.squad))
     .map(unit=>renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8)).filter(Boolean);
   if (!points.length) {
-    fieldSquadActions.hidden=true;
+    setHidden(fieldSquadActions,true);
     return;
   }
   const xs=points.map(point=>point.x);
@@ -949,8 +949,8 @@ function updateFieldSquadActions(selection) {
   const margin=canMerge && canLink ? 72 : 36;
   fieldSquadActions.style.left=Math.max(margin,Math.min(x,board.clientWidth-margin))+'px';
   fieldSquadActions.style.top=Math.max(44,y-8)+'px';
-  mergeField.hidden=!canMerge;
-  linkField.hidden=!canLink;
+  setHidden(mergeField,!canMerge);
+  setHidden(linkField,!canLink);
   fieldSquadActions.hidden=false;
 }
 
@@ -984,7 +984,7 @@ function troopRoleName(type,role) {
 }
 function updateSquadTooltip() {
   if (!hoverPointer || menu.open || squadSelection || !view.units.length) {
-    tooltip.hidden=true;
+    setHidden(tooltip,true);
     squadMotion=null;
     return;
   }
@@ -992,7 +992,7 @@ function updateSquadTooltip() {
   const x=hoverPointer.clientX-bounds.left, y=hoverPointer.clientY-bounds.top;
   const hovered=x>=0 && y>=0 && x<bounds.width && y<bounds.height
     ? renderer.troopAt(hoverPointer,bounds,view.units) : null;
-  tooltip.hidden=!(hovered?.hp>0);
+  setHidden(tooltip,!(hovered?.hp>0));
   if (tooltip.hidden) {
     squadMotion=null;
     return;
@@ -1031,7 +1031,7 @@ function updateSquadTooltip() {
   const role=members.every(unit=>unit.role===hovered.role) ? hovered.role : undefined;
   const title=hovered.militia ? 'Militia wave' : troopRoleName(type,role);
   const showComposition=Boolean(squad?.fromMerge || composition.size>1);
-  squadComposition.hidden=!showComposition;
+  setHidden(squadComposition,!showComposition);
   if (showComposition) {
     const groups=[...composition.values()].sort((a,b)=>a.name.localeCompare(b.name) || a.level-b.level);
     setLabel(squadComposition,groups.map(({name,level,count})=>`${count} ${name} · Lv ${level}`).join('\n'));
@@ -1389,9 +1389,8 @@ setInterval(() => {
   step(game, .05);
   if (ready && ++ticks % 2 === 0) sendState();
 }, 50);
-function positionFieldMarker(marker,x,z,y) {
-  const point=renderer.project(x,z,y);
-  marker.hidden=!point;
+function positionFieldMarker(marker,point) {
+  setHidden(marker,!point);
   if (!point) return;
   marker.style.left=point.x+'px';
   marker.style.top=point.y+'px';
@@ -1399,16 +1398,22 @@ function positionFieldMarker(marker,x,z,y) {
 function setLabel(node,text) {
   if (node.textContent!==text) node.textContent=text;
 }
+// Setting the hidden attribute again restyles the node, even when the value is the same.
+function setHidden(node,hidden) {
+  if (node.hidden!==hidden) node.hidden=hidden;
+}
 function formatTime(seconds) {
   return [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
 function updateField() {
   if (!renderer) return;
   const enabled=canDeploy();
+  // Project every marker before moving one. Each projection measures the canvas, which forces a pending layout.
+  const keepScale=castleScale(game.map), towerSize=towerScale(game.map);
+  const keeps=castleHealth.map((bar,i)=>renderer.project(0,castleZ(game,i)+(i===0 ? 1 : -1)*CITY_KEEP_SETBACK*keepScale,5.9*keepScale));
+  const posts=game.towers.map(tower=>renderer.project(towerBuildingX(game.map,tower.x),tower.z,3.5*towerSize));
   for (const [i,bar] of castleHealth.entries()) {
-    const scale=castleScale(game.map);
-    const keepZ=castleZ(game,i)+(i===0 ? 1 : -1)*CITY_KEEP_SETBACK*scale;
-    positionFieldMarker(bar,0,keepZ,5.9*scale);
+    positionFieldMarker(bar,keeps[i]);
     const hp=Math.max(0,Math.min(CASTLE_HP,game.hp[i]));
     const value=String(Math.ceil(hp));
     if (bar.getAttribute('aria-valuenow')!==value) bar.setAttribute('aria-valuenow',value);
@@ -1430,8 +1435,7 @@ function updateField() {
     button.disabled=!enabled || towersLocked;
     button.classList.toggle('unlocked',!towersLocked);
     if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
-    const scale=towerScale(game.map);
-    positionFieldMarker(button,towerBuildingX(game.map,tower.x),tower.z,3.5*scale);
+    positionFieldMarker(button,posts.shift());
   }
 }
 function frame(now) {
@@ -1469,7 +1473,7 @@ function frame(now) {
   }
   const preview=fieldPreview();
   updateDeployment(preview);
-  squadMode.hidden=!playing();
+  setHidden(squadMode,!playing());
   squadMode.disabled=!canDeploy();
   const modePressed=String(managingSquads);
   if (squadMode.getAttribute('aria-pressed')!==modePressed) squadMode.setAttribute('aria-pressed',modePressed);
@@ -1501,8 +1505,9 @@ function frame(now) {
   }
   updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
-  updateField();
+  // The tooltip measures the board, so place it before the field markers move.
   if (renderer) updateSquadTooltip();
+  updateField();
   updateVillage(houses,game,team,selected,playing() && game.winner===null);
   setLabel(el('clock'),formatTime(Math.floor(game.time+1e-8)));
   if (now > noteUntil) {
