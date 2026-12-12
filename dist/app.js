@@ -28,7 +28,7 @@ try {
 } catch { /* The choice lasts for this page only. */ }
 const home=createHomeVillage(homeRoot,villageStore,{
   onSolo:()=>startSolo(), onDuel:openDuel,
-  onSettings:()=>settings.showModal(),
+  onSettings:showSettings,
   difficulty:()=>soloDifficulty,
   onDifficulty:choice=>{
     soloDifficulty=choice;
@@ -45,6 +45,7 @@ const mapClouds=el('map-clouds'), mapStatus=el('map-loading-status');
 const loadingControls=[battleField,mapControls,el('tactics'),el('village')];
 let mapLoading=false, mapDrawn=false, prepareMap;
 const settings=el('settings'), audioSettings=el('audio-settings');
+const mapSeedRow=el('settings-map'), mapSeedValue=el('settings-map-seed');
 const alignCastle=el('align-castle'), alignCastleKey='tiny-war-align-castle';
 const perspectiveCamera=el('perspective-camera'), perspectiveCameraKey='tiny-war-perspective-camera';
 let openingViewPending=true;
@@ -303,13 +304,19 @@ function action(label, run) {
   };
   actions.append(b);
 }
+function showSettings() {
+  const seed=battleRoot.hidden ? undefined : game.map?.seed;
+  mapSeedRow.hidden=seed===undefined;
+  mapSeedValue.textContent=seed ?? '';
+  settings.showModal();
+}
 function settingsAction() {
-  if (!weatherAudio.available) return;
+  if (!weatherAudio.available && (battleRoot.hidden || game.map?.seed===undefined)) return;
   const button=document.createElement('button');
   button.type='button';
   button.textContent='Settings';
   button.setAttribute('aria-haspopup','dialog');
-  button.onclick=()=>settings.showModal();
+  button.onclick=showSettings;
   actions.append(button);
 }
 function applyAudioSettings() {
