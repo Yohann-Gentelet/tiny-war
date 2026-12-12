@@ -8,11 +8,13 @@ Les onglets en haut de la console donnent accès aux réglages de **Temps**, **C
 
 Dans **Village**, modifier la graine, les marques de service, la recherche, le niveau de la maison des archers, les provisions et les exercices terminés, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. Le profil est stocké dans le navigateur à l’adresse de développement.
 
-Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. Les cases de l’onglet **Plateau** sont décochées au début de chaque manche. Le camp rouge est sous contrôle manuel en solo.
+Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. Les cases des tours et des hitbox sont décochées au début de chaque manche. Le camp rouge est sous contrôle manuel en solo.
 
 Dans **Temps**, choisir **Printemps**, **Été**, **Automne** ou **Hiver** pour modifier immédiatement la végétation, le parcours du soleil et les températures de la partie. **Aléatoire** reprend la saison associée à la graine actuelle et laisse les futures cartes déterminer leur saison. Le changement de saison conserve les unités, l’heure et la neige au sol.
 
 **Graine actuelle** affiche l’identifiant de la carte. Saisir un entier de 0 à 4 294 967 295 dans **Graine de la carte**, puis cliquer sur **Relancer sur cette carte** pour démarrer une partie sur le terrain correspondant. Un message confirme la graine chargée. La même graine et la même saison reproduisent les variétés et les couleurs des fleurs. Le même terrain est réutilisé pour les manches suivantes dans cet onglet. Vider le champ et relancer rétablit les cartes aléatoires. En duel local, l’invité suit le changement de saison ou le redémarrage de l’hôte. Avant la première partie, fermer la fenêtre de choix de l’adversaire pour accéder à la console, puis rouvrir le menu du jeu.
+
+Dans **Plateau**, **Toujours afficher les troupes des deux camps** révèle les unités des deux camps, y compris derrière le relief et les arbres, dans l’onglet hôte. L’option est activée à l’ouverture du jeu et conserve son réglage entre les manches. La visibilité des unités pour les combats, l’IA et l’invité suit les règles habituelles.
 
 Les cases **Unités** et **Escouades** de la section **Hitbox** affichent indépendamment les rayons de collision en cyan et les emprises des escouades au sol en orange. L’affichage est local à l’onglet hôte.
 

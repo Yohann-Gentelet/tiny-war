@@ -93,6 +93,8 @@ function developmentArt(source) {
   source=source.replaceAll('\r\n','\n');
   source=replaceRequired(source,'const unlocked=towersUnlocked(s), scale=towerScale(s.map);\n   for (const tower of s.towers) {',
     'const scale=towerScale(s.map);\n   for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
+  source=replaceRequired(source,'const maskRing=!layoutVillage && unit.team===side ? ring+1 : 0;',
+    'const maskRing=!layoutVillage && (preview.showAllTroops || unit.team===side) ? ring+1 : 0;');
   source=replaceRequired(source,'model.progress.visible=tower.capturing!==null;', 'model.progress.visible=unlocked && tower.capturing!==null;');
   source=replaceRequired(source,'model.spawn.visible=tower.owner!==null;', 'model.spawn.visible=unlocked && tower.owner!==null;');
   return replaceRequired(source,'model.recharge.visible=tower.owner===side && cooling;', 'model.recharge.visible=unlocked && tower.owner===side && cooling;');
@@ -150,6 +152,10 @@ export function developmentApp(source) {
   source=replaceRequired(source,'  opponent?.(game);\n  step(game, .05);',
     '  for (let i=0, count=simulationSteps(game); i<count && game.winner===null; i++) {\n    opponent?.(game);\n    step(game, .05);\n  }');
   source=replaceRequired(source,"button.className=shape || id==='group' || id==='ungroup' ? 'squad-action formation' : 'squad-action';", "button.className=id==='devDelete' ? 'squad-action dev-delete' : shape || id==='group' || id==='ungroup' ? 'squad-action formation' : 'squad-action';");
+  source=replaceRequired(source,'const preview=fieldPreview();',
+    'const preview=fieldPreview();\n  preview.showAllTroops=!inviteId && showAllTroops;');
+  source=replaceRequired(source,'renderer?.draw(view,team,preview,selection);',
+    'renderer?.draw(preview.showAllTroops ? game : view,team,preview,selection);');
   const marker='function selectSquad(type) {';
   if (!source.includes(marker)) throw new Error('Point de contrôle de l’interface introuvable.');
   const [head,...tail]=source.split(marker);
@@ -159,7 +165,7 @@ export function developmentApp(source) {
   }).join('\n');
   const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team, roomConnecting=false;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
-  return `import {bindControlledTeam, bindMatchControls, isAIControlled, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
+  return `import {bindControlledTeam, bindMatchControls, isAIControlled, showAllTroops, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
 bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
   canStartSolo: () => !mapLoading && !roomConnecting && !ready && !disconnectReason,
