@@ -2435,7 +2435,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        || preview.movementSquads?.has(unit.squad)
        || (preview.fieldSquad!=null && unit.squad===preview.fieldSquad);
      const ring=selected ? selectedRing : unit.team;
-     const maskRing=layoutVillage ? 0 : ring+1;
+     const maskRing=!layoutVillage && unit.team===side ? ring+1 : 0;
      for (const {batch,matrix,joint} of parts) {
        const transform=joint===undefined ? pose.body : pose.joints[joint];
        addTroopPart(batch,transform,matrix,pose.revision,maskRing,mark);
