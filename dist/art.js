@@ -755,8 +755,9 @@ function windFlagMaterial(material,windTime) {
  return material;
 }
 
-function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime,lightGraphics) {
+function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime,lightGraphics) {
  const mask=new T.Scene(), composite=new T.Scene();
+ mask.background=new T.Color(0x000000);
  const makeTarget=filter=>new T.WebGLRenderTarget(1,1,{
    minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
  });
@@ -766,10 +767,10 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
    uniforms:{
      fieldColor:{value:field.texture},fieldDepth:{value:field.depthTexture},
      markColor:{value:marks.texture},markDepth:{value:marks.depthTexture},
-     pixel:{value:pixel},enemyColor:{value:enemyColor},
+     pixel:{value:pixel},ringColors:{value:ringColors},enemyColor:{value:enemyColor},
      focusPlane:{value:new T.Vector4()},
      tiltShiftStrength:{value:.35},
-     showMarks:{value:false},perimeterMap:{value:null},perimeterSize:{value:new T.Vector2()},
+     showTroopMask:{value:false},showMarks:{value:false},perimeterMap:{value:null},perimeterSize:{value:new T.Vector2()},
      worldFromClip:{value:new T.Matrix4()},fogTime:{value:0},fogColor:{value:fog},hazeColor:{value:hazeColor},
      overcast:{value:0},cloudCover:{value:0},cloudShadow:{value:0},cloudLight:{value:0},
      cloudOrigin:{value:new T.Vector2()},cloudSun:{value:new T.Vector2()}
@@ -785,11 +786,11 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
      uniform sampler2D fieldColor, fieldDepth, markColor, markDepth;
      uniform sampler2D perimeterMap;
      uniform vec2 pixel, perimeterSize;
-     uniform vec3 enemyColor, fogColor;
+     uniform vec3 ringColors[3], enemyColor, fogColor;
      uniform vec4 focusPlane;
      uniform mat4 worldFromClip;
      uniform float tiltShiftStrength;
-     uniform bool showMarks;
+     uniform bool showTroopMask, showMarks;
      varying vec2 screenUv;
      ${groundNoiseGLSL}
      ${overcastGLSL}
@@ -827,7 +828,7 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
      vec2 visibleMark(vec2 uv, float limit) {
        float depth=texture2D(markDepth,uv).r;
        float surface=min(limit,texture2D(fieldDepth,uv).r);
-       return depth<1.0 && depth<=surface+0.00001 ? texture2D(markColor,uv).rg : vec2(0.0);
+       return depth<1.0 && depth<=surface+0.00001 ? texture2D(markColor,uv).gb : vec2(0.0);
      }
 
      void main() {
@@ -839,13 +840,18 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
        gl_FragColor=softField(screenUv,distanceFromFocus);
        if (cloudShadow>0.0) gl_FragColor.rgb=paintCloudShadows(gl_FragColor.rgb,world.xyz/world.w);
        if (overcast>0.0) gl_FragColor.rgb=paintOvercast(gl_FragColor.rgb,perimeter);
-       // Only expand the visible silhouette into neighboring pixels.
-       if (showMarks && dot(visibleMark(screenUv,depth),vec2(1.0))==0.0) {
-         vec2 edge=max(visibleMark(screenUv+vec2(pixel.x,0.0),depth),visibleMark(screenUv-vec2(pixel.x,0.0),depth));
-         edge=max(edge,visibleMark(screenUv+vec2(0.0,pixel.y),depth));
-         edge=max(edge,visibleMark(screenUv-vec2(0.0,pixel.y),depth));
-         if (edge.g>0.0) gl_FragColor=vec4(enemyColor,1.0);
-         else if (edge.r>0.0) gl_FragColor=vec4(1.0);
+       if (showTroopMask) {
+         float ring=texture2D(markColor,screenUv).r;
+         // The mask contains the nearest troop even when scenery covers it.
+         if (ring>0.0 && texture2D(markDepth,screenUv).r>depth+0.00001) {
+           gl_FragColor=vec4(ringColors[int(ring*4.0+0.5)-1],1.0);
+         } else if (showMarks && dot(visibleMark(screenUv,depth),vec2(1.0))==0.0) {
+           vec2 edge=max(visibleMark(screenUv+vec2(pixel.x,0.0),depth),visibleMark(screenUv-vec2(pixel.x,0.0),depth));
+           edge=max(edge,visibleMark(screenUv+vec2(0.0,pixel.y),depth));
+           edge=max(edge,visibleMark(screenUv-vec2(0.0,pixel.y),depth));
+           if (edge.g>0.0) gl_FragColor=vec4(enemyColor,1.0);
+           else if (edge.r>0.0) gl_FragColor=vec4(1.0);
+         }
        }
        if (perimeter>0.06) {
          vec2 drift=fogTime*vec2(0.20,-0.13);
@@ -927,17 +933,18 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
      uniforms.cloudSun.value.set(x/height,z/height);
      uniforms.cloudLight.value=T.MathUtils.smoothstep(y,-75,235);
    },
-   draw(scene,camera,outlined,time,zoom,showElevation) {
+   draw(scene,camera,showTroopMask,outlined,time,zoom,showElevation) {
      const {width,height}=renderer.domElement;
      field.setSize(width,height);
      pixel.set(1/width,1/height);
+     uniforms.showTroopMask.value=showTroopMask;
      uniforms.showMarks.value=outlined;
      uniforms.fogTime.value=time;
      uniforms.tiltShiftStrength.value=showElevation ? 0 : 1-.65/(zoom*zoom);
      uniforms.worldFromClip.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
      renderer.setRenderTarget(field);
      renderer.render(scene,camera);
-     if (outlined) {
+     if (showTroopMask) {
        marks.setSize(width,height);
        renderer.setRenderTarget(marks);
        renderer.render(mask,camera);
@@ -2241,18 +2248,32 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  let troopTime, troopTimeAt, troopAnimationTime;
  let troopDetail='overview';
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
- const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
- const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
- const effects=battlefieldEffects(renderer,targetPaint.color,lighting,snowCover,windTime,lightGraphics);
+ const maskPaint=new T.ShaderMaterial({
+   vertexShader:`
+     varying vec3 mark;
+     void main() {
+       mark=instanceColor;
+       gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);
+     }
+   `,
+   fragmentShader:`
+     varying vec3 mark;
+     void main() {
+       gl_FragColor=vec4(mark,1.0);
+     }
+   `
+ });
+ const ringPaint=[...teamRingPaint,new T.MeshBasicMaterial({color:'#ffdc36'})];
+ const effects=battlefieldEffects(renderer,ringPaint.map(paint=>paint.color),targetPaint.color,lighting,snowCover,windTime,lightGraphics);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
- function troopPart(geometry,material,parent=arena) {
+ function troopPart(geometry,material) {
    const key=geometry.id+':'+material.id;
-   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,parent,slots:[],count:0,firstChanged:Infinity,lastChanged:0});
+   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,slots:[],count:0,firstChanged:Infinity,lastChanged:0});
    return troopBatches.get(key);
  }
- const teamRings=teamRingPaint.map(paint=>troopPart(teamRing,paint));
- const selectedRings=troopPart(teamRing,new T.MeshBasicMaterial({color:'#ffdc36'}));
+ const teamRings=ringPaint.map(paint=>troopPart(teamRing,paint));
+ const selectedRing=teamRings.length-1;
  const holdRings=troopPart(holdRing,arrowPaint);
  function troopShape(team,type,role,villager,cargo) {
    const siege=type==='catapult';
@@ -2294,15 +2315,20 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    troopShapes.set(key,shape);
    return shape;
  }
- function addTroopPart(batch,transform,local,revision) {
+ function addTroopPart(batch,transform,local,revision,ring=0,mark=0) {
    const index=batch.count++;
    const slot=batch.slots[index]??={matrix:new T.Matrix4()};
-   if (slot.transform===transform && slot.local===local && slot.revision===revision) return;
-   slot.transform=transform;
-   slot.local=local;
-   slot.revision=revision;
-   if (local) slot.matrix.multiplyMatrices(transform,local);
-   else slot.matrix.copy(transform);
+   const moved=slot.transform!==transform || slot.local!==local || slot.revision!==revision;
+   if (!moved && slot.ring===ring && slot.mark===mark) return;
+   slot.ring=ring;
+   slot.mark=mark;
+   if (moved) {
+     slot.transform=transform;
+     slot.local=local;
+     slot.revision=revision;
+     if (local) slot.matrix.multiplyMatrices(transform,local);
+     else slot.matrix.copy(transform);
+   }
    batch.firstChanged=Math.min(batch.firstChanged,index);
    batch.lastChanged=index+1;
  }
@@ -2401,51 +2427,76 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      if (animated || bodyChanged || pose.shape!==shape || siege) pose.revision++;
      pose.shape=shape;
      const enemy=unit.team!==side && (focus.has(rallySquadKey(unit)) || (preview.enemy && sameTroopGroup(unit,preview.enemy)));
-     const mask=enemy ? enemyMask : preview.hoveredSquad && sameTroopGroup(unit,preview.hoveredSquad) ? hoverMask : null;
+     const hovered=preview.hoveredSquad && sameTroopGroup(unit,preview.hoveredSquad);
+     const mark=enemy ? 2 : hovered ? 1 : 0;
+     if (mark) outlined=true;
+     const selected=selectedSquads.has(unit.squad)
+       || (preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
+       || preview.movementSquads?.has(unit.squad)
+       || (preview.fieldSquad!=null && unit.squad===preview.fieldSquad);
+     const ring=selected ? selectedRing : unit.team;
+     const maskRing=layoutVillage ? 0 : ring+1;
      for (const {batch,matrix,joint} of parts) {
        const transform=joint===undefined ? pose.body : pose.joints[joint];
-       addTroopPart(batch,transform,matrix,pose.revision);
-       if (mask) {
-         addTroopPart(troopPart(batch.geometry,mask,maskArena),transform,matrix,pose.revision);
-         outlined=true;
-       }
+       addTroopPart(batch,transform,matrix,pose.revision,maskRing,mark);
      }
      if (!layoutVillage) {
        if (unit.type==='archer' && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
-       const selected=selectedSquads.has(unit.squad)
-         || (preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
-         || preview.movementSquads?.has(unit.squad)
-         || (preview.fieldSquad!=null && unit.squad===preview.fieldSquad);
-       addTroopPart(selected ? selectedRings : teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
+       addTroopPart(teamRings[ring],pose.teamRing,undefined,pose.positionRevision);
      }
    }
    for (const [id,pose] of troopPoses) if (pose.frame!==troopFrame) troopPoses.delete(id);
    for (const batch of troopBatches.values()) {
      if (!batch.count) {
        if (batch.mesh) batch.mesh.visible=false;
+       if (batch.mask) batch.mask.visible=false;
        continue;
      }
      if (!batch.mesh || batch.capacity<batch.count) {
-       if (batch.mesh) {batch.parent.remove(batch.mesh);batch.mesh.dispose();}
+       if (batch.mesh) {arena.remove(batch.mesh);batch.mesh.dispose();}
+       if (batch.mask) {maskArena.remove(batch.mask);batch.mask.dispose();}
        batch.capacity=Math.max(32,2**Math.ceil(Math.log2(batch.count)));
        batch.mesh=new T.InstancedMesh(batch.geometry,batch.material,batch.capacity);
        batch.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
        batch.mesh.frustumCulled=false;
-       if (batch.parent===arena && batch.geometry!==holdRing && batch.geometry!==teamRing) {
+       if (batch.geometry!==holdRing && batch.geometry!==teamRing) {
          batch.mesh.castShadow=batch.mesh.receiveShadow=true;
+         batch.mask=new T.InstancedMesh(batch.geometry,maskPaint,batch.capacity);
+         batch.mask.frustumCulled=false;
+         // Share the posed instances so the mask matches the lit troop at every detail level.
+         batch.mask.instanceMatrix=batch.mesh.instanceMatrix;
+         batch.mask.instanceColor=new T.InstancedBufferAttribute(new Uint8Array(3*batch.capacity),3,true)
+           .setUsage(T.DynamicDrawUsage);
+         maskArena.add(batch.mask);
        }
-       batch.parent.add(batch.mesh);
+       arena.add(batch.mesh);
        batch.firstChanged=0;
        batch.lastChanged=batch.count;
      }
      batch.mesh.visible=true;
      batch.mesh.count=batch.count;
+     if (batch.mask) {
+       batch.mask.visible=true;
+       batch.mask.count=batch.count;
+     }
      if (batch.firstChanged<batch.lastChanged) {
-       for (let i=batch.firstChanged;i<batch.lastChanged;i++) batch.mesh.setMatrixAt(i,batch.slots[i].matrix);
-       const attribute=batch.mesh.instanceMatrix;
-       attribute.clearUpdateRanges();
-       attribute.addUpdateRange(batch.firstChanged*attribute.itemSize,(batch.lastChanged-batch.firstChanged)*attribute.itemSize);
-       attribute.needsUpdate=true;
+       const markColors=batch.mask?.instanceColor;
+       for (let i=batch.firstChanged;i<batch.lastChanged;i++) {
+         const slot=batch.slots[i];
+         batch.mesh.setMatrixAt(i,slot.matrix);
+         // Red encodes the ring palette index, green hover, and blue the enemy target.
+         markColors?.setXYZ(i,slot.ring/4,Number(slot.mark===1),Number(slot.mark===2));
+       }
+       const changedCount=batch.lastChanged-batch.firstChanged;
+       const matrix=batch.mesh.instanceMatrix;
+       matrix.clearUpdateRanges();
+       matrix.addUpdateRange(batch.firstChanged*matrix.itemSize,changedCount*matrix.itemSize);
+       matrix.needsUpdate=true;
+       if (markColors) {
+         markColors.clearUpdateRanges();
+         markColors.addUpdateRange(batch.firstChanged*3,changedCount*3);
+         markColors.needsUpdate=true;
+       }
      }
    }
    return outlined;
@@ -3381,7 +3432,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    snowCover.value=showElevation ? 0 : cover;
    effects.setWeather(weather,sun,s.map?.seed);
    precipitation.draw(weather,now,pixelsPerTile);
-   effects.draw(scene,camera,outlined,s.time,activeZoom,showElevation);
+   const showTroopMask=outlined || (!layoutVillage && s.units.length>0);
+   effects.draw(scene,camera,showTroopMask,outlined,s.time,activeZoom,showElevation);
  }
  return {
  draw,
