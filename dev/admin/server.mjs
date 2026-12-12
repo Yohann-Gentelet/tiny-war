@@ -24,8 +24,8 @@ export function create(options) {
   recordMatch(game);
   return game;
 }
-export function snapshot(game) {
-  return developmentSnapshot(snapshotMatch(game));
+export function snapshot(game,viewer) {
+  return developmentSnapshot(snapshotMatch(game,viewer));
 }
 `;
 

@@ -1,7 +1,7 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize, elevationReachLimit} from './game.js?v=ai1';
+  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=ai1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=ai1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=escort1';
@@ -590,7 +590,8 @@ function receive(msg) {
   }
 }
 function sendState() {
-  send(stateSender.update(round,snapshot(game)));
+  // The guest plays red and receives only what red sees.
+  send(stateSender.update(round,snapshot(game,1)));
 }
 function pointAt(e) {
   return document.elementFromPoint(e.clientX,e.clientY)===board ? renderer.point(e) : null;
@@ -882,7 +883,8 @@ function selectedAllies() {
 function updateSquadOrders() {
   setHidden(squadOrders,!managingSquads);
   if (!managingSquads && !selectedSquads.length) return [];
-  const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
+  // Enemy squads appear only while their team is seen.
+  const byId=new Map(view.squads.map(squad=>[squad.id,squad]));
   selectedSquads=selectedSquads.filter(id=>byId.has(id));
   const selection=selectedSquads.map(id=>byId.get(id));
   const allOwn=selection.every(group=>group.team===team);
@@ -898,7 +900,7 @@ function updateSquadOrders() {
   const squad=selection.length===1 ? selection[0] : null;
   const own=squad?.team===team;
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
-  const list=game.squads.map(group=>[group.id,squadLabel(group)]);
+  const list=view.squads.map(group=>[group.id,squadLabel(group)]);
   const chargeLabels={preparing:'Preparing charge',accelerating:'Building momentum',charging:'Charging',
     melee:'Charge impact · In combat',recovering:'Recovering from charge'};
   const state=squad && (chargeLabels[squad.chargePhase]??(squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
@@ -1486,7 +1488,8 @@ function drawFrame(now) {
   if (prepareMap || (mapLoading && ready && guestPlayback && !remoteView)) {
     return;
   }
-  view = remoteView ?? game;
+  // The host draws only its own troops and the enemies blue sees.
+  view = remoteView ?? teamView(game,team);
   let squad=[], record;
   if (squadSelection) {
     const id=squadSelection.unit.squad;

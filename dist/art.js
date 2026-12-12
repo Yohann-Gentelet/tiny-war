@@ -4,7 +4,7 @@ import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-el
 import {isCrowdFormation} from './formations.js?v=optimization1';
 import {PIKE_SETUP} from './specializations.js?v=ai1';
 import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=ai1';
-import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,landform,MAX_TERRAIN_HEIGHT,movementMargin,onBattlefieldWorld,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
+import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=optimization1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
@@ -586,45 +586,11 @@ const bayerDitherGLSL=`
  }
 `;
 
-function perimeterDistances(map) {
- const margin=movementMargin(map), outline=battlefieldOutline(map,margin), range=18, forestRange=180;
- const width=2*(Math.max(...outline.map(p=>Math.abs(p.x)))+forestRange);
- const depth=2*(Math.max(...outline.map(p=>Math.abs(p.z)))+forestRange);
- const columns=Math.ceil(width/3), rows=Math.ceil(depth/3);
- const values=new Uint8Array(columns*rows);
- const distances=new Float32Array(columns*rows);
- const edges=outline.map(({x,z},index)=>{
-   const end=outline[(index+1)%outline.length], dx=end.x-x, dz=end.z-z;
-   return {x,z,dx,dz,lengthSq:dx*dx+dz*dz};
- });
- for (let row=0;row<rows;row++) {
-   const z=((row+.5)/rows-.5)*depth;
-   for (let column=0;column<columns;column++) {
-     const x=((column+.5)/columns-.5)*width;
-     const index=row*columns+column;
-     if (onBattlefieldWorld(map,x,z,margin+3*range)) {
-       distances[index]=-3*range;
-       continue;
-     }
-     const inside=onBattlefieldWorld(map,x,z,margin);
-     let distanceSq=forestRange*forestRange;
-     for (const edge of edges) {
-       const ax=x-edge.x, az=z-edge.z;
-       const t=T.MathUtils.clamp((ax*edge.dx+az*edge.dz)/edge.lengthSq,0,1);
-       distanceSq=Math.min(distanceSq,(ax-t*edge.dx)**2+(az-t*edge.dz)**2);
-     }
-     distances[index]=(inside ? -1 : 1)*Math.sqrt(distanceSq);
-     values[index]=Math.round(255*T.MathUtils.clamp(1+distances[index]/range,0,1));
-   }
- }
- const texture=new T.DataTexture(values,columns,rows,T.RedFormat);
+function perimeterTexture(map) {
+ const {width,depth,columns,rows,texels,sample}=perimeterDistances(map);
+ const texture=new T.DataTexture(texels(),columns,rows,T.RedFormat);
  texture.minFilter=texture.magFilter=T.LinearFilter;
  texture.needsUpdate=true;
- function sample(x,z) {
-   const column=T.MathUtils.clamp(Math.floor((x/width+.5)*columns),0,columns-1);
-   const row=T.MathUtils.clamp(Math.floor((z/depth+.5)*rows),0,rows-1);
-   return distances[row*columns+column];
- }
  return {texture,width,depth,sample};
 }
 
@@ -842,7 +808,7 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
    },
    setPerimeter(map) {
      uniforms.perimeterMap.value?.dispose();
-     const perimeter=perimeterDistances(map);
+     const perimeter=perimeterTexture(map);
      uniforms.perimeterMap.value=perimeter.texture;
      uniforms.perimeterSize.value.set(perimeter.width,perimeter.depth);
      return perimeter.sample;
@@ -1586,10 +1552,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      stem(elbow,[elbow[0]+.23*dx-turn*.46*dz,elbow[1]+.63,elbow[2]+.23*dz+turn*.46*dx],.14-.015*i,twigs,sceneryFull);
    }
  }
- function tree(x,z,scale){
+ function tree(x,z,scale,style){
    const y=sceneryHeight(x,z);
-   // A single roll keeps the scatter and the tree's shape stable across seasons.
-   const style=rand(), palette=Math.floor(style*9)%3, bark='#715136';
+   // The layout's single roll keeps the scatter and the tree's shape stable across seasons.
+   const palette=Math.floor(style*9)%3, bark='#715136';
    const winter=layoutSeason==='winter';
    if (weatherAudio?.available) audibleTrees.push({x,z,canopy:scale*(winter && style>=1/3 ? .23 : 1)});
    if (style<1/3 || !layoutSeason) {
@@ -1624,8 +1590,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    if (fall) scatterLeafLitter(x,z,scale);
  }
  // Beyond the fog only the trunk and canopy silhouette are resolved.
- function distantTree(x,z,scale) {
-   const y=sceneryHeight(x,z), style=rand(), palette=Math.floor(style*9)%3;
+ function distantTree(x,z,scale,style) {
+   const y=sceneryHeight(x,z), palette=Math.floor(style*9)%3;
    const winter=layoutSeason==='winter', pine=style<1/3 || !layoutSeason;
    tile(x,y+.9*scale,z,.45*scale,1.8*scale,.45*scale,'#715136');
    if (winter && !pine) {
@@ -1727,15 +1693,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      if (!columns.has(column)) columns.set(column,[]);
      columns.get(column).push({x,z});
    }
-   function cover(x,z) {
-     const stretch=map ? 1 : .75;
-     const drift=13*perlin(noiseSeed^0xd08ca2e7,x,z,55*stretch);
-     const woodland=.78*perlin(noiseSeed,x+drift,z-drift,58*stretch)
-       +.22*perlin(noiseSeed^0x609a7def,x,z,20*stretch);
-     const scrub=.67*perlin(noiseSeed^0x1350d37b,x,z,27*stretch)
-       +.33*perlin(noiseSeed^0x53cfe53b,x+drift,z,11*stretch);
-     return {woodland,scrub};
-   }
+   const cover=(x,z)=>vegetationCover(map,x,z);
    // Anchor cells to the world origin. Extend the same noise patches across the
    // outline, gradually spacing small details farther apart in distant scenery.
    function cells(spacing,extent,maxSpacing,limit) {
@@ -1767,54 +1725,18 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      return !areas.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<area.radius**2)
        && elevationPace(map,site,site,padding)>0;
    }
-   function forestCover(distance,woodland,scrub) {
-     // Local bends in the fringe let small groups cross onto the field.
-     const edge=distance+28*woodland+14*scrub;
-     const fringe=.12*T.MathUtils.smoothstep(edge,-24,8);
-     const interior=.8*T.MathUtils.smoothstep(edge,-4,150);
-     const grove=T.MathUtils.smoothstep(.78*woodland+.22*scrub,-.32,.15);
-     return (fringe+interior)*(.62+.38*grove);
-   }
-   // Follow the contour by distance so short polygon edges don't bunch up the trees.
-   // Keep the crowns on the visible side of the fog, with a wandering inner edge.
-   const outline=battlefieldOutline(map,movementMargin(map));
-   seed=noiseSeed^0x3f896ea1;
-   let nextTree=rand()*3;
-   for (let i=0;i<outline.length;i++) {
-     const a=outline[i], b=outline[(i+1)%outline.length];
-     const dx=b.x-a.x, dz=b.z-a.z, length=Math.hypot(dx,dz);
-     if (!length) continue;
-     const inward=(a.x*dz-a.z*dx>=0 ? 1 : -1)/length;
-     while (nextTree<length) {
-       const t=nextTree/length, x=a.x+t*dx, z=a.z+t*dz;
-       const bend=perlin(noiseSeed^0xa6194c7b,x,z,19);
-       const inset=11+6*bend+3*(rand()-.5);
-       const tx=x-dz*inward*inset, tz=z+dx*inward*inset;
-       nextTree+=2.6+2.1*rand();
-       if (occupiedNear(tx,tz,2) || sceneryRiverbed(tx,tz,1.8)
-         || !clearOf(tx,tz,clearings,1)) continue;
-       markPlant(tx,tz);
-       tree(tx,tz,.9+.58*rand());
-     }
-     nextTree-=length;
-   }
-   scatter(3,4,(x,z)=>{
-     const {woodland,scrub}=cover(x,z), openLane=T.MathUtils.smoothstep(Math.abs(x*cosine-z*sine),9,23);
-     const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
-     const distance=borderDistanceAt(x,z), forest=forestCover(distance,woodland,scrub);
-     if (rand()>=Math.max(canopy**2*openLane,forest) || occupiedNear(x,z,2.3) || !clearOf(x,z,clearings,1.4)
-       || sceneryRiverbed(x,z,1.5)) return;
+   // Trees come from the shared forest layout, which the rules also use for concealment.
+   const village=layoutVillage ? {blueCastleRadius:VILLAGE_HALF_WIDTH+.2} : undefined;
+   for (const {x,z,size,style,distant} of forestTrees(map,backdropRadius,village)) {
      markPlant(x,z);
-     const scale=.72+rand()*.62;
-     const size=scale*(1+forest*(.18+.28*rand()));
-     if (distance<70) tree(x,z,size);
-     else distantTree(x,z,size);
-   },5.2);
+     if (distant) distantTree(x,z,size,style);
+     else tree(x,z,size,style);
+   }
    scatter(2.4,3,(x,z)=>{
      const {woodland,scrub}=cover(x,z);
      const canopy=T.MathUtils.smoothstep(woodland,.128,.274);
      const brush=T.MathUtils.smoothstep(scrub,.15,.28);
-     const forest=forestCover(borderDistanceAt(x,z),woodland,scrub);
+     const forest=forestFringe(borderDistanceAt(x,z),woodland,scrub);
      const amount=brush**2*(1-.5*canopy)+.24*forest*(1-forest);
      if (rand()>=amount || occupiedNear(x,z,1.65) || !clearOf(x,z,clearings,1) || sceneryRiverbed(x,z,1)) return;
      markPlant(x,z);
@@ -1827,7 +1749,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
    });
    const tufts=[];
-   const meadowFringe=36;
+   const meadowFringe=36, outline=battlefieldOutline(map,movementMargin(map));
    // Allow one distance-field texel for the sampled fog boundary.
    const meadowWidth=Math.max(...outline.map(({x})=>Math.abs(x)))+meadowFringe+3;
    const meadowDepth=Math.max(...outline.map(({z})=>Math.abs(z)))+meadowFringe+3;

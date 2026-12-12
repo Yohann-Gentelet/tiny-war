@@ -6,6 +6,7 @@ import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
 import {angleDifference, mountedHeadingError, mountedStep, mountedSubstep} from './mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from './column-path.js?v=movement2';
+import {ATTACK_REVEAL_TIME,enemySight,fogOfWar,teamView} from './visibility.js?v=fog1';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -15,6 +16,8 @@ import {
 } from './specializations.js?v=ai1';
 
 export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=ai1';
+export {ATTACK_REVEAL_TIME, canSee, concealed, FOREST_SPOT_RANGE, fogOfWar, lineOfSight, SIGHT_INTERVAL, SIGHT_RADIUS,
+  teamView, visibleEnemies} from './visibility.js?v=fog1';
 
 export {W,H,CASTLE_WIDTH,CASTLE_DEPTH};
 export const CASTLE_Z = H/2-4;
@@ -165,11 +168,21 @@ export function create({mapSeed,season}={}) {
   spawnWave(s);
   return s;
 }
-export function snapshot(game) {
+export function snapshot(game,viewer) {
   // Guests render physical positions and squad membership. Only the host needs ideal slots.
-  const orderRoutes=runtimeOrderRoutes(game);
-  const detours=activeDetours(game);
-  return {...game,squads:(game.squads??[]).map(({slots,...squad})=>squad),
+  let orderRoutes=runtimeOrderRoutes(game);
+  let detours=activeDetours(game);
+  let shown=game;
+  // A viewer receives only its own troops and the enemies its team sees, and only its own routes.
+  if (viewer!==undefined && fogOfWar(game)) {
+    shown=teamView(game,viewer);
+    const own=new Set(shown.squads.filter(squad=>squad.team===viewer).map(squad=>String(squad.id)));
+    const ownUnits=new Set(shown.units.filter(unit=>unit.team===viewer).map(unit=>unit.id));
+    orderRoutes=Object.fromEntries(Object.entries(orderRoutes).filter(([key])=>own.has(key)));
+    detours=Object.fromEntries(Object.entries(detours).filter(([key,detour])=>
+      detour.unit===undefined ? own.has(key) : ownUnits.has(detour.unit)));
+  }
+  return {...shown,squads:(shown.squads??[]).map(({slots,...squad})=>squad),
     ...(Object.keys(orderRoutes).length && {orderRoutes}),...(Object.keys(detours).length && {detours})};
 }
 export function upgradesRemaining(s,team) {
@@ -2330,8 +2343,9 @@ function defendCastles(s) {
     const z=castleZ(s,team), scale=castleScale(s.map);
     const width=s.map ? castleHalfWidth(s) : 0, depth=s.map ? castleHalfDepth(s) : 0;
     let target=null, nearest=castleBow.range**2;
+    const seen=enemySight(s,team);
     for (const unit of s.units) {
-      if (unit.team===team) continue;
+      if (unit.team===team || (seen && !seen.has(unit.id))) continue;
       const distance=Math.max(0,Math.abs(unit.x)-width)**2+Math.max(0,Math.abs(unit.z-z)-depth)**2;
       if (distance<=nearest) {target=unit;nearest=distance;}
     }
@@ -2614,10 +2628,13 @@ function enemyNearby(s,unit,range,nearby,anchor,escort,local,focus) {
   // An archer compares targets by effective distance: the ground distance less its elevation bonus,
   // squared with its sign so that targets brought inside zero still sort nearest first.
   const height=unit.type==='archer' && s.map?.relief ? groundHeight(s,unit) : null;
+  const seen=enemySight(s,unit.team);
   for (const enemy of nearby) {
     if (unit.team===enemy.team) continue;
     if (unit.militia && !anchor && !focus?.rally && Math.abs(enemy.x)>castleHalfWidth(s)+5) continue;
     let distance=(unit.x-enemy.x)**2+(unit.z-enemy.z)**2;
+    // Troops engage only enemies their team sees, except in melee contact.
+    if (seen && !seen.has(enemy.id) && distance>(radiusOf(unit)+radiusOf(enemy)+.15)**2) continue;
     if (height!==null) {
       const effective=Math.sqrt(distance)-heightRangeBonus(height-groundHeight(s,enemy));
       distance=effective*Math.abs(effective);
@@ -3429,6 +3446,7 @@ function fight(s,dt) {
       if (maneuver) moveTroop(s,u,maneuver,maneuver.reach,distanceLimit,moves);
       else if (u.hit===0 && roleCanAttack(u)) {
         u.hit=stats.interval;
+        if (foe && !wall && fogOfWar(s)) u.revealedUntil=s.time+ATTACK_REVEAL_TIME;
         if (u.type==='archer') {
           const falloff=foe?.type==='cavalry' && !wall ? archerAccuracy.cavalryFalloffPerTile : archerAccuracy.falloffPerTile;
           const missChance=(distance-lift-archerAccuracy.guaranteedRange)*falloff;

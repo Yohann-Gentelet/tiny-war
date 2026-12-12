@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ARCHER_ELEVATION, archer, archerReach, castleZ, create, elevationRangeBonus, groundHeight, snapshot, step} from '../dist/game.js';
+import {ARCHER_ELEVATION, archer, archerReach, castleZ, concealed, create, elevationRangeBonus, groundHeight, lineOfSight, snapshot, step} from '../dist/game.js';
 import {elevationPace, movementBounds, movementMargin, onBattlefield} from '../dist/terrain.js';
 
 const MAP_SEED=7;
@@ -32,7 +32,10 @@ function findPair(game,accept) {
     if (!open(from)) continue;
     for (const angle of directions) for (let distance=4;distance<=24;distance+=.5) {
       const to={x:x+Math.sin(angle)*distance,z:z+Math.cos(angle)*distance};
-      if (open(to) && accept(distance,elevationRangeBonus(game,from,to))) return {from,to,distance};
+      // Fog of war lets troops target only enemies their team sees, so both ends need a clear view.
+      const inView=lineOfSight(game.map,from,to) && lineOfSight(game.map,to,from)
+        && !concealed(game,from) && !concealed(game,to);
+      if (open(to) && inView && accept(distance,elevationRangeBonus(game,from,to))) return {from,to,distance};
     }
   }
   assert.fail('no matching terrain pair');
@@ -132,7 +135,9 @@ test('snapshots carry no elevation state and guests compute the same reach', () 
   firesOnFirstTick(game,from,to,true);
   const view=JSON.parse(JSON.stringify(snapshot(game)));
   assert.deepEqual(Object.keys(view).filter(key=>key!=='map').sort(),Object.keys(flatView).sort());
-  assert.deepEqual(Object.keys(view.units[0]).sort(),Object.keys(flatView.units[0]).sort());
+  // Fog of war adds its own attack-reveal timer on generated maps; nothing else may differ.
+  const fields=unit=>Object.keys(unit).filter(key=>key!=='revealedUntil').sort();
+  assert.deepEqual(fields(view.units[0]),fields(flatView.units[0]));
   assert.deepEqual(Object.keys(view.arrows[0]).sort(),Object.keys(flatView.arrows[0]).sort());
   assert.equal(archerReach(view,view.units[0],to),archerReach(game,game.units[0],to));
   assert.ok(archerReach(view,view.units[0],to)>archer.holdRange+2);

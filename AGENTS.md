@@ -15,6 +15,8 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 | `dist/game.js` | Authoritative rules, stats, recruitment, placement, movement, damage, upgrades and victory |
 | `dist/app.js` | UI actions, fixed simulation tick, host/guest commands, snapshots and rematches |
 | `dist/art.js` | Three.js models, pixelated battlefield, arrow rendering and pointer-to-world coordinates |
+| `dist/terrain.js` | Generated map outline, elevation, cliff paths and the forest layout shared by scenery and rules |
+| `dist/visibility.js` | Lines of sight, forest concealment and per-team views, re-exported by `game.js` |
 | `dist/weather.js`, `dist/weather-art.js`, `dist/precipitation.js` | Forecasts, round temperature, snow accumulation, visual transitions and precipitation particles |
 | `dist/village.js` | Troop cards, point balance, drag/drop and upgrade controls |
 | `dist/opponent.js` | Solo red player with Easy, Normal, Hard and Brutal profiles. Uses the same deployment, order and upgrade functions as human players |
@@ -86,6 +88,18 @@ At level 10, a squad contains 36 soldiers, 19 archers, or 27 riders. Heavy rider
   - `node tests/ai-balance.mjs duel hard+overwatch=true hard` overrides single profile fields to measure one behavior.
   - `node tests/ai-balance.mjs matchups --level 4` and `mixes SSSAA SSACC` run equal-cost field fights without castles or militia.
   - `--troop cavalry:cost=40,size=12,growth=1.5` tries other costs and squad sizes without editing `dist/game.js`.
+
+### Visibility
+
+Fog of war applies only to generated maps (`create({mapSeed})`, every real match). On the classic field (`create()`), every troop stays visible and the rules behave as before.
+
+- **Forests.** `forestTrees(map, radius)` in `terrain.js` plants the trees deterministically from the map. The renderer draws that layout, and `forestCanopy(map)` turns it into woods: 2-tile cells with at least three trunks within 3.5 tiles.
+- **Concealment.** A troop standing in woods is hidden from the other team. It shows when an enemy troop or building comes within 6 tiles (`FOREST_SPOT_RANGE`), or for 4 s after it attacks an enemy troop (`ATTACK_REVEAL_TIME`, stored as `unit.revealedUntil`).
+- **Lines of sight.** Any other enemy is seen when one of the team's troops or buildings is within sight range and the line between them is clear. Sight ranges (`SIGHT_RADIUS`) are 26 tiles for soldiers, 32 for archers and 30 for cavalry, 44 for the castle and 38 for an owned tower. A ridge blocks the view when the terrain rises above the straight line from the observer's eye (1.6 tiles above ground, 3.3 × castle scale for castles, 2.4 × tower scale for towers) to the target (1.1 tiles). Woods block the view, except for the observer's first 2 tiles and the last 3 tiles before a target that is not concealed. Troops at the edge of the woods therefore see out and can be seen once revealed.
+- **Pass.** The host recomputes both teams' sets every 0.2 s of match time. Troops are grouped into 2-tile cells, and terrain sight lines between cells are cached per map. `visibleEnemies(s, team)`, `canSee(s, team, unit)`, `concealed(s, unit)`, `lineOfSight(map, from, to)` and `teamView(s, team)` are exported from `game.js`. With about 340 troops, a pass costs about 0.5 ms (p99 1.7 ms) for both teams.
+- **Combat.** Troops acquire only enemies that their team sees. Melee contact (radii + 0.15 tiles) always counts. Castle bows also need the team to see their target. Attack and charge orders still steer toward the target squad, but they can strike its hidden members only in melee contact.
+- **Views and network.** The host draws `teamView(game, team)`: its own troops plus the enemies that blue sees. The squad list, hover tooltips and attack drops read the same view. The guest receives `snapshot(game, 1)`, which omits blue troops that red cannot see, blue squads with no visible member, and blue routes and detours. Arrows are still sent. Deltas drop a troop that becomes hidden and resend it in full when it reappears, in its id order. Guest playback interpolates only between snapshots that both contain a troop.
+- **AI.** `opponent.js` must read `visibleEnemies(game, 1)` or `teamView(game, 1)` rather than `game.units` so that it does not see hidden troops.
 
 ## Run and check a change
 
