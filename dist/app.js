@@ -1,7 +1,7 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=escort1';
+  previewFormationResize, elevationReachLimit} from './game.js?v=escort1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=escort1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=escort1';
@@ -1003,7 +1003,7 @@ function updateSquadTooltip() {
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
-  let marchSpeed=Infinity, minRange=Infinity, maxRange=0;
+  let marchSpeed=Infinity, minRange=Infinity, maxRange=0, highGround=0;
   for (const unit of members) {
     const level=unit.level??1;
     const stats=specializedTroopStats(unit,troopStats(type,level));
@@ -1017,6 +1017,7 @@ function updateSquadTooltip() {
       const range=holding ? stats.holdRange : stats.range;
       minRange=Math.min(minRange,range);
       maxRange=Math.max(maxRange,range);
+      highGround=Math.max(highGround,elevationReachLimit(view,unit));
     }
   }
   const span=(min,max)=>min===max ? min : `${min}–${max}`;
@@ -1024,7 +1025,9 @@ function updateSquadTooltip() {
   const actualSpeed=measureSquadSpeed(rallySquadKey(hovered),members);
   const values={
     count:String(members.length),
-    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles` : undefined,
+    // The most a squad can gain on lower ground from where it stands, so players see the hill's value.
+    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles`
+      +(highGround>=.1 ? ` (+${Number(highGround.toFixed(1))} downhill)` : '') : undefined,
     maxSpeed:speedStat(marchSpeed*(formation?.speed??1)),
     actualSpeed:actualSpeed===null ? '—' : speedStat(actualSpeed)
   };
