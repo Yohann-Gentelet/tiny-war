@@ -40,6 +40,7 @@ export function createOpponent() {
 const artEntry=`
 import {battlefield as createBattlefield} from './__dev-art.js';
 import {withHitboxes} from '/dev/admin/hitboxes.js';
+export * from './__dev-art.js';
 export function battlefield(canvas,layout) {
   return withHitboxes(canvas,createBattlefield(canvas,layout));
 }
@@ -53,6 +54,8 @@ function replaceRequired(source,before,after) {
 export function developmentGame(source) {
   source=source.replaceAll('\r\n','\n');
   for (const [before,after] of [
+    ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
+    ['  spawnWave(s);\n  return s;', '  return s;'],
     ['house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house)', 'house.level>0 && (s.devUnlimited?.[team] || s.recruitPoints[team]+timeTolerance>=squadCost(type,house))'],
     ['else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));', 'else if (!s.devUnlimited?.[team]) s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));'],
     ['s.recruitPoints[team]+=dt*RECRUIT_RATE;', 's.recruitPoints[team]+=dt*RECRUIT_RATE*(s.devPointMultiplier??1);'],
@@ -117,16 +120,16 @@ export function developmentApp(source) {
   source=replaceRequired(source,'for (const tower of game.towers) {\n    const button=towerButtons[tower.id];',
     'for (const tower of game.towers) {\n    const towersLocked=!towersUnlocked(game,tower);\n    const button=towerButtons[tower.id];');
   source=replaceRequired(source,"name+' · Unlocks in '+unlockTime", "name+' · Locked'");
-  source=replaceRequired(source,'const canDeploy = () => playing() && !menu.open && game.winner===null;',
-    'const canDeploy = () => playing() && !menu.open && game.winner===null && !isAIControlled(controlledTeam);');
+  source=replaceRequired(source,'const canDeploy = () => playing() && !mapLoading && !menu.open && game.winner===null;',
+    'const canDeploy = () => playing() && !mapLoading && !menu.open && game.winner===null && !isAIControlled(controlledTeam);');
   source=replaceRequired(source,"if (!playing()) return 'Open the match menu to play.';",
     "if (!playing()) return 'Open the match menu to play.';\n  if (isAIControlled(controlledTeam)) return 'Spectating · AI vs AI';");
   source=replaceRequired(source,'selected,playing() && game.winner===null);',
     'selected,playing() && game.winner===null && !isAIControlled(controlledTeam));');
   source=replaceRequired(source,'async function start() {','async function start() {\n  roomConnecting=true;');
   source=replaceRequired(source,'function disconnected(reason) {','function disconnected(reason) {\n  roomConnecting=false;');
-  source=replaceRequired(source,"dialog('Match menu', 'You command the ' + names[team].toLowerCase() + ' castle.');",
-    "dialog('Match menu', isAIControlled(controlledTeam) ? 'Both castles are controlled by AI.' : 'You command the ' + names[team].toLowerCase() + ' castle.');");
+  source=replaceRequired(source,"dialog('Match menu');",
+    "dialog('Match menu', isAIControlled(controlledTeam) ? 'AI vs AI' : names[team] + ' castle');");
   source=replaceRequired(source,'const squadActions = {',
     "const squadActions = {\n  devDelete: {label:'Supprimer cette escouade', icon:'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 10v7 M14 10v7'},");
   source=replaceRequired(source,"if (linked.length>1) options.push('ungroup');",
@@ -157,14 +160,14 @@ export function developmentApp(source) {
   return `import {bindControlledTeam, bindMatchControls, isAIControlled, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
 bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
-  canStartSolo: () => Boolean(renderer) && !roomConnecting && !ready && !disconnectReason,
+  canStartSolo: () => !mapLoading && !roomConnecting && !ready && !disconnectReason,
   startSolo,
   restart() {
     if (ready) restartDuel();
     else if (opponent) startSolo();
-    else reset();
+    else loadMap(reset);
   },
-  update() { if (ready) sendState(); }
+  update() { if (ready && !prepareMap) sendState(); }
 });
 `+body;
 }
