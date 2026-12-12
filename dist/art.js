@@ -1,7 +1,6 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {isCrowdFormation} from './formations.js?v=catapult3';
 import {PIKE_SETUP} from './specializations.js?v=catapult3';
 import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=catapult3';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=ai1';
@@ -2976,55 +2975,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  const arrowMeshes = new Map();
  const stoneMeshes = new Map();
- let outlinePositions=new Float32Array(4*6*6);
- const outlineGeometry=new T.BufferGeometry();
- outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
- const outline=new T.LineSegments(outlineGeometry,new T.LineBasicMaterial({color:0xffe19b}));
- outline.frustumCulled=false;
- arena.add(outline);
- function drawInspection(selection,units) {
-   outline.visible=Boolean(selection?.length);
-   if (!outline.visible) return;
-   const bounds=new Map(selection.map(squad=>[squad.id,[Infinity,-Infinity,Infinity,-Infinity]]));
-   for (const {squad,x,z} of units) {
-     const box=bounds.get(squad);
-     if (!box) continue;
-     box[0]=Math.min(box[0],x);
-     box[1]=Math.max(box[1],x);
-     box[2]=Math.min(box[2],z);
-     box[3]=Math.max(box[3],z);
-   }
-   const positions=[];
-   for (const squad of selection) {
-     const [minX,maxX,minZ,maxZ]=bounds.get(squad.id);
-     if (minX===Infinity) continue;
-     const margin=troops[squad.type].radius+.25;
-     const left=minX-margin, right=maxX+margin, near=minZ-margin, far=maxZ+margin;
-     const corners=[[left,near],[right,near],[right,far],[left,far]];
-     const segments=squad.reforming ? 6 : !isCrowdFormation(squad.formation) && !squad.cohesive ? 2 : 1;
-     for (const [i,[x,z]] of corners.entries()) {
-       const [endX,endZ]=corners[(i+1)%4], dx=endX-x, dz=endZ-z;
-       for (let j=0;j<segments;j++) {
-         const start=j/segments, end=(j+(segments===1 ? 1 : .55))/segments;
-         const from={x:x+dx*start,z:z+dz*start}, to={x:x+dx*end,z:z+dz*end};
-         let px=from.x, pz=from.z, py=groundY(px,pz)+.24;
-         groundPath(from,to,(x,z)=>{
-           const y=groundY(x,z)+.24;
-           positions.push(px,py,pz,x,y,z);
-           px=x; py=y; pz=z;
-         });
-       }
-     }
-   }
-   if (positions.length>outlinePositions.length) {
-     outlineGeometry.dispose();
-     outlinePositions=new Float32Array(2*positions.length);
-     outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
-   }
-   outlinePositions.set(positions);
-   outlineGeometry.setDrawRange(0,positions.length/3);
-   outlineGeometry.attributes.position.needsUpdate=true;
- }
  function drawArrows(s) {
    const active = new Set();
    for (const a of s.arrows ?? []) {
@@ -3365,7 +3315,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const outlined=drawTroops(s,side,preview,selection,changed,now);
    drawArrows(s);
    drawStones(s.stones,troopAnimationTime);
-   drawInspection(selection,s.units);
    const walls=s.barricades?.length??0;
    const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
    const timeRewound=s.time<shadowTime;

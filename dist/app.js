@@ -5,7 +5,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult3';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=riverbanks2';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=riverbanks2-selection2';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult3';
@@ -795,6 +795,14 @@ function fieldClick(e) {
     }
     return;
   }
+  const unit=friendlySquadAt(e);
+  if (unit) {
+    selectedSquads=[unit.squad];
+    selected=null;
+    clearAim();
+    noteUntil=0;
+    return;
+  }
   if ((e.pointerType || boardPointerType)==='touch' && selected) {
     aim=pointAt(e);
     touchAim=Boolean(aim);
@@ -1258,7 +1266,8 @@ function finishGesture(e) {
   else if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints,reposition}=gesture;
     const point=unit ? pointAt(e) : null;
-    suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
+    const blocksDeployment=unit && (unit.militia || !Number.isSafeInteger(unit.squad));
+    suppressClick=Boolean(moved || (blocksDeployment && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
     if (moved && box) selectInBox(e);
     else if (moved && unit) moveSquad(unit,e,waypoints,reposition);
   } else if (gesture.turn && e.button===2 && canDeploy()) {
