@@ -72,11 +72,16 @@ export function createStateReceiver() {
           || !Array.isArray(message.removed) || !Array.isArray(message.changed) || !Array.isArray(message.unset)) return;
         for (const id of message.removed) units.delete(id);
         // The simulation appends new ids and preserves the order of surviving units.
+        // A troop that comes back into sight keeps its place, which follows its id.
+        let last=-Infinity, returned=false;
+        for (const id of units.keys()) last=Math.max(last,id);
         for (const [id,patch,unset] of message.changed) {
+          if (!units.has(id) && id<last) returned=true;
           const unit={...units.get(id),...patch};
           for (const key of unset??[]) delete unit[key];
           units.set(id,unit);
         }
+        if (returned) units=new Map([...units].sort(([a],[b])=>a-b));
         state={...state,...message.set,units:[...units.values()]};
         for (const key of message.unset) delete state[key];
       }

@@ -6,6 +6,39 @@ export async function request(path, method='GET', key, body) {
   return result;
 }
 
+// A data channel message has a size limit, which a large battlefield state exceeds.
+// Longer texts travel as numbered parts: '#serial/index/count:' followed by the slice.
+export const MESSAGE_PART = 32000;
+let partSerial = 0;
+export function messageParts(text, size=MESSAGE_PART) {
+  if (text.length <= size) return [text];
+  const count = Math.ceil(text.length/size), serial = ++partSerial, parts = [];
+  for (let index=0;index<count;index++) parts.push(`#${serial}/${index}/${count}:`+text.slice(index*size,(index+1)*size));
+  return parts;
+}
+export function messageReader() {
+  let serial, count, received = [];
+  return data => {
+    if (data[0] !== '#') return data;
+    const header = /^#(\d+)\/(\d+)\/(\d+):/.exec(data);
+    if (!header) throw Error('Invalid message part.');
+    const index = Number(header[2]);
+    // Parts arrive in order on a reliable channel. A new serial replaces an unfinished text.
+    if (header[1] !== serial || Number(header[3]) !== count) {
+      serial = header[1];
+      count = Number(header[3]);
+      received = [];
+    }
+    if (index !== received.length || index >= count) throw Error('Invalid message part.');
+    received.push(data.slice(header[0].length));
+    if (received.length < count) return null;
+    const text = received.join('');
+    serial = undefined;
+    received = [];
+    return text;
+  };
+}
+
 // The mailbox carries only connection descriptions and ICE candidates.
 export async function connect(room, onOpen, onMessage, onClose) {
   const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
@@ -29,9 +62,18 @@ export async function connect(room, onOpen, onMessage, onClose) {
     channel = dc;
     dc.onopen = () => {
       connected = true;
-      onOpen(msg => {if (dc.readyState === 'open') dc.send(JSON.stringify(msg));});
+      onOpen(msg => {
+        if (dc.readyState !== 'open') return;
+        for (const part of messageParts(JSON.stringify(msg))) dc.send(part);
+      });
     };
-    dc.onmessage = e => {try {onMessage(JSON.parse(e.data));} catch {stop('Invalid game update.');}};
+    const read = messageReader();
+    dc.onmessage = e => {
+      try {
+        const text = read(e.data);
+        if (text !== null) onMessage(JSON.parse(text));
+      } catch {stop('Invalid game update.');}
+    };
     dc.onclose = () => stop('Your opponent disconnected.');
   }
   let connectionStarted = room.team === 1 ? Date.now() : null;

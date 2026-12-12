@@ -9,36 +9,26 @@ function randomNoise(seed) {
   };
 }
 
-function gusts(noise,seconds,follow) {
-  let gust=0, next=0, target=0;
-  return time=>{
-    if (time>=next) {
-      target=noise();
-      next=time+seconds*(1+.65*noise());
-    }
-    gust+=follow*(target-gust);
-    return gust;
-  };
-}
-
-function wind(seed) {
-  const noise=randomNoise(seed);
+// Each bed fills its samples in one loop. Filter state kept in a closure would be boxed on every write.
+function wind(noise,samples) {
   // Filtered turbulence with irregular gusts, following Lyons, Hart and Raspet (2021).
-  const gust=gusts(noise,3.8,.000064);
-  let low=0, mid=0;
-  return time=>{
-    const sample=noise();
+  let low=0, mid=0, gust=0, nextGust=0, target=0;
+  for (let frame=0;frame<samples.length;frame++) {
+    const time=frame/sampleRate, sample=noise();
     low+=.032*(sample-low);
     mid+=.13*(sample-mid);
-    const flow=gust(time);
-    return (.58+.18*flow)*(2.45*low+(.77+.27*flow)*(mid-low)+.026*(sample-mid));
-  };
+    if (time>=nextGust) {
+      target=noise();
+      nextGust=time+3.8*(1+.65*noise());
+    }
+    gust+=.000064*(target-gust);
+    samples[frame]=(.58+.18*gust)*(2.45*low+(.77+.27*gust)*(mid-low)+.026*(sample-mid));
+  }
 }
 
-function rain(seed) {
-  const noise=randomNoise(seed);
+function rain(noise,samples) {
   let low=0, high=0, impact=0, splash=0;
-  return ()=>{
+  for (let frame=0;frame<samples.length;frame++) {
     const sample=noise();
     low+=.13*(sample-low);
     high+=.54*(sample-high);
@@ -50,14 +40,13 @@ function rain(seed) {
     }
     impact*=.88;
     splash*=.983;
-    return .17*low+(.86+splash)*(high-low)+(.17+impact)*(sample-high);
-  };
+    samples[frame]=.17*low+(.86+splash)*(high-low)+(.17+impact)*(sample-high);
+  }
 }
 
-function leaves(seed) {
-  const noise=randomNoise(seed);
+function leaves(noise,samples) {
   let low=0, mid=0, high=0, flutter=0;
-  return ()=>{
+  for (let frame=0;frame<samples.length;frame++) {
     const sample=noise();
     // Komatsu et al. measured a stable 100 Hz to 1 kHz band across six kinds of trees.
     low+=.028*(sample-low);
@@ -65,15 +54,14 @@ function leaves(seed) {
     high+=.53*(sample-high);
     flutter+=.0025*(sample-flutter);
     // Keep fine leaf flutter in the texture. The moving wind field sets the larger swells.
-    return (.63+.85*flutter)*(1.64*(mid-low)+.75*(high-mid)+.25*(sample-high));
-  };
+    samples[frame]=(.63+.85*flutter)*(1.64*(mid-low)+.75*(high-mid)+.25*(sample-high));
+  }
 }
 
-function river(seed) {
-  const noise=randomNoise(seed);
+function river(noise,samples) {
   let low=0, mid=0, ripple=0, phase=0, pitch=0, rippleStart=0, nextRipple=0;
-  return time=>{
-    const sample=noise();
+  for (let frame=0;frame<samples.length;frame++) {
+    const time=frame/sampleRate, sample=noise();
     low+=.048*(sample-low);
     mid+=.23*(sample-mid);
     // Let each soft ripple rise and fall over a steady flow.
@@ -89,20 +77,23 @@ function river(seed) {
     const age=time-rippleStart;
     const surface=ripple*Math.min(1,age/.025)*Math.sin(phase);
     ripple*=.9992;
-    return .66*low+.34*(mid-low)+.024*(sample-mid)+surface;
-  };
+    samples[frame]=.66*low+.34*(mid-low)+.024*(sample-mid)+surface;
+  }
 }
 
-function loop(context,seconds,channels,sampler,seed,fadeSeconds=loopFadeSeconds) {
+function loop(context,seconds,channels,synthesize,seed,fadeSeconds=loopFadeSeconds) {
   const frames=seconds*sampleRate, fade=Math.round(fadeSeconds*sampleRate);
   const buffer=context.createBuffer(channels,frames,sampleRate);
+  // The tail past the end keeps full precision until it is mixed into the start.
+  const samples=new Float64Array(frames+fade);
   for (let channel=0;channel<channels;channel++) {
-    const sample=sampler(seed+channel*3203), data=buffer.getChannelData(channel);
-    for (let frame=0;frame<frames;frame++) data[frame]=sample(frame/sampleRate);
+    const data=buffer.getChannelData(channel);
+    synthesize(randomNoise(seed+channel*3203),samples);
+    data.set(samples.subarray(0,frames));
     // Continue the noise past the end and crossfade that tail into the start of the loop.
     for (let frame=0;frame<fade;frame++) {
       const angle=Math.PI/2*frame/(fade-1);
-      data[frame]=sample((frames+frame)/sampleRate)*Math.cos(angle)+data[frame]*Math.sin(angle);
+      data[frame]=samples[frames+frame]*Math.cos(angle)+data[frame]*Math.sin(angle);
     }
   }
   return buffer;

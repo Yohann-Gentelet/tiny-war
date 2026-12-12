@@ -1,6 +1,7 @@
-import {troopStats} from './game.js?v=walkable-fog1';
+import {troopStats} from './game.js?v=ai1';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=village-life1';
+import {AI_DIFFICULTIES} from './opponent.js?v=ai1';
+import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=ai1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});
 const pinSprites={
@@ -64,7 +65,7 @@ function pinSprite(id) {
   return icon;
 }
 
-export function createHomeVillage(root,store,{onSolo,onDuel,onSettings}) {
+export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficulty,onDifficulty}) {
   const title=root.querySelector('#home-building-title');
   const content=root.querySelector('#home-building-content');
   const marks=root.querySelector('#home-marks');
@@ -207,6 +208,23 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings}) {
     switch (selected) {
       case 'castle':
         add(action('Solo battle',onSolo,{primary:true}));
+        if (difficulty) {
+          const current=difficulty();
+          const levels=node('div','','home-difficulty');
+          levels.setAttribute('role','group');
+          levels.setAttribute('aria-label','Solo opponent');
+          for (const [id,{label}] of Object.entries(AI_DIFFICULTIES)) {
+            const button=action(label,()=>{
+              onDifficulty(id);
+              render();
+              content.querySelector(`[data-difficulty="${id}"]`)?.focus();
+            });
+            button.dataset.difficulty=id;
+            button.setAttribute('aria-pressed',String(id===current));
+            levels.append(button);
+          }
+          add(levels,node('p',AI_DIFFICULTIES[current].description,'home-difficulty-note'));
+        }
         add(action('Create duel',onDuel,{disabled:!window.RTCPeerConnection}));
         if (profile.lodgeLevel===2) {
           const supplies=action(`Solo supplies · +${SOLO_SUPPLIES} pts`,()=>change('supplies'));
@@ -255,13 +273,19 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings}) {
     currentView=villageView(now,store.profile,drillTime);
     renderer.drawVillage(currentView);
     updateActivity();
-    for (const [id,{x,depth,height}] of locations) {
+    // Project every pin before moving any, and leave unmoved pins alone. A style
+    // write between projections makes each canvas size read recompute the layout.
+    const points=locations.map(([,{x,depth,height}])=>{
       const position=villagePosition(currentView.map,x,depth,height);
-      const button=buttons[id], point=renderer.project(position.x,position.z,position.y);
-      button.hidden=!point;
+      return renderer.project(position.x,position.z,position.y);
+    });
+    for (const [index,[id]] of locations.entries()) {
+      const button=buttons[id], point=points[index];
+      if (button.hidden!==!point) button.hidden=!point;
       if (!point) continue;
-      button.style.left=Math.round(point.x)+'px';
-      button.style.top=Math.round(point.y)+'px';
+      const left=Math.round(point.x)+'px', top=Math.round(point.y)+'px';
+      if (button.style.left!==left) button.style.left=left;
+      if (button.style.top!==top) button.style.top=top;
     }
   }
 

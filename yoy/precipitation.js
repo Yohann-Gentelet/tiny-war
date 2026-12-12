@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=walkable-fog1';
+import {MAX_TERRAIN_HEIGHT} from './terrain.js?v=ai1';
 
 const maxDrops=4600, maxImpacts=480;
 const stormDensityIncrease=.65;
@@ -13,6 +13,38 @@ const nightRainColor=new T.Color(0x0b1528);
 export function precipitationSurfaces() {
   const rows=new Map();
   let terrain;
+  // Drops query the cells every frame, while tops change only with the scenery.
+  // Index the cells in a flat grid, rebuilt on the first query after a change.
+  let cells, cellHighest, firstRow, firstColumn, rowCount, columnCount;
+  function indexCells() {
+    let lastRow=-Infinity, lastColumn=-Infinity;
+    firstRow=firstColumn=Infinity;
+    for (const [row,columns] of rows) {
+      firstRow=Math.min(firstRow,row);
+      lastRow=Math.max(lastRow,row);
+      for (const column of columns.keys()) {
+        firstColumn=Math.min(firstColumn,column);
+        lastColumn=Math.max(lastColumn,column);
+      }
+    }
+    rowCount=Math.max(0,lastRow-firstRow+1);
+    columnCount=Math.max(0,lastColumn-firstColumn+1);
+    cells=new Array(rowCount*columnCount);
+    // Empty cells keep NaN, which no height reaches.
+    cellHighest=new Float64Array(cells.length).fill(NaN);
+    for (const [row,columns] of rows) for (const [column,tops] of columns) {
+      const cell=(row-firstRow)*columnCount+column-firstColumn;
+      let highest=-Infinity;
+      for (const top of tops) if (top.y>highest) highest=top.y;
+      cells[cell]=tops;
+      cellHighest[cell]=highest;
+    }
+  }
+  function cellAt(x,z) {
+    if (!cells) indexCells();
+    const row=Math.floor(z/cellSize)-firstRow, column=Math.floor(x/cellSize)-firstColumn;
+    return row>=0 && row<rowCount && column>=0 && column<columnCount ? row*columnCount+column : -1;
+  }
   const waterAt=(x,z)=>terrain?.river?.depthAt(x,z)>0 ? terrain.river.level : -Infinity;
   return {
     highest:0,
@@ -21,6 +53,7 @@ export function precipitationSurfaces() {
       terrain=surface;
       this.highest=terrain ? MAX_TERRAIN_HEIGHT : 0;
       rows.clear();
+      cells=null;
     },
     add(x,y,z,width,depth,cosine=1,sine=0) {
       const halfWidth=width/2, halfDepth=depth/2;
@@ -29,6 +62,7 @@ export function precipitationSurfaces() {
       const spanZ=Math.abs(sine)*halfWidth+Math.abs(cosine)*halfDepth;
       const top={x:centerX,y,z:centerZ,halfWidth,halfDepth,cosine,sine};
       this.highest=Math.max(this.highest,y);
+      cells=null;
       const right=Math.floor((centerX+spanX)/cellSize);
       for (let row=Math.floor((centerZ-spanZ)/cellSize);row<=Math.floor((centerZ+spanZ)/cellSize);row++) {
         if (!rows.has(row)) rows.set(row,new Map());
@@ -42,7 +76,7 @@ export function precipitationSurfaces() {
     heightAt(x,z,includeWater=false) {
       let height=terrain?.heightAt(x,z)??0;
       if (includeWater && terrain?.river?.level>height) height=Math.max(height,waterAt(x,z));
-      const tops=rows.get(Math.floor(z/cellSize))?.get(Math.floor(x/cellSize));
+      const cell=cellAt(x,z), tops=cell<0 ? undefined : cells[cell];
       if (!tops) return height;
       for (const top of tops) {
         if (top.y<=height) continue;
@@ -51,6 +85,22 @@ export function precipitationSurfaces() {
           Math.abs(dx*top.sine+dz*top.cosine)<=top.halfDepth) height=top.y;
       }
       return height;
+    },
+    // Whether the surface under a point reaches y. Falling drops test this every
+    // frame, and most of them are above every top in their cell.
+    reaches(x,y,z,includeWater=false) {
+      let height=terrain?.heightAt(x,z)??0;
+      if (includeWater && terrain?.river?.level>height) height=Math.max(height,waterAt(x,z));
+      if (y<=height) return true;
+      const cell=cellAt(x,z);
+      if (cell<0 || !(y<=cellHighest[cell])) return false;
+      for (const top of cells[cell]) {
+        if (!(y<=top.y)) continue;
+        const dx=x-top.x, dz=z-top.z;
+        if (Math.abs(dx*top.cosine-dz*top.sine)<=top.halfWidth &&
+          Math.abs(dx*top.sine+dz*top.cosine)<=top.halfDepth) return true;
+      }
+      return false;
     }
   };
 }
@@ -204,8 +254,7 @@ function createShower(scene,surfaces,isRain) {
         const speed=drop.speed+(55-drop.speed)*.9*storm;
         const dx=wind*fallTime, dz=depthDrift*fallTime, fall=speed*fallTime;
         const x=drop.x+dx, y=drop.y-fall, z=drop.z+dz;
-        const floor=y<=surfaces.highest ? floorAt(x,z) : -Infinity;
-        if (y<=floor) {
+        if (y<=surfaces.highest && surfaces.reaches(x,y,z,!isRain)) {
           if (i%3===0) {
             // Find the contact along the drop's path on sloped terrain and roof edges.
             let before=0, after=1;

@@ -1,28 +1,39 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=walkable-fog1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=river-mounted1';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=formation-cohesion1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=walkable-fog1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=camera-projection1';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=wind-waves1-stereo-pan1-arrow-whistle2-river-audio1';
+  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=ai1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=ai1';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=ai1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=ai1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=medieval-ui1';
-import {connect, request} from './peer.js?v=rooms1';
-import {createOpponent} from './opponent.js?v=walkable-fog1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=ai1';
+import {connect, request} from './peer.js?v=optimization2';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=ai1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
-import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
-import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=walkable-fog1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=medieval-ui1';
+import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
+import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=ai1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=ai1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
 const homeRoot=el('home-village'), battleRoot=el('battle');
 const villageStore=createVillageStore();
+const difficultyKey='tiny-war-ai-difficulty';
+let soloDifficulty=DEFAULT_DIFFICULTY;
+try {
+  const saved=localStorage.getItem(difficultyKey);
+  if (Object.hasOwn(AI_DIFFICULTIES,saved)) soloDifficulty=saved;
+} catch { /* The choice lasts for this page only. */ }
 const home=createHomeVillage(homeRoot,villageStore,{
   onSolo:()=>startSolo(), onDuel:openDuel,
-  onSettings:()=>settings.showModal()
+  onSettings:()=>settings.showModal(),
+  difficulty:()=>soloDifficulty,
+  onDifficulty:choice=>{
+    soloDifficulty=choice;
+    try { localStorage.setItem(difficultyKey,choice); } catch { /* Kept for this page only. */ }
+  }
 });
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
 const menuStatus=el('mdesc');
@@ -382,7 +393,7 @@ function startSolo(onStart) {
     villageSolo=!onStart;
     soloPreparation=villageSolo && villageStore.profile.supplies;
     if (soloPreparation) game.recruitPoints[0]+=SOLO_SUPPLIES;
-    opponent = createOpponent();
+    opponent = createOpponent(1,{difficulty:soloDifficulty});
     onStart?.();
   });
   menu.close();
@@ -510,8 +521,9 @@ function result() {
     villageStore.update(profile=>recordVillageBattle(profile,outcome,{solo:villageSolo,prepared:soloPreparation}));
   }
   if (opponent) {
+    const level=AI_DIFFICULTIES[opponent.difficulty]?.label;
     dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'Victory' : 'Defeat',
-      villageSolo ? '+1 service mark' : '');
+      [level && `${level} opponent`, villageSolo && '+1 service mark'].filter(Boolean).join(' · '));
     action('Rematch', startSolo);
     action('Village',showVillage);
     return;
@@ -578,7 +590,8 @@ function receive(msg) {
   }
 }
 function sendState() {
-  send(stateSender.update(round,snapshot(game)));
+  // The guest plays red and receives only what red sees.
+  send(stateSender.update(round,snapshot(game,1)));
 }
 function pointAt(e) {
   return document.elementFromPoint(e.clientX,e.clientY)===board ? renderer.point(e) : null;
@@ -665,7 +678,7 @@ function updateSquadWheel(squad,record) {
   squadWheel.style.top=Math.max(yMargin,Math.min(point.y,board.clientHeight-yMargin))+'px';
   squadWheel.style.setProperty('--wheel-radius',radius+'px');
   for (const [id,button] of Object.entries(squadButtons)) {
-    button.hidden=!options.includes(id);
+    setHidden(button,!options.includes(id));
     button.disabled=Boolean(squadSelection.pending);
     if (squadActions[id].shape) button.setAttribute('aria-pressed',String(record.formation===id));
   }
@@ -840,8 +853,8 @@ for (const [id,button] of Object.entries(towerButtons)) {
 }
 function updateDeployment(preview) {
   const visible=Boolean(selected && canDeploy() && !managingSquads && !squadSelection);
-  archerStance.hidden=!visible || selected!=='archer';
-  confirmDeploy.hidden=!(visible && touchAim);
+  setHidden(archerStance,!visible || selected!=='archer');
+  setHidden(confirmDeploy,!(visible && touchAim));
   confirmDeploy.disabled=!preview.positions;
 }
 function setArcherStance(hold) {
@@ -868,25 +881,26 @@ function selectedAllies() {
 }
 
 function updateSquadOrders() {
-  squadOrders.hidden=!managingSquads;
+  setHidden(squadOrders,!managingSquads);
   if (!managingSquads && !selectedSquads.length) return [];
-  const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
+  // Enemy squads appear only while their team is seen.
+  const byId=new Map(view.squads.map(squad=>[squad.id,squad]));
   selectedSquads=selectedSquads.filter(id=>byId.has(id));
   const selection=selectedSquads.map(id=>byId.get(id));
   const allOwn=selection.every(group=>group.team===team);
   const linked=allOwn ? selection.map(group=>movementSquads(game,team,group.id)) : [];
   const sameBattalion=Boolean(linked[0]?.length && selection.every(group=>linked[0].includes(group.id)));
   const enabled=canDeploy();
-  mergeAll.hidden=selection.length<2;
+  setHidden(mergeAll,selection.length<2);
   mergeAll.disabled=!enabled || Boolean(mergeSelectionIssue(game,team,selection));
-  linkSelected.hidden=!allOwn || selection.length<2 || sameBattalion;
-  unlinkSelected.hidden=!linked.some(ids=>ids.length);
+  setHidden(linkSelected,!allOwn || selection.length<2 || sameBattalion);
+  setHidden(unlinkSelected,!linked.some(ids=>ids.length));
   linkSelected.disabled=unlinkSelected.disabled=!enabled;
   if (!managingSquads) return selection;
   const squad=selection.length===1 ? selection[0] : null;
   const own=squad?.team===team;
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
-  const list=game.squads.map(group=>[group.id,squadLabel(group)]);
+  const list=view.squads.map(group=>[group.id,squadLabel(group)]);
   const chargeLabels={preparing:'Preparing charge',accelerating:'Building momentum',charging:'Charging',
     melee:'Charge impact · In combat',recovering:'Recovering from charge'};
   const state=squad && (chargeLabels[squad.chargePhase]??(squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
@@ -933,14 +947,14 @@ function updateFieldSquadActions(selection) {
   const canMerge=selection.length>1 && !mergeAll.disabled;
   const canLink=selection.length>1 && !linkSelected.hidden && !linkSelected.disabled;
   if (!renderer || !selectionBox.hidden || squadSelection || (!canMerge && !canLink)) {
-    fieldSquadActions.hidden=true;
+    setHidden(fieldSquadActions,true);
     return;
   }
   const ids=new Set(selection.map(squad=>squad.id));
   const points=view.units.filter(unit=>ids.has(unit.squad))
     .map(unit=>renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8)).filter(Boolean);
   if (!points.length) {
-    fieldSquadActions.hidden=true;
+    setHidden(fieldSquadActions,true);
     return;
   }
   const xs=points.map(point=>point.x);
@@ -949,8 +963,8 @@ function updateFieldSquadActions(selection) {
   const margin=canMerge && canLink ? 72 : 36;
   fieldSquadActions.style.left=Math.max(margin,Math.min(x,board.clientWidth-margin))+'px';
   fieldSquadActions.style.top=Math.max(44,y-8)+'px';
-  mergeField.hidden=!canMerge;
-  linkField.hidden=!canLink;
+  setHidden(mergeField,!canMerge);
+  setHidden(linkField,!canLink);
   fieldSquadActions.hidden=false;
 }
 
@@ -984,7 +998,7 @@ function troopRoleName(type,role) {
 }
 function updateSquadTooltip() {
   if (!hoverPointer || menu.open || squadSelection || !view.units.length) {
-    tooltip.hidden=true;
+    setHidden(tooltip,true);
     squadMotion=null;
     return;
   }
@@ -992,7 +1006,7 @@ function updateSquadTooltip() {
   const x=hoverPointer.clientX-bounds.left, y=hoverPointer.clientY-bounds.top;
   const hovered=x>=0 && y>=0 && x<bounds.width && y<bounds.height
     ? renderer.troopAt(hoverPointer,bounds,view.units) : null;
-  tooltip.hidden=!(hovered?.hp>0);
+  setHidden(tooltip,!(hovered?.hp>0));
   if (tooltip.hidden) {
     squadMotion=null;
     return;
@@ -1003,7 +1017,7 @@ function updateSquadTooltip() {
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
-  let marchSpeed=Infinity, minRange=Infinity, maxRange=0;
+  let marchSpeed=Infinity, minRange=Infinity, maxRange=0, highGround=0;
   for (const unit of members) {
     const level=unit.level??1;
     const stats=specializedTroopStats(unit,troopStats(type,level));
@@ -1017,6 +1031,7 @@ function updateSquadTooltip() {
       const range=holding ? stats.holdRange : stats.range;
       minRange=Math.min(minRange,range);
       maxRange=Math.max(maxRange,range);
+      highGround=Math.max(highGround,elevationReachLimit(view,unit));
     }
   }
   const span=(min,max)=>min===max ? min : `${min}–${max}`;
@@ -1024,14 +1039,16 @@ function updateSquadTooltip() {
   const actualSpeed=measureSquadSpeed(rallySquadKey(hovered),members);
   const values={
     count:String(members.length),
-    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles` : undefined,
+    // The most a squad can gain on lower ground from where it stands, so players see the hill's value.
+    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles`
+      +(highGround>=.1 ? ` (+${Number(highGround.toFixed(1))} downhill)` : '') : undefined,
     maxSpeed:speedStat(marchSpeed*(formation?.speed??1)),
     actualSpeed:actualSpeed===null ? '—' : speedStat(actualSpeed)
   };
   const role=members.every(unit=>unit.role===hovered.role) ? hovered.role : undefined;
   const title=hovered.militia ? 'Militia wave' : troopRoleName(type,role);
   const showComposition=Boolean(squad?.fromMerge || composition.size>1);
-  squadComposition.hidden=!showComposition;
+  setHidden(squadComposition,!showComposition);
   if (showComposition) {
     const groups=[...composition.values()].sort((a,b)=>a.name.localeCompare(b.name) || a.level-b.level);
     setLabel(squadComposition,groups.map(({name,level,count})=>`${count} ${name} · Lv ${level}`).join('\n'));
@@ -1383,15 +1400,24 @@ el('options').onclick = () => {
   action('Village',opponent ? showVillage : ()=>location.assign(location.pathname));
 };
 let ticks = 0;
-setInterval(() => {
+function tick() {
   if (!playing() || team !== 0 || prepareMap || (opponent && (menu.open || mapLoading))) return;
   opponent?.(game);
   step(game, .05);
   if (ready && ++ticks % 2 === 0) sendState();
-}, 50);
-function positionFieldMarker(marker,x,z,y) {
-  const point=renderer.project(x,z,y);
-  marker.hidden=!point;
+}
+// Browsers slow the timers of a hidden page to about one per second, which would stall the
+// guest of a duel. A worker keeps its pace, so it drives the host while the page is hidden.
+let backgroundClock;
+try {
+  backgroundClock=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'],{type:'text/javascript'})));
+  backgroundClock.onmessage=()=>{ if (hostingHidden()) tick(); };
+  backgroundClock.onerror=()=>{ backgroundClock=undefined; };
+} catch { backgroundClock=undefined; }
+const hostingHidden=()=>Boolean(backgroundClock) && document.hidden && ready && !opponent;
+setInterval(() => { if (!hostingHidden()) tick(); }, 50);
+function positionFieldMarker(marker,point) {
+  setHidden(marker,!point);
   if (!point) return;
   marker.style.left=point.x+'px';
   marker.style.top=point.y+'px';
@@ -1399,16 +1425,22 @@ function positionFieldMarker(marker,x,z,y) {
 function setLabel(node,text) {
   if (node.textContent!==text) node.textContent=text;
 }
+// Setting the hidden attribute again restyles the node, even when the value is the same.
+function setHidden(node,hidden) {
+  if (node.hidden!==hidden) node.hidden=hidden;
+}
 function formatTime(seconds) {
   return [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
 function updateField() {
   if (!renderer) return;
   const enabled=canDeploy();
+  // Project every marker before moving one. Each projection measures the canvas, which forces a pending layout.
+  const keepScale=castleScale(game.map), towerSize=towerScale(game.map);
+  const keeps=castleHealth.map((bar,i)=>renderer.project(0,castleZ(game,i)+(i===0 ? 1 : -1)*CITY_KEEP_SETBACK*keepScale,5.9*keepScale));
+  const posts=game.towers.map(tower=>renderer.project(towerBuildingX(game.map,tower.x),tower.z,3.5*towerSize));
   for (const [i,bar] of castleHealth.entries()) {
-    const scale=castleScale(game.map);
-    const keepZ=castleZ(game,i)+(i===0 ? 1 : -1)*CITY_KEEP_SETBACK*scale;
-    positionFieldMarker(bar,0,keepZ,5.9*scale);
+    positionFieldMarker(bar,keeps[i]);
     const hp=Math.max(0,Math.min(CASTLE_HP,game.hp[i]));
     const value=String(Math.ceil(hp));
     if (bar.getAttribute('aria-valuenow')!==value) bar.setAttribute('aria-valuenow',value);
@@ -1430,11 +1462,10 @@ function updateField() {
     button.disabled=!enabled || towersLocked;
     button.classList.toggle('unlocked',!towersLocked);
     if (button.getAttribute('aria-label')!==detail) button.setAttribute('aria-label',detail);
-    const scale=towerScale(game.map);
-    positionFieldMarker(button,towerBuildingX(game.map,tower.x),tower.z,3.5*scale);
+    positionFieldMarker(button,posts.shift());
   }
 }
-function frame(now) {
+function drawFrame(now) {
   if (!homeRoot.hidden) {
     if (!villageMapFailed) {
       try {
@@ -1451,15 +1482,14 @@ function frame(now) {
         console.error('Village map could not be rendered.',error);
       }
     }
-    requestAnimationFrame(frame);
     return;
   }
   const remoteView=guestPlayback?.sample(now);
   if (prepareMap || (mapLoading && ready && guestPlayback && !remoteView)) {
-    requestAnimationFrame(frame);
     return;
   }
-  view = remoteView ?? game;
+  // The host draws only its own troops and the enemies blue sees.
+  view = remoteView ?? teamView(game,team);
   let squad=[], record;
   if (squadSelection) {
     const id=squadSelection.unit.squad;
@@ -1469,7 +1499,7 @@ function frame(now) {
   }
   const preview=fieldPreview();
   updateDeployment(preview);
-  squadMode.hidden=!playing();
+  setHidden(squadMode,!playing());
   squadMode.disabled=!canDeploy();
   const modePressed=String(managingSquads);
   if (squadMode.getAttribute('aria-pressed')!==modePressed) squadMode.setAttribute('aria-pressed',modePressed);
@@ -1501,8 +1531,9 @@ function frame(now) {
   }
   updateFieldSquadActions(selection);
   updateSquadWheel(squad,record);
-  updateField();
+  // The tooltip measures the board, so place it before the field markers move.
   if (renderer) updateSquadTooltip();
+  updateField();
   updateVillage(houses,game,team,selected,playing() && game.winner===null);
   setLabel(el('clock'),formatTime(Math.floor(game.time+1e-8)));
   if (now > noteUntil) {
@@ -1510,6 +1541,16 @@ function frame(now) {
     if (hint.textContent!==text) hint.textContent=text;
   }
   if (playing() && game.winner !== null && !ended) result();
+}
+// One failed frame must not end the loop: the match and its controls keep running.
+let frameFailure;
+function frame(now) {
+  try {
+    drawFrame(now);
+  } catch (error) {
+    if (frameFailure!==String(error)) console.error('The frame could not be drawn.',error);
+    frameFailure=String(error);
+  }
   requestAnimationFrame(frame);
 }
 try { alignCastle.checked=localStorage.getItem(alignCastleKey)==='true'; }

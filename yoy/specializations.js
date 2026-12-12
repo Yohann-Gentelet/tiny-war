@@ -28,7 +28,7 @@ export const SPECIALIZATIONS = {
       name:'Scouts', description:'Capture towers 50% faster and ride faster. Deal less damage.'
     },
     heavy: {
-      name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 58 points.'
+      name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 25% more.'
     }
   }
 };
@@ -104,28 +104,52 @@ export function setPikes(state,team,squadId,plant) {
   return pikes.length>0;
 }
 
-export function roleTarget(unit,squads) {
-  if (unit.role!=='shieldbearer' || unit.escort===undefined) return null;
-  const target=squads.get(unit.escort);
-  if (!target?.length || target[0].team!==unit.team) return null;
+const escortFrames = new WeakMap();
+// Mean resultant length of the escorted headings below which they share no facing.
+const ESCORT_ALIGNMENT = .8;
+
+// Every shield of a squad measures the same escorted squad. The frame is reused
+// only while each escorted ally keeps the pose it was computed from.
+function escortFrame(target,team) {
+  const count=target.length, known=escortFrames.get(target);
+  let same=known!==undefined && known.team===team && known.poses.length===3*count;
+  for (let i=0;same && i<count;i++) {
+    const ally=target[i], {poses}=known;
+    same=poses[3*i]===ally.x && poses[3*i+1]===ally.z && poses[3*i+2]===ally.heading;
+  }
+  if (same) return known;
+  const poses=[];
   let x=0, z=0, dx=0, dz=0;
   for (const ally of target) {
+    poses.push(ally.x,ally.z,ally.heading);
     x+=ally.x;
     z+=ally.z;
     dx+=Math.sin(ally.heading);
     dz+=Math.cos(ally.heading);
   }
-  x/=target.length;
-  z/=target.length;
-  const magnitude=Math.hypot(dx,dz);
-  dx=magnitude>.001 ? dx/magnitude : 0;
-  dz=magnitude>.001 ? dz/magnitude : unit.team===0?-1:1;
+  x/=count;
+  z/=count;
+  // A jostled squad faces every way. Without a clear shared facing, the shields keep to the
+  // team's advance, so their wall does not swing around the archers and cut across their path.
+  const magnitude=Math.hypot(dx,dz), aligned=magnitude>=ESCORT_ALIGNMENT*count;
+  dx=aligned ? dx/magnitude : 0;
+  dz=aligned ? dz/magnitude : team===0?-1:1;
 
   let front=0, width=0;
   for (const ally of target) {
     front=Math.max(front,(ally.x-x)*dx+(ally.z-z)*dz);
     width=Math.max(width,Math.abs((ally.x-x)*dz-(ally.z-z)*dx));
   }
+  const frame={team,poses,x,z,dx,dz,front,width};
+  escortFrames.set(target,frame);
+  return frame;
+}
+
+export function roleTarget(unit,squads) {
+  if (unit.role!=='shieldbearer' || unit.escort===undefined) return null;
+  const target=squads.get(unit.escort);
+  if (!target?.length || target[0].team!==unit.team) return null;
+  const {x,z,dx,dz,front,width}=escortFrame(target,unit.team);
   const shields=squads.get(unit.squad);
   const columns=Math.min(7,shields.length,Math.max(3,Math.ceil(width*2+2)));
   const index=shields.indexOf(unit), row=Math.floor(index/columns);

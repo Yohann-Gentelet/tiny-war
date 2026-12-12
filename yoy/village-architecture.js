@@ -1,4 +1,4 @@
-import {KEEP_FLAG_HEIGHT,VILLAGE_GATE_DEPTH,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePoints} from './village-map.js?v=village-life1';
+import {KEEP_FLAG_HEIGHT,VILLAGE_GATE_DEPTH,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePoints} from './village-map.js?v=ai1';
 
 const masonry=['#aaa48f','#bbb29a','#9b9583','#aaa18b','#b2aa95'];
 const trim='#c7bda4', mortar='#827a69', shade='#37332b';
