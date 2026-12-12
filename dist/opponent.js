@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, upgrade
-} from './game.js?v=optimization2';
+} from './game.js?v=catapult2';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];

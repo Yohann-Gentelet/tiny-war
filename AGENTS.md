@@ -44,7 +44,7 @@ Toute évolution des contrats architecturaux doit être justifiée, testée et d
 - All houses start unlocked at level 1. Each team starts with 150 recruit points and one ready upgrade, then banks one point per second of match time. All troops draw from that team's balance. A deployment spends the squad's cost only when the entire squad fits. Deployed troops take their house level and specialization at deployment and retain them in battle.
 - Effective damage to enemy troops or their castle fills one shared meter per team. The starting charge covers the first 600-damage upgrade. Every purchase adds 50 damage to the team's next upgrade cost across all houses. Damage banks toward several upgrades, and a purchase deducts only its cost. The village shows the number ready and progress toward the next charge. Each team can spend 20 upgrades per duel, including the starting upgrade. The free level 1 in each house does not count toward the limit. Each level above 1 adds one unit to new squads and raises damage and resistance. Archers also gain range. Exact gains are in `upgrades` and `troopStats()`.
 - Towers become capturable at 5:00 of match time. Squads can move to a tower before then. The base capture time is five seconds once the tower unlocks. An owned, uncontested tower can be used to deploy squads when ready.
-- Drag from a troop card, or select a troop with **1**, **2**, or **3** and tap home ground or a ready tower you own. Player squads hold at their spawn positions by default and attack enemies within reach. Drag a friendly troop to rally its squad, or target an enemy squad by dropping on it. Right-click during a drag to add ground or attack waypoints. Unit separation, castle footprints and detours apply to both players.
+- Drag from a troop card, or select a troop with **1** to **4** and tap home ground or a ready tower you own. Player squads hold at their spawn positions by default and attack enemies within reach. Drag a friendly troop to rally its squad, or target an enemy squad by dropping on it. Right-click during a drag to add ground or attack waypoints. Unit separation, castle footprints and detours apply to both players.
 
 ### Level-one troops
 
@@ -53,16 +53,20 @@ Toute évolution des contrats architecturaux doit être justifiée, testée et d
 | Barracks · soldier | 20 | 30 | 60 | 4 | 1.9 | 1.05 | 0.85 s |
 | Archery lodge · archer | 10 | 36 | 36 | 3 | 1.7 | 10 advancing, 16 holding | 1.2 s |
 | Stables · cavalry | 5 | 46 | 78 | 4, plus 2 vs archers | 3.8 | 1.35 | 0.9 s |
+| Siege · catapult | 1 | 65 | 160 | 26 per enemy in the impact radius | 1.15 | 23 | 5.2 s |
+
+See the [catapult design](docs/design/catapult.md) for recruitment, the firing cycle and terrain impacts.
 
 ### Scaling from level 1 to level 10
 
-Apply each increment once per level above 1. Squad size increases by one for every house level. Level 1 has zero resistance. HP, speed, attack interval, collision radius and the cavalry bonus stay constant.
+Apply each increment once per level above 1. Infantry, archer and cavalry squad sizes increase by one for every house level. Level 1 has zero resistance. HP, speed, attack interval, collision radius and the cavalry bonus stay constant.
 
 | Troop | Damage per level | Resistance per level | Range per level | Collision radius |
 | --- | ---: | ---: | ---: | ---: |
 | Soldier | +0.10 | +2.7 percentage points | 0 | 0.52 |
 | Archer | +0.28 | +1.8 percentage points | +0.30 tiles in either stance | 0.50 |
 | Cavalry | +0.50 | +2.4 percentage points | 0 | 0.74 |
+| Catapult | +1.50 | +1.8 percentage points | 0 | 1.75 |
 
 At level 10, a squad contains 29 soldiers, 19 archers, or 14 riders. Heavy riders cost 58 points. Use `troopStats(type, level)` for the effective stats. The raw `batch` value feeds the formula `size = 5 × batch + level − 1`.
 

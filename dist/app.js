@@ -1,20 +1,20 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=optimization2';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=optimization1';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=optimization2';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=optimization2';
+  previewFormationResize} from './game.js?v=catapult2';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult2';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult2';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult2';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=catapult2';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimization1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=optimization2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult2';
 import {connect, request} from './peer.js?v=optimization2';
-import {createOpponent} from './opponent.js?v=optimization2';
-import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
+import {createOpponent} from './opponent.js?v=catapult2';
+import {createGuestPlayback} from './guest-playback.js?v=catapult2';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=optimization2';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=catapult2';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -999,7 +999,7 @@ function updateSquadTooltip() {
   }
 
   const members=view.units.filter(unit=>unit.hp>0 && sameTroopGroup(hovered,unit));
-  const type=hovered.type??'soldier', isArcher=type==='archer';
+  const type=hovered.type??'soldier', isArcher=type==='archer', showsRange=isArcher || type==='catapult';
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
@@ -1012,8 +1012,8 @@ function updateSquadTooltip() {
     const group=composition.get(key);
     if (group) group.count++;
     else composition.set(key,{name:troopRoleName(type,unit.role),level,count:1});
-    if (isArcher) {
-      const holding=unit.hold===true || unit.order==='waiting' || unit.order==='guard';
+    if (showsRange) {
+      const holding=isArcher && (unit.hold===true || unit.order==='waiting' || unit.order==='guard');
       const range=holding ? stats.holdRange : stats.range;
       minRange=Math.min(minRange,range);
       maxRange=Math.max(maxRange,range);
@@ -1024,7 +1024,7 @@ function updateSquadTooltip() {
   const actualSpeed=measureSquadSpeed(rallySquadKey(hovered),members);
   const values={
     count:String(members.length),
-    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles` : undefined,
+    range:showsRange ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles` : undefined,
     maxSpeed:speedStat(marchSpeed*(formation?.speed??1)),
     actualSpeed:actualSpeed===null ? '—' : speedStat(actualSpeed)
   };
