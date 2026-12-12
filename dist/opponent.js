@@ -2,7 +2,7 @@ import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed
-} from './game.js?v=forest-zones1';
+} from './game.js?v=rally-lines1';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];

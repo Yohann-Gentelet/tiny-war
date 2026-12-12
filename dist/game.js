@@ -2505,8 +2505,8 @@ export function pathToOrder(s,start,goal,radius,formationRadius=radius,detour) {
   return {points,reached:withinRadius(from.x,from.z,end,.01)};
 }
 
-export function orderTrajectories(s,team) {
-  if (s.winner!==null) return [];
+export function orderTrajectories(s,team,groupKeys) {
+  if (s.winner!==null || groupKeys?.size===0) return [];
   const groups=new Map(), centers=new Map(), units=new Map();
   for (const unit of s.units) {
     if (unit.hp<=0) continue;
@@ -2524,7 +2524,7 @@ export function orderTrajectories(s,team) {
   const overrides=s.orderRoutes??runtimeOrderRoutes(s), detours=s.detours??activeDetours(s), trajectories=[];
   const squads=new Map(s.squads.map(squad=>[String(squad.id),squad]));
   for (const [key,members] of groups) {
-    if (members[0].team!==team) continue;
+    if (members[0].team!==team || (groupKeys && !groupKeys.has(key))) continue;
     const start=centerOf(key);
     let goals=overrides[key];
     if (!goals) {

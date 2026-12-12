@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads,create,deploy,movementSquads,rallySquads,snapshot,step,troopStats} from '../dist/game.js?v=forest-zones1';
+import {attackSquads,create,deploy,movementSquads,rallySquads,snapshot,step,troopStats} from '../dist/game.js?v=rally-lines1';
 import {launchStone,siegeCycle,stonePosition,stoneRadius} from '../dist/catapult.js?v=forest-zones1';
 import {battlefieldElevation,generateMap} from '../dist/terrain.js?v=forest-zones1';
 import {hostOrders} from '../dist/duel-orders.js';

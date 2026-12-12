@@ -2,7 +2,7 @@ import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {PIKE_SETUP} from './specializations.js?v=catapult3';
-import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=forest-zones1';
+import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=rally-lines1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
@@ -2878,7 +2878,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    vertexShader:`
      uniform vec2 viewport;
      attribute vec3 routeStart, routeEnd, routeColor;
+     attribute vec2 routeDistance;
      varying vec3 lineColor;
+     varying float lineDistance;
      void main() {
        vec4 start=projectionMatrix*modelViewMatrix*vec4(routeStart,1.0);
        vec4 end=projectionMatrix*modelViewMatrix*vec4(routeEnd,1.0);
@@ -2886,15 +2888,18 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        vec2 along=delta/max(length(delta),0.0001);
        vec2 across=vec2(-along.y,along.x);
        vec4 point=mix(start,end,position.x);
-       // Two render pixels wide, with overlapping caps at terrain bends.
-       point.xy+=(across*position.y+along*(2.0*position.x-1.0))*2.0*point.w/viewport;
+       // One render pixel wide, with overlapping caps at terrain bends.
+       point.xy+=(across*position.y+along*(2.0*position.x-1.0))*point.w/viewport;
        gl_Position=point;
        lineColor=routeColor;
+       lineDistance=mix(routeDistance.x,routeDistance.y,position.x);
      }
    `,
    fragmentShader:`
      varying vec3 lineColor;
+     varying float lineDistance;
      void main() {
+       if (mod(lineDistance,4.0)>=2.4) discard;
        gl_FragColor=vec4(lineColor,1.0);
        #include <tonemapping_fragment>
        #include <colorspace_fragment>
@@ -2903,10 +2908,24 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }));
  orderLines.frustumCulled=false;
  arena.add(orderLines);
- const starts=[], ends=[], colorValues=[];
- function drawOrderRoutes(s,side) {
-   starts.length=ends.length=colorValues.length=0;
-   for (const points of orderTrajectories(s,side)) {
+ const starts=[], ends=[], colorValues=[], distances=[];
+ const routeAttributes=[['routeStart',starts,3],['routeEnd',ends,3],
+   ['routeColor',colorValues,3],['routeDistance',distances,2]];
+ function rallyLineGroups(side,preview,selection) {
+   if (preview.showAllRallyLines!==false) return;
+   const keys=new Set();
+   for (const squad of selection??[]) if (squad.team===side) keys.add(String(squad.id));
+   for (const unit of [preview.hoveredSquad,preview.troopGroup]) {
+     if (unit?.team===side) keys.add(rallySquadKey(unit));
+   }
+   if (preview.fieldSquad!=null) keys.add(String(preview.fieldSquad));
+   for (const id of preview.movementSquads??[]) keys.add(String(id));
+   return keys;
+ }
+ function drawOrderRoutes(s,side,preview,selection) {
+   starts.length=ends.length=colorValues.length=distances.length=0;
+   for (const points of orderTrajectories(s,side,rallyLineGroups(side,preview,selection))) {
+     let distance=0;
      for (let i=1;i<points.length;i++) {
        const from=points[i-1], to=points[i], {r,g,b}=orderColors[to.kind];
        if (Math.hypot(to.x-from.x,to.z-from.z)<.1) continue;
@@ -2916,6 +2935,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
          starts.push(px,py,pz);
          ends.push(x,y,z);
          colorValues.push(r,g,b);
+         const nextDistance=distance+Math.hypot(x-px,y-py,z-pz);
+         distances.push(distance,nextDistance);
+         distance=nextDistance;
          px=x; py=y; pz=z;
        });
      }
@@ -2923,19 +2945,20 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    orderLines.visible=starts.length>0;
    if (!orderLines.visible) return;
    routeViewport.set(renderer.domElement.width,renderer.domElement.height);
-   if ((orderGeometry.attributes.routeStart?.array.length??0)<starts.length) {
+   const count=starts.length/3;
+   if ((orderGeometry.attributes.routeStart?.count??0)<count) {
      orderGeometry.dispose();
-     for (const name of ['routeStart','routeEnd','routeColor']) {
-       const attribute=new T.InstancedBufferAttribute(new Float32Array(2*starts.length),3);
+     for (const [name,,size] of routeAttributes) {
+       const attribute=new T.InstancedBufferAttribute(new Float32Array(2*count*size),size);
        orderGeometry.setAttribute(name,attribute.setUsage(T.DynamicDrawUsage));
      }
    }
-   for (const [name,values] of [['routeStart',starts],['routeEnd',ends],['routeColor',colorValues]]) {
+   for (const [name,values] of routeAttributes) {
      const attribute=orderGeometry.attributes[name];
      attribute.array.set(values);
      attribute.needsUpdate=true;
    }
-   orderGeometry.instanceCount=starts.length/3;
+   orderGeometry.instanceCount=count;
  }
  function updateLaneGuides(s,side) {
    const sign=side ? -1 : 1, limit=deploymentLine(s);
@@ -3340,7 +3363,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    if (changed) for (const {group} of towerModels.values()) group.visible=!village;
    if (!village) drawTowers(s,side,changed);
    drawBarricades(s);
-   drawOrderRoutes(s,side);
+   drawOrderRoutes(s,side,preview,selection);
    drawPreview(s,preview);
    drawRallies(s,side);
    const now=performance.now()/1000;
