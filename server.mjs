@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile, stat} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {networkInterfaces} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -57,17 +57,26 @@ export async function serveGame(req, res, {roomAddress=addresses[0]?.address}={}
       }
       return json(405, {});
     }
-    await serveAsset(path === '/' ? 'index.html' : path.slice(1), res);
+    await serveAsset(path === '/' ? 'index.html' : path.slice(1), res, req);
   } catch { return json(400, {error:'Request could not be completed.'}); }
 }
 
-export async function serveAsset(name,res) {
+export async function serveAsset(name,res,req) {
   if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) {
     res.writeHead(404, {'Content-Type':'application/json','Cache-Control':'no-store'});
     return res.end('{}');
   }
-  const data = await readFile(new URL('./dist/' + name, import.meta.url));
-  res.writeHead(200, {'Cache-Control':'no-cache','Content-Type':({html:'text/html',js:'text/javascript',css:'text/css'})[name.split('.').pop()] || 'text/plain'});
+  const file = new URL('./dist/' + name, import.meta.url);
+  // Browsers revalidate on every load. The validator lets an unchanged file answer without its body.
+  const {size, mtimeMs} = await stat(file);
+  const validator = {'Cache-Control':'no-cache','ETag':`W/"${size}-${mtimeMs}"`};
+  if (req?.headers?.['if-none-match'] === validator.ETag) {
+    res.writeHead(304, validator);
+    return res.end();
+  }
+  const data = await readFile(file);
+  const contentType={html:'text/html',js:'text/javascript',css:'text/css',ttf:'font/ttf'}[name.split('.').pop()];
+  res.writeHead(200, {...validator,'Content-Type':contentType || 'text/plain'});
   res.end(data);
 }
 

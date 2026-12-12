@@ -12,6 +12,9 @@
   font: 13px/1.35 system-ui, sans-serif;
 }
 .tiny-dev:not([open]) { width: max-content; }
+@media(max-width:760px) {
+  #home-village #home-building-details { bottom: calc(var(--home-edge) + 35px); }
+}
 .tiny-dev summary { padding: 8px 11px; cursor: pointer; font-weight: 700; }
 .tiny-dev-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px; }
 .tiny-dev-tabs [role="tab"] { flex: 1 0 auto; white-space: nowrap; cursor: pointer; }

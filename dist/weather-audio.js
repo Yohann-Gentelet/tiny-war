@@ -1,4 +1,4 @@
-import {makeAmbience,makeRiverAmbience,makeThunder,thunderVariantCount} from './weather-sounds.js?v=wind-waves1-river-audio1';
+import {makeAmbience,makeRiverAmbience,makeThunder,thunderVariantCount} from './weather-sounds.js?v=optimization1';
 import {windGustAt} from './weather-art.js?v=wind-waves1';
 import {createTroopAudio} from './troop-audio.js?v=footstep-tone1-stereo-pan1-arrow-whistle2';
 

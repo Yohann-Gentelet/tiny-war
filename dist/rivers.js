@@ -202,6 +202,14 @@ export function* riverCandidates(seed,terrain) {
   }
 }
 
+export function riverbedHeight(height,bank,level) {
+  if (bank>=bankBlend) return height;
+  // Keep a dry lip around the channel before blending into the surrounding terrain.
+  const profile=level-wadingDepth+(wadingDepth+.7)*smoothstep((bank+1.8)/3.6);
+  const blend=smoothstep((bank-3.5)/(bankBlend-3.5));
+  return profile+(height-profile)*blend;
+}
+
 export function shapeRiverTiles({paths,level},{heights,halfWidth,halfDepth,columns,rows,spacing}) {
   const banks=new Float32Array(heights.length).fill(bankBlend);
   for (const path of paths) for (let i=1;i<path.length;i++) {
@@ -220,14 +228,7 @@ export function shapeRiverTiles({paths,level},{heights,halfWidth,halfDepth,colum
       banks[index]=Math.min(banks[index],Math.hypot(x-t*dx,z-t*dz)-radius);
     }
   }
-  const bed=heights.map((height,i)=>{
-    const bank=banks[i];
-    if (bank>=bankBlend) return height;
-    // Keep a dry lip around the channel before blending into the surrounding terrain.
-    const profile=level-wadingDepth+(wadingDepth+.7)*smoothstep((bank+1.8)/3.6);
-    const blend=smoothstep((bank-3.5)/(bankBlend-3.5));
-    return profile+(height-profile)*blend;
-  });
+  const bed=heights.map((height,i)=>riverbedHeight(height,banks[i],level));
   return {bed,banks};
 }
 
