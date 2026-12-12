@@ -81,11 +81,12 @@ At level 10, a squad contains 36 soldiers, 19 archers, or 27 riders. Heavy rider
   - **Easy** acts every six seconds, sometimes hesitates or deploys away from the threat, picks troops and upgrades at random, spends upgrades 30 seconds late, and leaves specialists idle.
   - **Normal** cycles soldiers, archers and cavalry, and switches to a counter only when the enemy army is lopsided.
   - **Hard** acts every two seconds and keeps Normal's troop rotation, counters and specializations. Its riders charge archers within reach, skipping archers guarded by pikes or perched on cliffs. Squads that are not ahead of a raid on the castle turn on the raiders.
+  - **Ambush (Hard and Brutal).** When a visible enemy army advances, Hard hides one archer or rider squad, holding, in woods on its home ground. The spot lies 7–15 tiles beside the army's path to the castle and ahead of it, so passing troops do not spot it. Hidden riders charge when enemies come within 10 tiles. Hidden archers fire from cover. After at least 25 seconds in place, they attack the nearest seen enemy within 45 tiles once 12 seconds pass without a target in range, or after a minute if none ever came.
   - **Brutal** plays Hard tactics faster and receives 25% more recruit points. It is the only profile that changes the economy.
 - Every AI keeps a ledger, read with `command.report()`: squads bought and recruit points spent per troop type, enemy HP each type removed (credited to the nearest trained ally in reach, never to militia), and the points each type lost. `tests/ai-balance.mjs` uses it to rebalance troops with the AI:
   - `node tests/ai-balance.mjs duel hard normal --seeds 1-8` plays each seed from both sides and reports wins, match length and each AI's ledger.
   - `node tests/ai-balance.mjs duel normal:archer normal` makes half of the first AI's squads archers. A lopsided army that beats a mixed one points to an overpowered troop.
-  - `node tests/ai-balance.mjs duel hard+overwatch=true hard` overrides single profile fields to measure one behavior.
+  - `node tests/ai-balance.mjs duel hard+overwatch=true hard` overrides single profile fields to measure one behavior. Two switches are off in every profile because they lost to plain Hard: `overwatch` (archers holding high ground when defending, 1–7) and `towerRush` (riders sent to the nearest tower before 5:00, 4–6). The ambush tied plain Hard 5–5 and is on for Hard and Brutal.
   - `node tests/ai-balance.mjs matchups --level 4` and `mixes SSSAA SSACC` run equal-cost field fights without castles or militia.
   - `--troop cavalry:cost=40,size=12,growth=1.5` tries other costs and squad sizes without editing `dist/game.js`.
 

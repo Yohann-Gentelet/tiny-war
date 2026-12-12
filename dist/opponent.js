@@ -1,7 +1,7 @@
 import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
-  upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus
+  upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed
 } from './game.js?v=ai1';
 import {CLIFF_RISE} from './terrain.js?v=ai1';
 
@@ -17,28 +17,28 @@ export const AI_DIFFICULTIES = {
     firstOrder: 12, orderInterval: 6, tacticsInterval: 1.6, hesitation: .3, upgradeDelay: 30,
     counters: false, randomPick: .5, threatResponse: .4, towers: .5, specialists: false,
     hunt: false, defend: false, smartRoles: false,
-    terrain: false, overwatch: false, incomeBonus: 0
+    terrain: false, overwatch: false, towerRush: false, ambush: false, incomeBonus: 0
   },
   normal: {
     label: 'Normal', description: 'Reads the front line and counters lopsided armies.',
     firstOrder: 5, orderInterval: 3, tacticsInterval: .4, hesitation: 0, upgradeDelay: 0,
     counters: true, randomPick: 0, threatResponse: 1, towers: 1, specialists: true,
     hunt: false, defend: false, smartRoles: false,
-    terrain: false, overwatch: false, incomeBonus: 0
+    terrain: false, overwatch: false, towerRush: false, ambush: false, incomeBonus: 0
   },
   hard: {
-    label: 'Hard', description: 'Reacts faster, hunts your archers with riders and defends its castle.',
+    label: 'Hard', description: 'Reacts faster, ambushes from the woods, hunts your archers and defends its castle.',
     firstOrder: 4, orderInterval: 2, tacticsInterval: .4, hesitation: 0, upgradeDelay: 0,
     counters: true, randomPick: 0, threatResponse: 1, towers: 1, specialists: true,
     hunt: true, defend: true, smartRoles: false,
-    terrain: true, overwatch: false, incomeBonus: 0
+    terrain: true, overwatch: false, towerRush: false, ambush: true, incomeBonus: 0
   },
   brutal: {
     label: 'Brutal', description: 'Hard tactics with 25% more recruit points.',
     firstOrder: 3, orderInterval: 1.5, tacticsInterval: .3, hesitation: 0, upgradeDelay: 0,
     counters: true, randomPick: 0, threatResponse: 1, towers: 1, specialists: true,
     hunt: true, defend: true, smartRoles: false,
-    terrain: true, overwatch: false, incomeBonus: .25
+    terrain: true, overwatch: false, towerRush: false, ambush: true, incomeBonus: .25
   }
 };
 export const DEFAULT_DIFFICULTY = 'normal';
@@ -324,7 +324,7 @@ function squadCenters(game) {
 }
 
 // Hard tactics: riders go after archers, and squads behind a raid on the castle turn on the raiders.
-function commandArmy(game, sight, team, forward, profile, memory) {
+function commandArmy(game, sight, team, forward, profile, memory, ambushers) {
   const deep = fieldDepth(game);
   const enemies = sight.units.filter(unit => unit.team !== team && unit.hp > 0);
   if (!enemies.length) return;
@@ -337,7 +337,7 @@ function commandArmy(game, sight, team, forward, profile, memory) {
   const raiders = profile.defend ? enemies.filter(unit => distance(unit, castle) < 24 * deep) : [];
   const raidDepth = Math.max(...raiders.map(unit => unit.z * forward), -Infinity);
   for (const squad of game.squads) {
-    if (squad.team !== team || squad.reforming || squad.engaged) continue;
+    if (squad.team !== team || squad.reforming || squad.engaged || ambushers.has(squad.id)) continue;
     const center = centers.get(squad.id);
     if (!center) continue;
     const previous = memory.get(squad.id);
@@ -385,6 +385,103 @@ function commandArmy(game, sight, team, forward, profile, memory) {
   for (const id of memory.keys()) if (!centers.has(id)) memory.delete(id);
 }
 
+// Early tower grab: before towers unlock, send riders to the nearest tower nobody of ours is heading
+// for, so they stand on it when capture opens. The window opens 40 s ahead of the ride, so there is
+// time to catch a moment when riders are affordable, and they arrive with margin.
+function rushTarget(game, team, forward) {
+  if (towersUnlocked(game)) return null;
+  const line = deploymentLine(game), castle = {x: 0, z: castleZ(game, team)};
+  const towers = [...game.towers].sort((a, b) => distance(a, castle) - distance(b, castle));
+  for (const tower of towers) {
+    const ride = distance({x: tower.x, z: -line * forward}, tower) / troops.cavalry.speed;
+    if (game.time < TOWER_UNLOCK_TIME - (1.5 * ride + 46)) continue;
+    if (game.units.some(unit => unit.team === team && unit.destination === tower.id)) continue;
+    return tower;
+  }
+  return null;
+}
+
+// Woods on our home ground, where a squad can deploy and stay hidden. Sampled once per map.
+const homeWoods = new WeakMap();
+function woodsOnHomeGround(game, team, forward) {
+  let cache = homeWoods.get(game.map);
+  if (!cache) homeWoods.set(game.map, cache = []);
+  if (!cache[team]) {
+    const cells = [], line = deploymentLine(game), back = Math.abs(castleZ(game, team)) - 4;
+    const halfWidth = 3 * laneEdge(game);
+    for (let depth = line + 2; depth <= back; depth += 3) {
+      for (let x = -halfWidth; x <= halfWidth; x += 3) {
+        const point = {x, z: -depth * forward};
+        if (openGround(team, point.x, point.z, game) && concealed(game, point)) cells.push(point);
+      }
+    }
+    cache[team] = cells;
+  }
+  return cache[team];
+}
+
+function segmentOffset(point, from, to) {
+  const dx = to.x - from.x, dz = to.z - from.z, length = dx * dx + dz * dz;
+  const t = length ? Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.z - from.z) * dz) / length)) : 0;
+  return {t, gap: Math.hypot(point.x - from.x - t * dx, point.z - from.z - t * dz)};
+}
+
+// A hidden spot beside the path of the nearest advancing enemy army toward our castle: far enough
+// off the path that passing troops do not spot it, close enough for archers to shoot or riders to
+// charge, and ahead of the enemy so it is in place before they arrive.
+function ambushSpot(game, sight, team, forward, type, level) {
+  if (!game.map) return null;
+  const deep = fieldDepth(game), castle = {x: 0, z: castleZ(game, team)};
+  let lead = null;
+  for (const unit of sight.units) {
+    if (unit.team === team || unit.militia || unit.hp <= 0) continue;
+    if (!lead || distance(unit, castle) < distance(lead, castle)) lead = unit;
+  }
+  if (!lead || lead.z * forward > 15 * deep) return null;
+  const reach = type === 'archer' ? troopStats('archer', level).holdRange - 1 : 12;
+  const ideal = type === 'archer' ? Math.min(11, reach - 1) : 9;
+  const ahead = distance(lead, castle) - 4;
+  let best = null, bestScore = -Infinity;
+  for (const cell of woodsOnHomeGround(game, team, forward)) {
+    if (distance(cell, castle) >= ahead) continue;
+    const {t, gap} = segmentOffset(cell, lead, castle);
+    if (gap < 7 || gap > reach || t <= .1 || t >= .9) continue;
+    const score = -Math.abs(gap - ideal) - 6 * Math.abs(t - .4);
+    if (score > bestScore) {
+      bestScore = score;
+      best = cell;
+    }
+  }
+  return best;
+}
+
+// Squads lying in ambush hold still in the woods. Riders charge once enemies come within 10 tiles;
+// archers fire from cover and rejoin the fight once the enemy has passed.
+function commandAmbushes(game, sight, team, ambushers) {
+  const enemies = sight.units.filter(unit => unit.team !== team && unit.hp > 0);
+  const centers = squadCenters(game);
+  for (const [id, ambush] of ambushers) {
+    const center = centers.get(id);
+    if (!center) {
+      ambushers.delete(id);
+      continue;
+    }
+    let nearest = null;
+    for (const unit of enemies) if (!nearest || distance(center, unit) < distance(center, nearest)) nearest = unit;
+    const gap = nearest ? distance(center, nearest) : Infinity;
+    if (ambush.type === 'cavalry') {
+      if (gap <= 10 && (chargeSquad(game, team, id, nearest.id).ok || attackSquads(game, team, [id], nearest.id))) {
+        ambushers.delete(id);
+      }
+      continue;
+    }
+    if (gap <= troopStats('archer', center.sample.level ?? 1).holdRange + 2) ambush.contact = game.time;
+    const waited = game.time - ambush.since, quiet = game.time - (ambush.contact ?? ambush.since);
+    if (waited > 25 && quiet > (ambush.contact ? 12 : 60) && nearest && gap < 45
+      && attackSquads(game, team, [id], nearest.id)) ambushers.delete(id);
+  }
+}
+
 function seededRandom(seed) {
   let state = (seed >>> 0) || 1;
   return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2**32;
@@ -406,6 +503,7 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
   let upgradeReadySince = null;
   let lastTime = null;
   const targets = new Map();
+  const ambushers = new Map();
   const ledger = createLedger(team);
   const command = function command(game) {
     if (game.winner !== null) return;
@@ -419,7 +517,8 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
       // The AI reads only what its team sees, so fog of war hides the player from it as well.
       const sight = teamView(game, team);
       if (profile.specialists) commandSpecialists(game, sight, team, forward);
-      if (profile.hunt || profile.defend) commandArmy(game, sight, team, forward, profile, targets);
+      if (ambushers.size) commandAmbushes(game, sight, team, ambushers);
+      if (profile.hunt || profile.defend) commandArmy(game, sight, team, forward, profile, targets, ambushers);
     }
     if (releaseAt !== null && game.time + 1e-8 >= releaseAt) {
       if (march(game, team, 'castle') || !game.units.some(unit => unit.team === team && unit.order === 'rally')) {
@@ -445,10 +544,12 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
     const situations = towersUnlocked(game) && random() < profile.towers
       ? game.towers.map(tower => towerSituation(sight, team, tower)).sort((a, b) => b.score - a.score)
       : [];
-    const flank = situations.find(({score}) => score > 0);
+    // Riders go only when already affordable: saving for them starved the main army in the bench.
+    const rush = profile.towerRush && canRecruit(game, team, 'cavalry') ? rushTarget(game, team, forward) : null;
+    const flank = rush ? {tower: rush, threatened: false} : situations.find(({score}) => score > 0);
     const castleUnderPressure = (threat && threat.z * forward < castleZ(game,team) * forward + 16*deep)
       || view.centralEnemies > view.centralAllies + 12;
-    const useFlank = flank && !castleUnderPressure && (flank.threatened || lastStation === 'castle');
+    const useFlank = flank && !castleUnderPressure && (rush || flank.threatened || lastStation === 'castle');
     const rotation = [...DEFAULT_ORDER.slice(nextCenter), ...DEFAULT_ORDER.slice(0,nextCenter)];
     let centerOrder = exposedArcher ? TOWER_ORDER : rotation;
     if (profile.randomPick && random() < profile.randomPick) {
@@ -512,6 +613,17 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
     const waveSoon = game.nextWaveAt - game.time < 4;
     const rally = !castleUnderPressure
       && type === 'archer' && waveSoon && releaseAt === null;
+    // Ambush: hide one archer or rider squad in woods beside the path of an advancing enemy army.
+    if (profile.ambush && !ambushers.size && (type === 'archer' || type === 'cavalry')) {
+      const spot = ambushSpot(game, sight, team, forward, type, village[type].level);
+      if (spot && deploy(game, team, spot.x, spot.z, type, true)) {
+        const squad = game.squads.at(-1);
+        ambushers.set(squad.id, {type, since: game.time});
+        ledger.deployed[type]++;
+        ledger.spent[type] += price;
+        return;
+      }
+    }
     // Overwatch: when defending, post one archer squad on high ground on our side of the field.
     // Holding archers do not join the push, and without a height bonus to range the bench measured
     // it as a loss, so no profile enables it yet. Try it with `hard+overwatch=true`.

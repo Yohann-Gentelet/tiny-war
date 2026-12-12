@@ -107,3 +107,43 @@ test('the AI reacts only to enemies its team can see', () => {
   assert.equal(raid(false), false);
   assert.equal(raid(true), true);
 });
+
+test('an ambushing AI hides archers in woods beside the path of an advancing army', () => {
+  // On map 7 a blue column at (-40, -12) heading for the red castle passes woods near x = -27.
+  const deploy = ambush => {
+    const game = create({mapSeed: 7});
+    game.units = [];
+    game.nextWaveAt = Infinity;
+    game.upgradeCharge[1] = 0;
+    for (let i = 0; i < 8; i++) {
+      game.units.push({id: ++game.serial, type: 'soldier', level: 1, team: 0, x: -40 + i, z: -12, hp: 60, hit: 0,
+        heading: Math.PI, hold: true, destination: 'castle', squad: 999});
+    }
+    // Only the archery lodge is open, so the AI's pick is archers.
+    game.villages[1].soldier.level = game.villages[1].cavalry.level = 0;
+    game.time = 10;
+    createOpponent(1, {difficulty: 'hard', seed: 1, tweaks: {ambush}})(game);
+    return game.squads.find(squad => squad.team === 1);
+  };
+  const hidden = deploy(true), plain = deploy(false);
+  assert.equal(hidden.type, 'archer');
+  assert.equal(hidden.hold, true);
+  assert.equal(concealed(create({mapSeed: 7}), hidden), true);
+  assert.equal(plain.hold, false);
+});
+
+test('a tower-rushing AI sends riders to the nearest tower before towers unlock', () => {
+  const riders = towerRush => {
+    const game = create({mapSeed: 1});
+    game.units = [];
+    game.nextWaveAt = Infinity;
+    game.time = 265;
+    game.recruitPoints[1] = 200;
+    createOpponent(1, {difficulty: 'hard', seed: 1, tweaks: {towerRush}})(game);
+    return game.units.filter(unit => unit.team === 1 && ['west', 'east'].includes(unit.destination));
+  };
+  const sent = riders(true);
+  assert.ok(sent.length > 0);
+  assert.ok(sent.every(unit => unit.type === 'cavalry' && unit.destination === 'west'));
+  assert.equal(riders(false).length, 0);
+});
