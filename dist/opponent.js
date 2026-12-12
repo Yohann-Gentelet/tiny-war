@@ -30,14 +30,14 @@ export const AI_DIFFICULTIES = {
     label: 'Hard', description: 'Reacts faster, hunts your archers with riders and defends its castle.',
     firstOrder: 4, orderInterval: 2, tacticsInterval: .4, hesitation: 0, upgradeDelay: 0,
     counters: true, randomPick: 0, threatResponse: 1, towers: 1, specialists: true,
-    hunt: true, defend: true, smartRoles: true,
+    hunt: true, defend: true, smartRoles: false,
     terrain: true, overwatch: false, incomeBonus: 0
   },
   brutal: {
     label: 'Brutal', description: 'Hard tactics with 25% more recruit points.',
     firstOrder: 3, orderInterval: 1.5, tacticsInterval: .3, hesitation: 0, upgradeDelay: 0,
     counters: true, randomPick: 0, threatResponse: 1, towers: 1, specialists: true,
-    hunt: true, defend: true, smartRoles: true,
+    hunt: true, defend: true, smartRoles: false,
     terrain: true, overwatch: false, incomeBonus: .25
   }
 };

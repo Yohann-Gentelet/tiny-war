@@ -80,7 +80,7 @@ At level 10, a squad contains 36 soldiers, 19 archers, or 27 riders. Heavy rider
 - The player picks the solo difficulty at the village castle. The choice is stored under `tiny-war-ai-difficulty`. Profiles live in `AI_DIFFICULTIES`:
   - **Easy** acts every six seconds, sometimes hesitates or deploys away from the threat, picks troops and upgrades at random, spends upgrades 30 seconds late, and leaves specialists idle.
   - **Normal** cycles soldiers, archers and cavalry, and switches to a counter only when the enemy army is lopsided.
-  - **Hard** acts every two seconds, keeps Normal's troop rotation and counters, and picks specializations from the enemy army's makeup. Its riders charge archers within reach, skipping archers guarded by pikes or perched on cliffs. Squads that are not ahead of a raid on the castle turn on the raiders.
+  - **Hard** acts every two seconds and keeps Normal's troop rotation, counters and specializations. Its riders charge archers within reach, skipping archers guarded by pikes or perched on cliffs. Squads that are not ahead of a raid on the castle turn on the raiders.
   - **Brutal** plays Hard tactics faster and receives 25% more recruit points. It is the only profile that changes the economy.
 - Every AI keeps a ledger, read with `command.report()`: squads bought and recruit points spent per troop type, enemy HP each type removed (credited to the nearest trained ally in reach, never to militia), and the points each type lost. `tests/ai-balance.mjs` uses it to rebalance troops with the AI:
   - `node tests/ai-balance.mjs duel hard normal --seeds 1-8` plays each seed from both sides and reports wins, match length and each AI's ledger.
