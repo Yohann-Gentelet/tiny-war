@@ -9,7 +9,8 @@ export const formations = {
 
 export function supportsFormation(type, formation, hasShields=false) {
   switch (formation) {
-    case 'free': case 'line': return true;
+    case 'free': return true;
+    case 'line': return type!=='catapult';
     case 'block': return type==='soldier';
     case 'column': return type==='cavalry';
     case 'shield-wall': return type==='soldier' && hasShields;

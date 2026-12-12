@@ -2,7 +2,7 @@ import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed
-} from './game.js?v=ai1';
+} from './game.js?v=catapult3';
 import {CLIFF_RISE} from './terrain.js?v=ai1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
@@ -54,7 +54,7 @@ const COUNTERS = {
   cavalry: {soldier: 0, pike: -.6, archer: .6, cavalry: .2}
 };
 const CATEGORIES = ['soldier', 'pike', 'archer', 'cavalry'];
-const category = unit => unit.role === 'pikeman' ? 'pike' : unit.type;
+const category = unit => unit.role === 'pikeman' ? 'pike' : unit.type === 'catapult' ? 'archer' : unit.type;
 
 // The thresholds below were tuned on the classic field. Generated maps are deeper and wider.
 const fieldDepth = game => Math.abs(castleZ(game))/CASTLE_Z;
@@ -143,7 +143,7 @@ function survey(game, team, forward) {
   const deep = fieldDepth(game), central = 14*fieldWidth(game);
   const view = {
     threat: null, exposedArcher: null, enemyCavalry: false, centralAllies: 0, centralEnemies: 0,
-    enemy: {soldier: 0, pike: 0, archer: 0, cavalry: 0}, own: {soldier: 0, archer: 0, cavalry: 0},
+    enemy: {soldier: 0, pike: 0, archer: 0, cavalry: 0}, own: {soldier: 0, archer: 0, cavalry: 0, catapult: 0},
     enemyTotal: 0, ownTotal: 0, enemyRiders: 0
   };
   for (const unit of game.units) {
@@ -175,10 +175,8 @@ function survey(game, team, forward) {
 // Credits enemy HP lost to the nearest trained ally that could have dealt it, and charges each
 // type for the HP it loses, in recruit points. Damage near militia, towers and castles stays uncredited.
 function createLedger(team) {
-  const dealt = {soldier: 0, archer: 0, cavalry: 0};
-  const lost = {soldier: 0, archer: 0, cavalry: 0};
-  const deployed = {soldier: 0, archer: 0, cavalry: 0};
-  const spent = {soldier: 0, archer: 0, cavalry: 0};
+  const totals = () => Object.fromEntries(Object.keys(troops).map(type => [type, 0]));
+  const dealt = totals(), lost = totals(), deployed = totals(), spent = totals();
   let health = new Map(), castle = null;
   const reach = unit => {
     const stats = troopStats(unit.type, unit.level ?? 1);
