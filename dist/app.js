@@ -1,20 +1,21 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=catapult3';
+  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=field1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult3';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=riverbanks2';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=field1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=field1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=signals2';
+import {soldierSignal} from './soldier-signals.js?v=signals2';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult3';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=field1';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=catapult3';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=field1';
 import {createGuestPlayback} from './guest-playback.js?v=catapult3';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=ai1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=catapult3';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=field1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -220,22 +221,24 @@ function note(text) {
 function issue(action,args={},success,selection) {
   if (!canDeploy() || selection?.pending) return false;
   const command={action,...args};
+  const signal=soldierSignal(view,team,command,weatherAudio.isSquadMoving);
   if (team===1) {
     const id=++orderSerial;
     if (selection) selection.pending=true;
-    pendingOrders.set(id,{action,success,selection});
+    pendingOrders.set(id,{action,success,selection,signal});
     send({type:'order',id,round,...command});
     note('Waiting for the host…');
     return false;
   }
-  return applyOrderResult(action,executeOrder(game,team,command),success,selection);
+  return applyOrderResult(action,executeOrder(game,team,command),success,selection,signal);
 }
-function applyOrderResult(action,{ok,reason,squadId},success,selection) {
+function applyOrderResult(action,{ok,reason,squadId},success,selection,signal) {
   if (selection) selection.pending=false;
   if (!ok) {
     note(reason??commandFailures[action]);
     return false;
   }
+  if (signal) weatherAudio.orderSignal(signal);
   if (action==='deploy') clearAim();
   if (selection && selection===squadSelection) cancelFieldOrder();
   if (!selection && squadId!==undefined && (managingSquads || selectedSquads.length) && (action==='reform' || action==='merge')) selectedSquads=[squadId];
@@ -573,9 +576,9 @@ function receive(msg) {
     }
   }
   if (team===1 && msg.type==='order-result' && msg.round===round && pendingOrders.has(msg.id)) {
-    const {action,success,selection}=pendingOrders.get(msg.id);
+    const {action,success,selection,signal}=pendingOrders.get(msg.id);
     pendingOrders.delete(msg.id);
-    applyOrderResult(action,msg,success,selection);
+    applyOrderResult(action,msg,success,selection,signal);
   }
   if (team===1 && msg.type==='restart' && msg.round===round+1) {
     round=msg.round;

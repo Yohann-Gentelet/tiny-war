@@ -3154,7 +3154,7 @@ function advanceSiegeCycle(s,unit,stats,passive) {
 function fight(s,dt) {
   const passive=s.passiveCombat===true;
   const mergePlans=planMerges(s);
-  const firstNewArrow=s.arrows.length;
+  const firstNewArrow=s.arrows.length, firstNewStone=s.stones?.length??0;
   let sounds;
   function sound(kind,x,z,material) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
@@ -3491,7 +3491,7 @@ function fight(s,dt) {
         } else {
           const bonus=u.type==='cavalry' && foe?.type==='archer' && !wall ? stats.archerBonus : 0;
           strike(target.id??null,1-u.team,stats.attack+bonus,!u.militia,true);
-          sound('melee',target.x,target.z,wall ? 'wood' : foe ? armorSound(foe) : 'stone');
+          sound(u.type==='cavalry' ? 'mounted' : 'melee',target.x,target.z,wall ? 'wood' : foe ? armorSound(foe) : 'stone');
           if (foe && !wall) {
             roleHit(s,u,foe,nearby,(id,enemy,amount)=>strike(id,enemy,amount,!u.militia,true));
             if (u.role==='pikeman' && u.planted && foe.type==='cavalry') piked.add(foe);
@@ -3578,11 +3578,16 @@ function fight(s,dt) {
     sound('arrowLanding',arrow.toX,arrow.toZ,material);
     return false;
   });
+  for (let index=firstNewStone;index<s.stones?.length;index++) {
+    const stone=s.stones[index];
+    sound('stoneRelease',stone.x,stone.z);
+  }
   if (s.stones?.length) s.stones=s.stones.filter(stone=>{
     if (s.time+timeTolerance<stone.end) return true;
     if (!stone.resolved) {
       stone.resolved=true;
       const {x,z}=stonePosition(stone,stone.end), enemy=1-stone.team;
+      sound('stoneLanding',x,z);
       const source={id:stone.source,squad:stone.sourceSquad,team:stone.team};
       const blast={x,z};
       const hits=(px,pz)=>withinRadius(px,pz,blast,stone.impactRadius);
