@@ -2,7 +2,7 @@
 
 ## Résultats déjà obtenus sur le moteur d’origine
 
-Référence de l’étude : branche `jib`, commit `e55c94b`. Les mesures ci-dessous portent sur les modules JavaScript actuels exécutés avec Node. Les parcours sur écran et les essais des nouvelles formations constituent la recette à venir.
+L’étude a mesuré les modules JavaScript de `jib` au commit `e55c94b` avec Node. Les parcours sur écran et les essais des nouvelles formations étaient alors prévus pour la recette.
 
 | Vérification réalisée | Résultat et conditions |
 |---|---|
@@ -29,7 +29,7 @@ Le scénario mixte utilise des réserves préparées pour lancer tous les lots e
 | IA et multijoueur | Solo puis deux navigateurs sur HTTP local et HTTPS public. Dépôt depuis l’invité, empreinte périmée, commande répétée, versions incompatibles, menu solo et revanche à deux votes. | L’hôte applique une seule dépense par ordre accepté et fournit le motif d’un refus. Les deux vues convergent. La revanche réinitialise groupes, caches et commandes. |
 | V1 | Reformation hors combat et en contact, place occupée, seconde commande en cours de changement, reprise du combat avant la fin. Inclure des archers tenus et un projectile déjà en vol. | Seule une escouade éligible se reforme. L’interruption permet le combat, le regroupement reprend ensuite. Positions, PV et délais d’attaque restent cohérents. |
 
-Le guide du projet fournit un test de fumée Node pour la réserve et les améliorations. Le manifeste ne déclare qu’un script de démarrage. Pour tester la simulation, utiliser directement les entrées `create`, `upgrade`, `deploy` et `step`, puis les futures fonctions d’aperçu et de reformation. [Guide du dépôt](../../AGENTS.md) · [Manifeste](../../package.json)
+À la révision `e55c94b`, le guide proposait un test de fumée Node sur l’économie initiale et le manifeste déclarait uniquement le démarrage. Pour rejouer les contrôles aujourd’hui, utiliser les [commandes courantes](../../tests/README.md#commandes-courantes). Les [tests de stratégie](../../test/strategy.test.js) couvrent l’économie et les [tests tactiques](../../tests/tactical.test.mjs) exercent notamment l’aperçu du déploiement et la reformation.
 
 ## Lisibilité, charge et décision de livraison
 

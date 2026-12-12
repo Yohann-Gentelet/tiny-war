@@ -1,4 +1,26 @@
-# Recette du système tactique
+# Tests et mesures de Tiny War
+
+## Commandes courantes
+
+Depuis la racine du dépôt avec Node 24, choisir les contrôles selon le comportement touché.
+
+| Besoin | Commande ou référence |
+|---|---|
+| Suite automatisée complète | `npm test` ou directement `node --test` |
+| Économie et règles générales | `node --test test/strategy.test.js` |
+| Formations et ordres | `node --test tests/tactical.test.mjs` |
+| Cavalerie | `node --test tests/cavalry.test.mjs tests/mounted-contract.test.mjs` |
+| Caractérisation du déplacement | `node tests/movement-characterization.mjs` |
+| Visibilité | `node --test test/visibility.test.js` |
+| Synchronisation | `node --test test/state-sync.test.js test/guest-playback.test.js test/public-room.test.js` |
+| Console | `node --test dev/admin/admin.test.mjs` |
+| Équilibrage de l’IA | [Exemples en tête du banc](ai-balance.mjs) |
+
+Pour une extension du déplacement, suivre les [contrôles obligatoires](../docs/design/movement-engine-architecture.md#tests-obligatoires-pour-une-extension). La caractérisation se lance séparément de `npm test` et lit la révision Git `dfb8f36`. Examiner aussi les valeurs de `historicalAssertion`. Le départ à `z=49` peut manquer le seuil historique sans faire échouer le banc. La [matrice de clôture](../docs/design/movement-engine-consolidation-plan.md#matrice-de-clôture) conserve cette réserve en ligne H.
+
+## Recette du système tactique
+
+Les recettes tactiques et de cavalerie ci-dessous conservent leurs conditions d’origine. Les nombres de tests, les versions de règles et les performances décrivent les révisions mesurées à l’époque.
 
 Depuis la racine du dépôt, avec Node 24.
 
