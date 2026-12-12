@@ -1,20 +1,20 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=ai1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=ai1';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=ai1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=ai1';
+  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=catapult3';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult3';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=riverbanks2-selection2';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=ai1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult3';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=ai1';
-import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=catapult3';
+import {createGuestPlayback} from './guest-playback.js?v=catapult3';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=ai1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=ai1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=catapult3';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -28,7 +28,7 @@ try {
 } catch { /* The choice lasts for this page only. */ }
 const home=createHomeVillage(homeRoot,villageStore,{
   onSolo:()=>startSolo(), onDuel:openDuel,
-  onSettings:()=>settings.showModal(),
+  onSettings:showSettings,
   difficulty:()=>soloDifficulty,
   onDifficulty:choice=>{
     soloDifficulty=choice;
@@ -45,6 +45,7 @@ const mapClouds=el('map-clouds'), mapStatus=el('map-loading-status');
 const loadingControls=[battleField,mapControls,el('tactics'),el('village')];
 let mapLoading=false, mapDrawn=false, prepareMap;
 const settings=el('settings'), audioSettings=el('audio-settings');
+const mapSeedRow=el('settings-map'), mapSeedValue=el('settings-map-seed');
 const alignCastle=el('align-castle'), alignCastleKey='tiny-war-align-castle';
 const perspectiveCamera=el('perspective-camera'), perspectiveCameraKey='tiny-war-perspective-camera';
 let openingViewPending=true;
@@ -303,13 +304,19 @@ function action(label, run) {
   };
   actions.append(b);
 }
+function showSettings() {
+  const seed=battleRoot.hidden ? undefined : game.map?.seed;
+  mapSeedRow.hidden=seed===undefined;
+  mapSeedValue.textContent=seed ?? '';
+  settings.showModal();
+}
 function settingsAction() {
-  if (!weatherAudio.available) return;
+  if (!weatherAudio.available && (battleRoot.hidden || game.map?.seed===undefined)) return;
   const button=document.createElement('button');
   button.type='button';
   button.textContent='Settings';
   button.setAttribute('aria-haspopup','dialog');
-  button.onclick=()=>settings.showModal();
+  button.onclick=showSettings;
   actions.append(button);
 }
 function applyAudioSettings() {
@@ -788,6 +795,14 @@ function fieldClick(e) {
     }
     return;
   }
+  const unit=friendlySquadAt(e);
+  if (unit) {
+    selectedSquads=[unit.squad];
+    selected=null;
+    clearAim();
+    noteUntil=0;
+    return;
+  }
   if ((e.pointerType || boardPointerType)==='touch' && selected) {
     aim=pointAt(e);
     touchAim=Boolean(aim);
@@ -1013,7 +1028,7 @@ function updateSquadTooltip() {
   }
 
   const members=view.units.filter(unit=>unit.hp>0 && sameTroopGroup(hovered,unit));
-  const type=hovered.type??'soldier', isArcher=type==='archer';
+  const type=hovered.type??'soldier', isArcher=type==='archer', showsRange=isArcher || type==='catapult';
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
@@ -1026,12 +1041,12 @@ function updateSquadTooltip() {
     const group=composition.get(key);
     if (group) group.count++;
     else composition.set(key,{name:troopRoleName(type,unit.role),level,count:1});
-    if (isArcher) {
-      const holding=unit.hold===true || unit.order==='waiting' || unit.order==='guard';
+    if (showsRange) {
+      const holding=isArcher && (unit.hold===true || unit.order==='waiting' || unit.order==='guard');
       const range=holding ? stats.holdRange : stats.range;
       minRange=Math.min(minRange,range);
       maxRange=Math.max(maxRange,range);
-      highGround=Math.max(highGround,elevationReachLimit(view,unit));
+      if (isArcher) highGround=Math.max(highGround,elevationReachLimit(view,unit));
     }
   }
   const span=(min,max)=>min===max ? min : `${min}–${max}`;
@@ -1040,7 +1055,7 @@ function updateSquadTooltip() {
   const values={
     count:String(members.length),
     // The most a squad can gain on lower ground from where it stands, so players see the hill's value.
-    range:isArcher ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles`
+    range:showsRange ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles`
       +(highGround>=.1 ? ` (+${Number(highGround.toFixed(1))} downhill)` : '') : undefined,
     maxSpeed:speedStat(marchSpeed*(formation?.speed??1)),
     actualSpeed:actualSpeed===null ? '—' : speedStat(actualSpeed)
@@ -1251,7 +1266,8 @@ function finishGesture(e) {
   else if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints,reposition}=gesture;
     const point=unit ? pointAt(e) : null;
-    suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
+    const blocksDeployment=unit && (unit.militia || !Number.isSafeInteger(unit.squad));
+    suppressClick=Boolean(moved || (blocksDeployment && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
     if (moved && box) selectInBox(e);
     else if (moved && unit) moveSquad(unit,e,waypoints,reposition);
   } else if (gesture.turn && e.button===2 && canDeploy()) {

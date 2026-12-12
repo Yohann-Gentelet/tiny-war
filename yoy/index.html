@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=ai1"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=catapult3"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
 <main id="battle">
 <header class="match-hud">
   <div class="match-identity">
@@ -104,7 +104,7 @@
 <dialog id="menu" aria-labelledby="mtitle" aria-describedby="mdesc"><form method="dialog"><button class="close" aria-label="Close">×</button></form><h2 id="mtitle">Match menu</h2><p id="mdesc" role="status" hidden></p><div id="actions"></div>
   <details class="controls-guide">
     <summary>Controls</summary>
-    <p><b>Deploy.</b> Drag a card to home ground or an owned tower. Towers unlock at 5:00. Or choose with 1–3, aim with the arrows and press Enter.</p>
+    <p><b>Deploy.</b> Drag a card to home ground or an owned tower. Towers unlock at 5:00. Or choose with 1–4, aim with the arrows and press Enter.</p>
     <p><b>Command.</b> Drag a squad to move it. Ctrl-drag moves one linked squad. Right-click mid-drag to add a waypoint. Shift-click or box-select squads. Tab toggles squad mode.</p>
     <p><b>Formations.</b> Right-click or long-press a squad for actions. Right-drag to turn it. Ctrl-right-drag resizes ranks.</p>
     <p><b>Camera.</b> Hold Space and left-drag to pan. Space and right-drag rotates or tilts. When zoomed in, middle-drag or swipe open ground.</p>
@@ -114,6 +114,7 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
   <h2 id="settings-title">Settings</h2>
+  <p id="settings-map" hidden>Map seed <span id="settings-map-seed"></span></p>
   <fieldset>
     <legend>Camera</legend>
     <label class="settings-toggle"><input id="perspective-camera" type="checkbox" role="switch"> Perspective</label>
@@ -130,4 +131,4 @@
     <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
   </fieldset>
 </dialog>
-<script type="module" src="app.js?v=ai1"></script></body></html>
+<script type="module" src="app.js?v=map-seed1-selection2"></script></body></html>

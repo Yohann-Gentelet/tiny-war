@@ -1,4 +1,4 @@
-import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=optimization1';
+import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=catapult3';
 
 const searchAt=new WeakMap();
 const softPassages=new WeakMap();
