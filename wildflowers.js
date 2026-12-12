@@ -40,6 +40,16 @@ export function wildflowerMix(seed,season) {
   });
 }
 
+// Waterside flowers grow only along river banks, in the seasons they bloom.
+const riversideColors=new Map(Object.entries({
+  spring:{iris:['#f1cf4a','#e9bd3c']},
+  summer:{iris:['#8e70c6','#a786d4','#f0d457']}
+}));
+
+export function riversideFlowers(season) {
+  return Object.entries(riversideColors.get(season)??{}).map(([kind,colors])=>({kind,colors}));
+}
+
 const stemColor=new T.Color('#708d47');
 const petalColor=new T.Color('#ffffff');
 const yellowCenter=new T.Color('#f3c769');
@@ -111,6 +121,15 @@ export const wildflowerShapes=new Map([
     head({y:.64,radius:.16,petals:6,notch:.88,lip:-.1});
     head({x:-.11,y:.56,z:.04,radius:.13,petals:5,lip:-.07,tilt:.45});
     head({x:.12,y:.55,z:-.05,radius:.12,petals:5,lip:-.07,tilt:-.48});
+  })],
+  ['iris',wildflowerShape(1.18,(stem,head)=>{
+    stem(0,1.18);
+    // Sword-shaped leaves fan out from the base.
+    stem(.16,.92,.05);
+    stem(-.15,.84,-.06);
+    stem(.05,.74,-.14);
+    head({y:1.16,radius:.31,petals:3,notch:.5,lip:-.2,center:yellowCenter});
+    head({y:1.24,radius:.17,petals:3,notch:.6,lip:.13});
   })],
   ['yarrow',wildflowerShape(1.02,(stem,head)=>{
     stem(0,1.02);
