@@ -66,17 +66,30 @@ test('the AI reports what it bought and how each troop type traded', () => {
 });
 
 test('a favored troop type makes up a larger share of that AI army', () => {
+  // Arrow misses use Math.random, so seed it and pool several maps to compare shares, not luck.
+  const random = Math.random;
   const share = favor => {
-    const command = createOpponent(1, {difficulty: 'normal', seed: 2, favor});
-    play(create({mapSeed: 8}), [command, createOpponent(0, {difficulty: 'normal', seed: 3})], 120);
-    const {deployed} = command.report();
-    return deployed.cavalry / Math.max(1, deployed.soldier + deployed.archer + deployed.cavalry);
+    let favored = 0, total = 0;
+    for (const mapSeed of [8, 9, 10]) {
+      let state = mapSeed;
+      Math.random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2**32;
+      const command = createOpponent(1, {difficulty: 'normal', seed: mapSeed, favor});
+      play(create({mapSeed}), [command, createOpponent(0, {difficulty: 'normal', seed: mapSeed + 1})], 90);
+      const {deployed} = command.report();
+      favored += deployed.cavalry;
+      total += deployed.soldier + deployed.archer + deployed.cavalry;
+    }
+    return favored / Math.max(1, total);
   };
-  assert.ok(share('cavalry') > share(undefined));
+  try {
+    assert.ok(share('cavalry') > share(undefined));
+  } finally {
+    Math.random = random;
+  }
 });
 
 test('the AI reacts only to enemies its team can see', () => {
-  // On map 23 these woods sit in front of the red castle, inside its sight radius.
+  // On map 23 these woods sit in front of the red castle, in plain view if not for the trees.
   const raid = revealed => {
     const game = create({mapSeed: 23});
     game.units = [];
