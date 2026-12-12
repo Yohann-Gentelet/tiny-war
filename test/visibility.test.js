@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {create, deploy, snapshot, step, canSee, concealed, lineOfSight, teamView, visibleEnemies,
-  ATTACK_REVEAL_TIME, FOREST_SPOT_RANGE, SIGHT_INTERVAL, SIGHT_RADIUS} from '../dist/game.js';
+  ATTACK_REVEAL_TIME, FOREST_SPOT_RANGE, SIGHT_INTERVAL, SIGHT_RANGE, groundHeight, sightRange} from '../dist/game.js';
 import {elevationPace, forestCanopy, forestTrees, generateMap, movementBounds, onBattlefield} from '../dist/terrain.js';
 import {createGuestPlayback} from '../dist/guest-playback.js';
 import {createStateReceiver, createStateSender} from '../dist/state-sync.js';
@@ -36,7 +36,30 @@ function place(s,team,type,point) {
   return unit;
 }
 function farFromCastles(s,p) {
-  return [1,-1].every(side=>Math.hypot(p.x,p.z-side*s.map.castleDepth)>SIGHT_RADIUS.castle+8);
+  return [1,-1].every(side=>Math.hypot(p.x,p.z-side*s.map.castleDepth)>40);
+}
+function noWoods(canopy,from,dir,length) {
+  for (let k=0;k<=length;k+=.5) if (canopy.woodsAt(...Object.values(along(from,dir,k)))) return false;
+  return true;
+}
+// Pure sight checks: castles out of the picture so only the placed troops observe.
+function sightMatch() {
+  const s=quietMatch();
+  s.hp=[0,0];
+  s.dayStart=720;
+  s.weather={...s.weather,kind:'clear'};
+  return s;
+}
+function* sightLines(s,length,step=4) {
+  const map=s.map, canopy=forestCanopy(map), {halfWidth,halfDepth}=movementBounds(map);
+  for (let z=-halfDepth+20;z<halfDepth-20;z+=step) for (let x=-halfWidth+20;x<halfWidth-20;x+=step) {
+    const from={x,z};
+    if (!walkable(map,from) || canopy.woodsAt(x,z)) continue;
+    for (const dir of directions) {
+      const to=along(from,dir,length);
+      if (walkable(map,to) && noWoods(canopy,from,dir,length)) yield {from,to,dir};
+    }
+  }
 }
 
 // A troop just inside woods with open, walkable ground towards an observer 11 tiles away.
@@ -51,7 +74,14 @@ function forestEdge(s) {
       let open=true;
       for (let k=2;k<=13 && open;k+=.5) open=!canopy.woodsAt(...Object.values(along(target,dir,k)));
       if (!open || !walkable(map,far) || !walkable(map,near) || !farFromCastles(s,far)) continue;
-      if (lineOfSight(map,far,target) && lineOfSight(map,target,far)) return {target,far,near,dir};
+      if (!lineOfSight(map,far,target) || !lineOfSight(map,target,far)) continue;
+      // Confirm with the team pass, which measures between 2-tile cells.
+      const probe=quietMatch();
+      const hidden=place(probe,1,'soldier',target), watcher=place(probe,0,'soldier',far);
+      if (!canSee(probe,1,watcher)) continue;
+      hidden.revealedUntil=probe.time+1;
+      refresh(probe);
+      if (canSee(probe,0,hidden)) return {target,far,near,dir};
     }
   }
   throw new Error('no forest edge found');
@@ -126,35 +156,58 @@ test('troops only target enemies their team sees', () => {
 });
 
 test('a ridge blocks the line of sight between troops', () => {
-  const s=quietMatch(), map=s.map, canopy=forestCanopy(map), {halfWidth,halfDepth}=movementBounds(map);
-  let pair, clear;
-  search: for (let z=-halfDepth+30;z<halfDepth-30;z+=3) for (let x=-halfWidth+30;x<halfWidth-30;x+=3) {
-    const from={x,z};
-    if (!walkable(map,from) || canopy.woodsAt(x,z) || !farFromCastles(s,from)) continue;
-    for (const dir of directions) {
-      const to=along(from,dir,18);
-      if (!walkable(map,to) || !farFromCastles(s,to)) continue;
-      let woods=false;
-      for (let k=0;k<=18 && !woods;k+=.5) woods=canopy.woodsAt(...Object.values(along(from,dir,k)));
-      if (woods) continue;
-      if (!lineOfSight(map,from,to) && !lineOfSight(map,to,from)) pair??={from,to};
-      else if (lineOfSight(map,from,to)) clear??={from,to};
-      if (pair && clear) break search;
-    }
+  const s=sightMatch();
+  let pair;
+  for (const line of sightLines(s,18,3)) {
+    if (!lineOfSight(s.map,line.from,line.to) && !lineOfSight(s.map,line.to,line.from)) {pair=line; break;}
   }
-  assert.ok(pair && clear,'the map has both a ridge and an open view');
-  const watcher=place(s,0,'soldier',pair.from), enemy=place(s,1,'soldier',pair.to);
+  assert.ok(pair,'the map has a ridge');
+  place(s,0,'soldier',pair.from);
+  const enemy=place(s,1,'soldier',pair.to);
   assert.equal(concealed(s,enemy),false);
   assert.equal(canSee(s,0,enemy),false,'the ridge hides the enemy');
-  Object.assign(watcher,clear.from);
-  Object.assign(enemy,clear.to);
+});
+
+test('troops see far across open ground', () => {
+  const s=sightMatch();
+  assert.equal(sightRange(s),SIGHT_RANGE);
+  let line;
+  for (const candidate of sightLines(s,90,6)) {
+    if (lineOfSight(s.map,candidate.from,candidate.to)) {line=candidate; break;}
+  }
+  assert.ok(line,'the map has a 90-tile open view');
+  place(s,0,'soldier',line.from);
+  const enemy=place(s,1,'soldier',line.to);
+  assert.equal(canSee(s,0,enemy),true,'90 tiles away, far beyond the old 26-32 tile radii');
+  // Precipitation and night shorten the far limit.
+  s.weather={...s.weather,kind:'thunderstorm'};
+  s.dayStart=0;
   refresh(s);
-  assert.equal(canSee(s,0,enemy),true,'an open view shows it');
-  // Sight has a range.
-  const dx=clear.from.x-clear.to.x, dz=clear.from.z-clear.to.z, length=Math.hypot(dx,dz);
-  Object.assign(watcher,along(clear.to,{x:dx/length,z:dz/length},SIGHT_RADIUS.soldier+6));
+  assert.ok(sightRange(s)<90);
+  assert.equal(canSee(s,0,enemy),false,'a night storm hides it');
+});
+
+test('high ground sees down past a crest that hides the enemy from lower ground', () => {
+  const s=sightMatch(), map=s.map;
+  let found;
+  search: for (const line of sightLines(s,40,4)) {
+    const {from:high,to:target,dir}=line;
+    if (!lineOfSight(map,high,target)) continue;
+    // A lower observer standing between them, closer to the target, cannot see it.
+    for (let k=10;k<=24;k+=2) {
+      const low=along(high,dir,k);
+      if (walkable(map,low) && groundHeight(s,low)<groundHeight(s,high)-3 && !lineOfSight(map,low,target)) {
+        found={high,low,target};
+        break search;
+      }
+    }
+  }
+  assert.ok(found,'the map has a valley seen only from above');
+  const watcher=place(s,0,'soldier',found.low), enemy=place(s,1,'soldier',found.target);
+  assert.equal(canSee(s,0,enemy),false,'hidden from the lower ground nearby');
+  Object.assign(watcher,found.high);
   refresh(s);
-  assert.equal(canSee(s,0,enemy),false,'beyond sight range');
+  assert.equal(canSee(s,0,enemy),true,'seen from the high ground farther away');
 });
 
 test('the classic field keeps every troop visible', () => {

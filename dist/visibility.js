@@ -1,8 +1,14 @@
 import {battlefieldElevation,castleScale,forestCanopy,movementBounds,rotateBattlefieldPoint,towerScale} from './terrain.js?v=ai1';
+import {sunPosition} from './day-night.js?v=seasons4';
 
 // Line of sight on generated maps. The classic field (no map) keeps everything visible.
 // Distances are in tiles; heights are added to the ground height at each end of a sight line.
-export const SIGHT_RADIUS = {soldier:26, archer:32, cavalry:30, castle:44, tower:38};
+// Sight is physical: terrain and tree canopy block it. Only the air limits how far it reaches,
+// so in clear daylight a troop sees across the whole field.
+export const SIGHT_RANGE = 300;
+// Precipitation and darkness shorten the far limit.
+export const SIGHT_WEATHER = {clear:1, cloudy:1, rain:.6, snow:.5, thunderstorm:.45};
+export const NIGHT_SIGHT = .5;
 // An enemy this close spots a troop hidden in the woods.
 export const FOREST_SPOT_RANGE = 6;
 // Attacking an enemy troop gives away a hidden troop for this long.
@@ -14,6 +20,17 @@ export const SIGHT_INTERVAL = .2;
 const EDGE_VIEW=2, EDGE_EXPOSURE=3;
 const EYE_HEIGHT=1.6, BODY_HEIGHT=1.1, SAMPLE_STEP=1, CELL=2;
 const LOS_CACHE_LIMIT=400000;
+// Each target cell tries its last seer, the buildings, then the nearest and the highest lookouts.
+const NEAREST_LOOKOUTS=6, HIGHEST_LOOKOUTS=4;
+
+// The far limit of sight under the current weather and light, in tiles.
+export function sightRange(s) {
+  const weather=SIGHT_WEATHER[s?.weather?.kind]??1;
+  // Full daylight down to deep night across the twilight band of the sun's height.
+  const sun=s?.map ? sunPosition(s).height : 1;
+  const light=NIGHT_SIGHT+(1-NIGHT_SIGHT)*Math.max(0,Math.min(1,(sun+.12)/.24));
+  return SIGHT_RANGE*weather*light;
+}
 
 export const fogOfWar = s => Boolean(s?.map);
 
@@ -80,26 +97,57 @@ export function concealed(s,unit) {
   return fogOfWar(s) && !(unit.revealedUntil>s.time) && terrainRecord(s.map).canopy.woodsAt(unit.x,unit.z);
 }
 
-function observePass(s,team) {
-  const map=s.map, record=terrainRecord(map), seen=new Set();
+function observePass(s,team,lastSeers) {
+  const map=s.map, record=terrainRecord(map), seen=new Set(), {surface}=record;
+  const range=sightRange(s), rangeSq=range*range;
   const spotters=[], lookouts=new Map();
   for (const unit of s.units) {
     if (unit.team!==team || !(unit.hp>0)) continue;
     spotters.push(unit);
-    const cell=cellOf(record,unit.x,unit.z), radius=SIGHT_RADIUS[unit.type]??SIGHT_RADIUS.soldier;
-    const lookout=lookouts.get(cell);
-    if (!lookout) lookouts.set(cell,{cell,radius,...cellCenter(record,cell)});
-    else if (lookout.radius<radius) lookout.radius=radius;
+    const cell=cellOf(record,unit.x,unit.z);
+    if (lookouts.has(cell)) continue;
+    const center=cellCenter(record,cell), world=rotateBattlefieldPoint(center.x,center.z,map.angle);
+    lookouts.set(cell,{cell,...center,height:surface.heightAt(world.x,world.z)});
   }
   // Buildings see from their roofs. Keys follow the cell pairs: castles 0-1, towers 2+.
   const buildings=[];
-  if (s.hp[team]>0) buildings.push({slot:team,x:0,z:(map.castleDepth)*(team===1 ? -1 : 1),
-    radius:SIGHT_RADIUS.castle,eye:castleEye(map)});
+  if (s.hp[team]>0) buildings.push({slot:team,x:0,z:(map.castleDepth)*(team===1 ? -1 : 1),eye:castleEye(map)});
   s.towers.forEach((tower,index)=>{
-    if (tower.owner===team) buildings.push({slot:2+index,x:tower.x,z:tower.z,radius:SIGHT_RADIUS.tower,eye:towerEye(map)});
+    if (tower.owner===team) buildings.push({slot:2+index,x:tower.x,z:tower.z,eye:towerEye(map)});
   });
   const views=[...lookouts.values()], pairs=record.cells*record.cells;
-  const exposedCells=new Map(), spotRange=FOREST_SPOT_RANGE**2;
+  const highest=views.slice().sort((a,b)=>b.height-a.height).slice(0,HIGHEST_LOOKOUTS);
+  const nextSeers=new Map(), exposedCells=new Map(), spotRange=FOREST_SPOT_RANGE**2;
+  const nearest=new Array(NEAREST_LOOKOUTS), nearestDistance=new Float64Array(NEAREST_LOOKOUTS);
+  const sees=(view,cell,target)=>(view.x-target.x)**2+(view.z-target.z)**2<=rangeSq
+    && cachedLine(record,map,view.cell*record.cells+cell,view,target,EYE_HEIGHT);
+  function exposed(cell) {
+    const target=cellCenter(record,cell);
+    const last=lookouts.get(lastSeers.get(cell));
+    if (last && sees(last,cell,target)) return last;
+    for (const building of buildings) {
+      if ((building.x-target.x)**2+(building.z-target.z)**2<=rangeSq
+        && cachedLine(record,map,pairs+building.slot*record.cells+cell,building,target,building.eye)) return building;
+    }
+    // Nearer lookouts have fewer obstacles in between; high ground looks over them.
+    let count=0;
+    for (const view of views) {
+      const distance=(view.x-target.x)**2+(view.z-target.z)**2;
+      if (distance>rangeSq || (count===NEAREST_LOOKOUTS && distance>=nearestDistance[count-1])) continue;
+      let index=Math.min(count,NEAREST_LOOKOUTS-1);
+      while (index>0 && nearestDistance[index-1]>distance) {
+        nearest[index]=nearest[index-1];
+        nearestDistance[index]=nearestDistance[index-1];
+        index--;
+      }
+      nearest[index]=view;
+      nearestDistance[index]=distance;
+      if (count<NEAREST_LOOKOUTS) count++;
+    }
+    for (let index=0;index<count;index++) if (nearest[index]!==last && sees(nearest[index],cell,target)) return nearest[index];
+    for (const view of highest) if (view!==last && sees(view,cell,target)) return view;
+    return null;
+  }
   for (const enemy of s.units) {
     if (enemy.team===team) continue;
     if (concealed(s,enemy)) {
@@ -110,15 +158,15 @@ function observePass(s,team) {
     const cell=cellOf(record,enemy.x,enemy.z);
     let visible=exposedCells.get(cell);
     if (visible===undefined) {
-      const target=cellCenter(record,cell);
-      visible=views.some(view=>(view.x-target.x)**2+(view.z-target.z)**2<=view.radius**2
-        && cachedLine(record,map,view.cell*record.cells+cell,view,target,EYE_HEIGHT))
-        || buildings.some(building=>(building.x-target.x)**2+(building.z-target.z)**2<=building.radius**2
-          && cachedLine(record,map,pairs+building.slot*record.cells+cell,building,target,building.eye));
+      const seer=exposed(cell);
+      visible=Boolean(seer);
       exposedCells.set(cell,visible);
+      if (seer?.cell!==undefined) nextSeers.set(cell,seer.cell);
     }
     if (visible) seen.add(enemy.id);
   }
+  lastSeers.clear();
+  for (const [cell,seer] of nextSeers) lastSeers.set(cell,seer);
   return seen;
 }
 
@@ -126,7 +174,8 @@ const passes=new WeakMap();
 function sightPass(s) {
   let pass=passes.get(s);
   if (!pass || s.time<pass.time || s.time+1e-9>=pass.time+SIGHT_INTERVAL) {
-    pass={time:s.time,seen:[observePass(s,0),observePass(s,1)]};
+    const lastSeers=pass?.lastSeers??[new Map(),new Map()];
+    pass={time:s.time,lastSeers,seen:[observePass(s,0,lastSeers[0]),observePass(s,1,lastSeers[1])]};
     passes.set(s,pass);
   }
   return pass;
