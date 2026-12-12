@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {create, step} from '../dist/game.js';
+import {canSee, concealed, create, step} from '../dist/game.js';
 import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from '../dist/opponent.js';
 
 function play(game, commands, seconds) {
@@ -73,4 +73,24 @@ test('a favored troop type makes up a larger share of that AI army', () => {
     return deployed.cavalry / Math.max(1, deployed.soldier + deployed.archer + deployed.cavalry);
   };
   assert.ok(share('cavalry') > share(undefined));
+});
+
+test('the AI reacts only to enemies its team can see', () => {
+  // On map 23 these woods sit in front of the red castle, inside its sight radius.
+  const raid = revealed => {
+    const game = create({mapSeed: 23});
+    game.units = [];
+    game.nextWaveAt = Infinity;
+    const raider = {id: ++game.serial, type: 'soldier', level: 1, team: 0, x: -19, z: -80, hp: 60, hit: 0,
+      heading: Math.PI, hold: true, destination: 'castle'};
+    if (revealed) raider.revealedUntil = 60;
+    game.units.push(raider);
+    game.time = 6;
+    assert.equal(concealed(game, raider), !revealed);
+    assert.equal(canSee(game, 1, raider), revealed);
+    createOpponent(1, {seed: 1})(game);
+    return game.units.some(unit => unit.team === 1 && unit.role === 'engineer');
+  };
+  assert.equal(raid(false), false);
+  assert.equal(raid(true), true);
 });

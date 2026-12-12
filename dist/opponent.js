@@ -1,9 +1,9 @@
 import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
-  upgradeProgress, upgradesRemaining, openGround
+  upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus
 } from './game.js?v=ai1';
-import {battlefieldElevation, rotateBattlefieldPoint, CLIFF_RISE} from './terrain.js?v=optimization1';
+import {CLIFF_RISE} from './terrain.js?v=ai1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];
@@ -78,7 +78,7 @@ function formationFor(game,team,forward,type) {
 }
 
 function deployWithFormation(game,team,forward,type,x,z,options) {
-  const formation=formationFor(game,team,forward,type);
+  const formation=formationFor(teamView(game,team),team,forward,type);
   return (formation!=='free' && deploy(game,team,x,z,type,false,{...options,formation}))
     || deploy(game,team,x,z,type,false,options);
 }
@@ -111,9 +111,9 @@ function deployAtHome(game, team, forward, type, destination, threat, rally = fa
     || deployWithFormation(game,team,forward,type,x,(-line-6)*forward,order);
 }
 
-function commandSpecialists(game, team, forward) {
+function commandSpecialists(game, sight, team, forward) {
   const allies = game.units.filter(unit => unit.team === team && unit.squad !== undefined);
-  const riders = game.units.filter(unit => unit.team !== team && unit.type === 'cavalry');
+  const riders = sight.units.filter(unit => unit.team !== team && unit.type === 'cavalry');
   const issued = new Set();
   // One shield squad per archer squad. Escorting shields move as a rigid rank, and two ranks
   // closing on the same archers stop each other for good.
@@ -280,32 +280,23 @@ function chooseRoles(game, team, village, view, useFlank, smart, random) {
   }
 }
 
-// Ground height in battlefield coordinates. The classic field is flat.
-function groundHeight(game) {
-  const surface = battlefieldElevation(game.map);
-  if (!surface) return null;
-  const angle = game.map.angle;
-  return (x, z) => {
-    const point = rotateBattlefieldPoint(x, z, angle);
-    return surface.heightAt(point.x, point.z);
-  };
-}
+// Ground height at a battlefield point, or null on the flat classic field.
+const heightOf = game => game.map?.relief ? (x, z) => groundHeight(game, {x, z}) : null;
 
-// The best home ground for archers holding position: high, with a drop toward the enemy so melee
-// troops must climb to reach them, near the front of home ground and the lane the AI wants to cover,
-// and apart from other archers already holding.
+// The best home ground for archers holding position: the most range gained over the approach in
+// front of it (which also makes melee troops climb to reach them), near the front of home ground
+// and the lane the AI wants to cover, and apart from other archers already holding.
 function overwatchSpot(game, team, forward, aimX, taken) {
-  const height = groundHeight(game);
-  if (!height) return null;
+  if (!game.map?.relief) return null;
   const line = deploymentLine(game), back = Math.abs(castleZ(game, team)) - 6, reach = .5 * laneEdge(game);
   let best = null, bestScore = -Infinity;
   for (let depth = line + 2; depth <= Math.min(back, line + 16); depth += 2) {
     for (let x = aimX - reach; x <= aimX + reach; x += 3) {
       const z = -depth * forward;
       if (taken.some(spot => Math.hypot(spot.x - x, spot.z - z) < 12) || !openGround(team, x, z, game)) continue;
-      const here = height(x, z), drop = here - height(x, z + 7 * forward);
-      if (drop < 1.5) continue;
-      const score = here + 1.5 * Math.min(drop, 2 * CLIFF_RISE) - .15 * Math.abs(x - aimX) - .2 * (depth - line);
+      const gain = elevationRangeBonus(game, {x, z}, {x, z: z + 12 * forward});
+      if (gain < 1.5) continue;
+      const score = 2 * gain - .15 * Math.abs(x - aimX) - .2 * (depth - line);
       if (score > bestScore) {
         bestScore = score;
         best = {x, z};
@@ -333,13 +324,13 @@ function squadCenters(game) {
 }
 
 // Hard tactics: riders go after archers, and squads behind a raid on the castle turn on the raiders.
-function commandArmy(game, team, forward, profile, memory) {
+function commandArmy(game, sight, team, forward, profile, memory) {
   const deep = fieldDepth(game);
-  const enemies = game.units.filter(unit => unit.team !== team && unit.hp > 0);
+  const enemies = sight.units.filter(unit => unit.team !== team && unit.hp > 0);
   if (!enemies.length) return;
   const centers = squadCenters(game);
   const pikes = enemies.filter(unit => unit.role === 'pikeman');
-  const height = profile.terrain ? groundHeight(game) : null;
+  const height = profile.terrain ? heightOf(game) : null;
   // Raiders are enemies close to our castle. Squads already behind them turn back; the rest keep
   // their attack, since recalling the whole army for every skirmish stalls the offensive.
   const castle = {x: 0, z: castleZ(game, team)};
@@ -425,8 +416,10 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
     if (game.time >= nextTactics) {
       nextTactics = game.time + profile.tacticsInterval;
       ledger.observe(game);
-      if (profile.specialists) commandSpecialists(game, team, forward);
-      if (profile.hunt || profile.defend) commandArmy(game, team, forward, profile, targets);
+      // The AI reads only what its team sees, so fog of war hides the player from it as well.
+      const sight = teamView(game, team);
+      if (profile.specialists) commandSpecialists(game, sight, team, forward);
+      if (profile.hunt || profile.defend) commandArmy(game, sight, team, forward, profile, targets);
     }
     if (releaseAt !== null && game.time + 1e-8 >= releaseAt) {
       if (march(game, team, 'castle') || !game.units.some(unit => unit.team === team && unit.order === 'rally')) {
@@ -437,19 +430,20 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
     // A little jitter keeps the AI from acting on a fixed beat the player could learn.
     nextOrder = game.time + profile.orderInterval * (.85 + .3 * random());
     if (profile.hesitation && random() < profile.hesitation) return;
+    const sight = teamView(game, team);
     for (const squad of game.squads) {
       if (squad.team!==team || squad.engaged || squad.reforming || squad.z*forward>-deploymentLine(game)) continue;
-      const formation=formationFor(game,team,forward,squad.type);
+      const formation=formationFor(sight,team,forward,squad.type);
       if (formation!=='free' && formation!==squad.formation && reform(game,team,squad.id,formation).ok) break;
     }
     const village = game.villages[team];
-    const view = survey(game, team, forward);
+    const view = survey(sight, team, forward);
     const {threat, exposedArcher} = view;
     const deep = fieldDepth(game);
     const counter = counterScores(view);
 
     const situations = towersUnlocked(game) && random() < profile.towers
-      ? game.towers.map(tower => towerSituation(game, team, tower)).sort((a, b) => b.score - a.score)
+      ? game.towers.map(tower => towerSituation(sight, team, tower)).sort((a, b) => b.score - a.score)
       : [];
     const flank = situations.find(({score}) => score > 0);
     const castleUnderPressure = (threat && threat.z * forward < castleZ(game,team) * forward + 16*deep)

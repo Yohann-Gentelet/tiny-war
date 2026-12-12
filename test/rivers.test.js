@@ -3,7 +3,7 @@ import test from 'node:test';
 import {create, step, troops} from '../dist/game.js';
 import {riverFlowAttributes} from '../dist/river-flow.js';
 import {onRiverbed} from '../dist/rivers.js';
-import {battlefieldElevation, elevationPace, onBattlefieldWorld, rotateBattlefieldPoint} from '../dist/terrain.js?v=optimization1';
+import {battlefieldElevation, elevationPace, onBattlefieldWorld, rotateBattlefieldPoint} from '../dist/terrain.js?v=ai1';
 
 test('ripple coordinates advance downstream through turns and both arms of a fork',()=>{
   const grid={columns:41,rows:41,spacing:1,halfWidth:20,halfDepth:20};

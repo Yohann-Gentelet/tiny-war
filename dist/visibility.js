@@ -1,4 +1,4 @@
-import {battlefieldElevation,castleScale,forestCanopy,movementBounds,rotateBattlefieldPoint,towerScale} from './terrain.js?v=optimization1';
+import {battlefieldElevation,castleScale,forestCanopy,movementBounds,rotateBattlefieldPoint,towerScale} from './terrain.js?v=ai1';
 
 // Line of sight on generated maps. The classic field (no map) keeps everything visible.
 // Distances are in tiles; heights are added to the ground height at each end of a sight line.

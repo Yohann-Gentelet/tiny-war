@@ -4,16 +4,16 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
   previewFormationResize, elevationReachLimit, teamView} from './game.js?v=ai1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=ai1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=escort1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=escort1';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimization1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=ai1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=ai1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=escort1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=ai1';
 import {connect, request} from './peer.js?v=optimization2';
 import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=ai1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
-import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
-import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
+import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
+import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=ai1';
 import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=ai1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 

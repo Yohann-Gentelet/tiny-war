@@ -99,8 +99,8 @@ function developmentArt(source) {
 }
 
 function developmentOpponent(source) {
-  return replaceRequired(source,'game.towers.map(tower => towerSituation(game, team, tower))',
-    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(game, team, tower))');
+  return replaceRequired(source,'game.towers.map(tower => towerSituation(sight, team, tower))',
+    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(sight, team, tower))');
 }
 
 function developmentPlayback(source) {

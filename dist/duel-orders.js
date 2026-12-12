@@ -4,7 +4,7 @@ import {
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
 } from './game.js?v=ai1';
 
-export const RULES_VERSION = 46;
+export const RULES_VERSION = 47;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
