@@ -1,10 +1,10 @@
 import {
-  attackSquads, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
+  attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=formation-cohesion2';
+} from './game.js?v=field1';
 
-export const RULES_VERSION = 21;
+export const RULES_VERSION = 49;
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
@@ -41,6 +41,8 @@ export function executeOrder(game,team,order) {
       return turnSquad(game,team,order.squad,order.heading);
     case 'resize':
       return resizeSquad(game,team,order.squad,order.columns);
+    case 'charge':
+      return chargeSquad(game,team,order.squad,order.target);
     case 'attack':
       return game.passiveCombat ? {ok:false,reason:'Combat is disabled in passive mode.'}
         : {ok:attackSquads(game,team,order.squads,order.target)};
@@ -56,7 +58,8 @@ export function hostOrders(team,round) {
   return (game,order)=>{
     if (order.round!==round || !Number.isSafeInteger(order.id) || order.id<1) return null;
     if (results.has(order.id)) return results.get(order.id);
-    const {ok,reason,squadId}=executeOrder(game,team,order);
+    // Engineer squads are not a player order. Ignore the flag from a modified client.
+    const {ok,reason,squadId}=executeOrder(game,team,order.engineer===undefined ? order : {...order,engineer:undefined});
     const reply={type:'order-result',round,id:order.id,ok,reason,squadId};
     results.set(order.id,reply);
     return reply;

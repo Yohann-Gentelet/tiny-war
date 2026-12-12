@@ -1,4 +1,4 @@
-const PIKE_SETUP = 1.25;
+export const PIKE_SETUP = 1.25;
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
 const HEAVY_RECRUIT_COST = 1.25;
@@ -28,9 +28,10 @@ export const SPECIALIZATIONS = {
       name:'Scouts', description:'Capture towers 50% faster and ride faster. Deal less damage.'
     },
     heavy: {
-      name:'Heavy riders', description:'Charge through clustered militia and hit harder. Cost 58 points and ride more slowly.'
+      name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 25% more.'
     }
-  }
+  },
+  catapult: {}
 };
 
 const canOrder = (state,team) => state.winner===null && (team===0 || team===1);
@@ -60,7 +61,7 @@ export function specializedTroopStats(unit,base) {
       return {...base,range:base.range+gain,holdRange:base.holdRange+gain,speed:base.speed*.86};
     }
     case 'scout': return {...base,attack:base.attack*.78,speed:base.speed*1.16};
-    case 'heavy': return {...base,attack:base.attack+1,speed:base.speed*(unit.charge>0?1.2:.88)};
+    case 'heavy': return {...base,attack:base.attack+1,speed:base.speed*.88};
     default: return base;
   }
 }
@@ -104,28 +105,52 @@ export function setPikes(state,team,squadId,plant) {
   return pikes.length>0;
 }
 
-export function roleTarget(unit,squads) {
-  if (unit.role!=='shieldbearer' || unit.escort===undefined) return null;
-  const target=squads.get(unit.escort);
-  if (!target?.length || target[0].team!==unit.team) return null;
+const escortFrames = new WeakMap();
+// Mean resultant length of the escorted headings below which they share no facing.
+const ESCORT_ALIGNMENT = .8;
+
+// Every shield of a squad measures the same escorted squad. The frame is reused
+// only while each escorted ally keeps the pose it was computed from.
+function escortFrame(target,team) {
+  const count=target.length, known=escortFrames.get(target);
+  let same=known!==undefined && known.team===team && known.poses.length===3*count;
+  for (let i=0;same && i<count;i++) {
+    const ally=target[i], {poses}=known;
+    same=poses[3*i]===ally.x && poses[3*i+1]===ally.z && poses[3*i+2]===ally.heading;
+  }
+  if (same) return known;
+  const poses=[];
   let x=0, z=0, dx=0, dz=0;
   for (const ally of target) {
+    poses.push(ally.x,ally.z,ally.heading);
     x+=ally.x;
     z+=ally.z;
     dx+=Math.sin(ally.heading);
     dz+=Math.cos(ally.heading);
   }
-  x/=target.length;
-  z/=target.length;
-  const magnitude=Math.hypot(dx,dz);
-  dx=magnitude>.001 ? dx/magnitude : 0;
-  dz=magnitude>.001 ? dz/magnitude : unit.team===0?-1:1;
+  x/=count;
+  z/=count;
+  // A jostled squad faces every way. Without a clear shared facing, the shields keep to the
+  // team's advance, so their wall does not swing around the archers and cut across their path.
+  const magnitude=Math.hypot(dx,dz), aligned=magnitude>=ESCORT_ALIGNMENT*count;
+  dx=aligned ? dx/magnitude : 0;
+  dz=aligned ? dz/magnitude : team===0?-1:1;
 
   let front=0, width=0;
   for (const ally of target) {
     front=Math.max(front,(ally.x-x)*dx+(ally.z-z)*dz);
     width=Math.max(width,Math.abs((ally.x-x)*dz-(ally.z-z)*dx));
   }
+  const frame={team,poses,x,z,dx,dz,front,width};
+  escortFrames.set(target,frame);
+  return frame;
+}
+
+export function roleTarget(unit,squads) {
+  if (unit.role!=='shieldbearer' || unit.escort===undefined) return null;
+  const target=squads.get(unit.escort);
+  if (!target?.length || target[0].team!==unit.team) return null;
+  const {x,z,dx,dz,front,width}=escortFrame(target,unit.team);
   const shields=squads.get(unit.squad);
   const columns=Math.min(7,shields.length,Math.max(3,Math.ceil(width*2+2)));
   const index=shields.indexOf(unit), row=Math.floor(index/columns);
@@ -172,7 +197,6 @@ export function prepareRole(unit,dt,foe,inPosition=false) {
   if (unit.role==='longbow') {
     unit.setup=foe || inPosition ? Math.min(LONGBOW_SETUP,(unit.setup??0)+dt+1e-10) : 0;
   }
-  if (unit.charge>0) unit.charge=Math.max(0,unit.charge-dt);
 }
 
 export function roleCanAttack(unit) {
@@ -195,14 +219,15 @@ export function roleHit(state,unit,foe,nearby,strike) {
     foe.stagger=Math.max(foe.stagger??0,1.2);
     strike(foe.id,foe.team,5);
   }
-  if (unit.role!=='heavy' || !foe?.militia || state.time<(unit.chargeReadyAt??0)) return;
+}
+
+export function heavyChargeHit(foe,nearby,strike) {
+  if (!foe.militia) return;
   const cluster=[];
   for (const other of nearby) {
-    if (other!==foe && other.team===foe.team && other.militia && distanceSquared(foe,other)<2.6**2) cluster.push(other);
+    if (other!==foe && other.team===foe.team && other.militia && other.hp>0 && distanceSquared(foe,other)<2.6**2) cluster.push(other);
   }
   if (cluster.length<2) return;
-  unit.charge=1.2;
-  unit.chargeReadyAt=state.time+5;
   strike(foe.id,foe.team,4);
   for (const other of cluster) {
     other.stagger=Math.max(other.stagger??0,.65);
@@ -228,6 +253,9 @@ export function barricadePreview(state,team,squadId,x,z,orientation,field) {
   const rect={x,z,halfWidth:orientation==='x'?3:.65,halfDepth:orientation==='x'?.65:3,legal:false};
   if (!canOrder(state,team) || !Number.isSafeInteger(squadId) || !Number.isFinite(x) || !Number.isFinite(z) || !['x','z'].includes(orientation)) return rect;
   if (Math.abs(x)+rect.halfWidth+BARRICADE_CLEARANCE>field.halfWidth || Math.abs(z)+rect.halfDepth+BARRICADE_CLEARANCE>field.halfDepth) return rect;
+  for (const side of [-1,1]) for (const end of [-1,1]) {
+    if (!field.contains(x+side*(rect.halfWidth+BARRICADE_CLEARANCE),z+end*(rect.halfDepth+BARRICADE_CLEARANCE))) return rect;
+  }
   if (!state.units.some(unit=>unit.squad===squadId && unit.team===team && unit.role==='engineer' && unit.engineerReady && isAlive(unit) && distanceSquared(unit,rect)<=BARRICADE_REACH**2)) return rect;
   for (const center of field.castleCenters) {
     const exit={x:0,z:center-Math.sign(center)*2,halfWidth:field.castleHalfWidth+4,halfDepth:field.castleHalfDepth+6};

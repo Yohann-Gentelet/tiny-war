@@ -1,8 +1,8 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=formation-cohesion2';
-import {SPECIALIZATIONS} from './specializations.js?v=recruit-points1';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=field1';
+import {SPECIALIZATIONS} from './specializations.js?v=catapult3';
 
-export const squadKeys = {soldier:'1',archer:'2',cavalry:'3'};
-export const squadNames = {soldier:'Soldiers',archer:'Archers',cavalry:'Cavalry'};
+export const squadKeys = {soldier:'1',archer:'2',cavalry:'3',catapult:'4'};
+export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry',catapult:'Catapult'};
 const formatStat = value => Number(value.toFixed(2));
 
 export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize}) {
@@ -21,7 +21,7 @@ export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize
           <div class="house-popover">
             <div class="role-options"></div>
             <p class="role-preview"></p>
-            <button type="button" class="commit-role" disabled>Choose for this match</button>
+            <button type="button" class="commit-role" aria-label="Choose this role for the match" disabled>Choose</button>
           </div>
         </details>
       </div>`;
@@ -100,10 +100,12 @@ export function updateVillage(views,game,team,selected,playing) {
   const budget=upgradesRemaining(game,team);
   const {ready,cost,progress}=upgradeProgress(game.upgradeCharge[team],budget);
   const meter=document.getElementById('damage-meter');
-  meter.max=cost||1;
-  meter.value=ready>0 ? meter.max : progress;
+  // Writing either number again restyles the bar, even when it is the same.
+  const max=cost||1, charge=ready>0 ? max : progress;
+  if (meter.getAttribute('max')!==String(max)) meter.max=max;
+  if (meter.getAttribute('value')!==String(charge)) meter.value=charge;
   const damageLabel=document.getElementById('damage-label');
-  const damageText=budget===0 ? 'Limit reached' : ready>0 ? ready+' ready' : Math.floor(progress)+' / '+cost;
+  const damageText=budget===0 ? 'Max' : ready>0 ? ready+' ready' : Math.floor(progress)+'/'+cost;
   if (damageLabel.textContent!==damageText) damageLabel.textContent=damageText;
   const budgetText=budget===1 ? '1 upgrade left' : budget+' upgrades left';
   if (damageLabel.parentElement.title!==budgetText) damageLabel.parentElement.title=budgetText;
@@ -126,7 +128,8 @@ export function updateVillage(views,game,team,selected,playing) {
     const specialization=SPECIALIZATIONS[v.type][house.specialization];
     const label=v.title+' · '+v.price.textContent+(locked ? ' · Locked' : !affordable ? ' · Saving points' : '');
     v.card.setAttribute('aria-label',label);
-    v.card.title=label+' · '+count+' per squad'+(specialization ? ' · '+specialization.name : '')+' · '+squadKeys[v.type];
+    const category=v.type==='catapult' ? ' · Siege' : '';
+    v.card.title=label+category+' · '+count+' per squad'+(specialization ? ' · '+specialization.name : '')+' · '+squadKeys[v.type];
 
     const maxed=house.level>=MAX_LEVEL;
     const canUpgrade=playing && ready>0 && !maxed;
@@ -137,11 +140,12 @@ export function updateVillage(views,game,team,selected,playing) {
     v.upgrade.setAttribute('aria-label',maxed ? v.title+' at max level' : action+' '+v.title);
     const previewLevel=maxed ? house.level : house.level+1;
     const preview=troopStats(v.type,previewLevel);
-    const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)' : '';
+    const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)'
+      : v.type==='catapult' ? ' · '+formatStat(preview.range)+' range · '+formatStat(preview.impactRadius)+' blast radius' : '';
     v.upgrade.title=(maxed ? 'Max level ' : locked ? 'Unlock at level ' : 'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '
       +formatStat(preview.attack)+' attack · '+formatStat(preview.resistance*100)+'% resistance'+range;
 
-    v.specialize.hidden=!playing || house.level<3 || Boolean(specialization);
+    v.specialize.hidden=!playing || house.level<3 || Boolean(specialization) || !v.roleOptions.childElementCount;
     if (v.specialize.hidden) {
       v.specialize.open=false;
       v.selectedRole=null;
