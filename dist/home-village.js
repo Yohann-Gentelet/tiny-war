@@ -1,6 +1,7 @@
-import {troopStats} from './game.js?v=catapult2';
+import {troopStats} from './game.js?v=catapult3';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=optimization1';
+import {AI_DIFFICULTIES} from './opponent.js?v=catapult3';
+import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=ai1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});
 const pinSprites={
@@ -64,7 +65,7 @@ function pinSprite(id) {
   return icon;
 }
 
-export function createHomeVillage(root,store,{onSolo,onDuel,onSettings}) {
+export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficulty,onDifficulty}) {
   const title=root.querySelector('#home-building-title');
   const content=root.querySelector('#home-building-content');
   const marks=root.querySelector('#home-marks');
@@ -207,6 +208,23 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings}) {
     switch (selected) {
       case 'castle':
         add(action('Solo battle',onSolo,{primary:true}));
+        if (difficulty) {
+          const current=difficulty();
+          const levels=node('div','','home-difficulty');
+          levels.setAttribute('role','group');
+          levels.setAttribute('aria-label','Solo opponent');
+          for (const [id,{label}] of Object.entries(AI_DIFFICULTIES)) {
+            const button=action(label,()=>{
+              onDifficulty(id);
+              render();
+              content.querySelector(`[data-difficulty="${id}"]`)?.focus();
+            });
+            button.dataset.difficulty=id;
+            button.setAttribute('aria-pressed',String(id===current));
+            levels.append(button);
+          }
+          add(levels,node('p',AI_DIFFICULTIES[current].description,'home-difficulty-note'));
+        }
         add(action('Create duel',onDuel,{disabled:!window.RTCPeerConnection}));
         if (profile.lodgeLevel===2) {
           const supplies=action(`Solo supplies · +${SOLO_SUPPLIES} pts`,()=>change('supplies'));

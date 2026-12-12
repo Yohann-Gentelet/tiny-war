@@ -24,16 +24,18 @@ export function create(options) {
   recordMatch(game);
   return game;
 }
-export function snapshot(game) {
-  return developmentSnapshot(snapshotMatch(game));
+export function snapshot(game,viewer) {
+  return developmentSnapshot(snapshotMatch(game,viewer));
 }
 `;
 
 const opponentEntry=`
 import {createOpponent as createAI} from './__dev-opponent.js';
 import {controlOpponent} from '/dev/admin/session.js';
-export function createOpponent() {
-  return controlOpponent(createAI(),createAI(0));
+export * from './__dev-opponent.js';
+export function createOpponent(team,options) {
+  const red=createAI(1,options);
+  return Object.assign(controlOpponent(red,createAI(0,options)),{difficulty:red.difficulty});
 }
 `;
 
@@ -97,8 +99,8 @@ function developmentArt(source) {
 }
 
 function developmentOpponent(source) {
-  return replaceRequired(source,'game.towers.map(tower => towerSituation(game, team, tower))',
-    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(game, team, tower))');
+  return replaceRequired(source,'game.towers.map(tower => towerSituation(sight, team, tower))',
+    'game.towers.filter(tower=>towersUnlocked(game,tower)).map(tower => towerSituation(sight, team, tower))');
 }
 
 function developmentPlayback(source) {

@@ -1,5 +1,5 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=catapult2';
-import {SPECIALIZATIONS} from './specializations.js?v=catapult2';
+import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=catapult3';
+import {SPECIALIZATIONS} from './specializations.js?v=catapult3';
 
 export const squadKeys = {soldier:'1',archer:'2',cavalry:'3',catapult:'4'};
 export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry',catapult:'Catapult'};

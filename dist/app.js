@@ -1,28 +1,39 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=catapult2';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult2';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult2';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult2';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=catapult2';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimization1';
+  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=catapult3';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult3';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=catapult3';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult3';
 import {connect, request} from './peer.js?v=optimization2';
-import {createOpponent} from './opponent.js?v=catapult2';
-import {createGuestPlayback} from './guest-playback.js?v=catapult2';
-import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
-import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=catapult2';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=catapult3';
+import {createGuestPlayback} from './guest-playback.js?v=catapult3';
+import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
+import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=ai1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=catapult3';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
 const homeRoot=el('home-village'), battleRoot=el('battle');
 const villageStore=createVillageStore();
+const difficultyKey='tiny-war-ai-difficulty';
+let soloDifficulty=DEFAULT_DIFFICULTY;
+try {
+  const saved=localStorage.getItem(difficultyKey);
+  if (Object.hasOwn(AI_DIFFICULTIES,saved)) soloDifficulty=saved;
+} catch { /* The choice lasts for this page only. */ }
 const home=createHomeVillage(homeRoot,villageStore,{
   onSolo:()=>startSolo(), onDuel:openDuel,
-  onSettings:()=>settings.showModal()
+  onSettings:()=>settings.showModal(),
+  difficulty:()=>soloDifficulty,
+  onDifficulty:choice=>{
+    soloDifficulty=choice;
+    try { localStorage.setItem(difficultyKey,choice); } catch { /* Kept for this page only. */ }
+  }
 });
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
 const menuStatus=el('mdesc');
@@ -382,7 +393,7 @@ function startSolo(onStart) {
     villageSolo=!onStart;
     soloPreparation=villageSolo && villageStore.profile.supplies;
     if (soloPreparation) game.recruitPoints[0]+=SOLO_SUPPLIES;
-    opponent = createOpponent();
+    opponent = createOpponent(1,{difficulty:soloDifficulty});
     onStart?.();
   });
   menu.close();
@@ -510,8 +521,9 @@ function result() {
     villageStore.update(profile=>recordVillageBattle(profile,outcome,{solo:villageSolo,prepared:soloPreparation}));
   }
   if (opponent) {
+    const level=AI_DIFFICULTIES[opponent.difficulty]?.label;
     dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'Victory' : 'Defeat',
-      villageSolo ? '+1 service mark' : '');
+      [level && `${level} opponent`, villageSolo && '+1 service mark'].filter(Boolean).join(' · '));
     action('Rematch', startSolo);
     action('Village',showVillage);
     return;
@@ -578,7 +590,8 @@ function receive(msg) {
   }
 }
 function sendState() {
-  send(stateSender.update(round,snapshot(game)));
+  // The guest plays red and receives only what red sees.
+  send(stateSender.update(round,snapshot(game,1)));
 }
 function pointAt(e) {
   return document.elementFromPoint(e.clientX,e.clientY)===board ? renderer.point(e) : null;
@@ -870,7 +883,8 @@ function selectedAllies() {
 function updateSquadOrders() {
   setHidden(squadOrders,!managingSquads);
   if (!managingSquads && !selectedSquads.length) return [];
-  const byId=new Map(game.squads.map(squad=>[squad.id,squad]));
+  // Enemy squads appear only while their team is seen.
+  const byId=new Map(view.squads.map(squad=>[squad.id,squad]));
   selectedSquads=selectedSquads.filter(id=>byId.has(id));
   const selection=selectedSquads.map(id=>byId.get(id));
   const allOwn=selection.every(group=>group.team===team);
@@ -886,7 +900,7 @@ function updateSquadOrders() {
   const squad=selection.length===1 ? selection[0] : null;
   const own=squad?.team===team;
   const matches=own ? game.squads.filter(group=>!mergeSelectionIssue(game,team,[squad,group])).map(group=>group.id) : [];
-  const list=game.squads.map(group=>[group.id,squadLabel(group)]);
+  const list=view.squads.map(group=>[group.id,squadLabel(group)]);
   const chargeLabels={preparing:'Preparing charge',accelerating:'Building momentum',charging:'Charging',
     melee:'Charge impact · In combat',recovering:'Recovering from charge'};
   const state=squad && (chargeLabels[squad.chargePhase]??(squad.engaged ? 'In combat' : squad.reforming ? 'Regrouping'
@@ -1003,7 +1017,7 @@ function updateSquadTooltip() {
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
-  let marchSpeed=Infinity, minRange=Infinity, maxRange=0;
+  let marchSpeed=Infinity, minRange=Infinity, maxRange=0, highGround=0;
   for (const unit of members) {
     const level=unit.level??1;
     const stats=specializedTroopStats(unit,troopStats(type,level));
@@ -1017,6 +1031,7 @@ function updateSquadTooltip() {
       const range=holding ? stats.holdRange : stats.range;
       minRange=Math.min(minRange,range);
       maxRange=Math.max(maxRange,range);
+      if (isArcher) highGround=Math.max(highGround,elevationReachLimit(view,unit));
     }
   }
   const span=(min,max)=>min===max ? min : `${min}–${max}`;
@@ -1024,7 +1039,9 @@ function updateSquadTooltip() {
   const actualSpeed=measureSquadSpeed(rallySquadKey(hovered),members);
   const values={
     count:String(members.length),
-    range:showsRange ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles` : undefined,
+    // The most a squad can gain on lower ground from where it stands, so players see the hill's value.
+    range:showsRange ? `${span(Number(minRange.toFixed(1)),Number(maxRange.toFixed(1)))} tiles`
+      +(highGround>=.1 ? ` (+${Number(highGround.toFixed(1))} downhill)` : '') : undefined,
     maxSpeed:speedStat(marchSpeed*(formation?.speed??1)),
     actualSpeed:actualSpeed===null ? '—' : speedStat(actualSpeed)
   };
@@ -1471,7 +1488,8 @@ function drawFrame(now) {
   if (prepareMap || (mapLoading && ready && guestPlayback && !remoteView)) {
     return;
   }
-  view = remoteView ?? game;
+  // The host draws only its own troops and the enemies blue sees.
+  view = remoteView ?? teamView(game,team);
   let squad=[], record;
   if (squadSelection) {
     const id=squadSelection.unit.squad;
