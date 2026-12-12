@@ -3,7 +3,7 @@ import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, orderTrajectories, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=catapult3';
+import {step as stepHostGame} from '../dist/game.js?v=rally-lines1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
@@ -79,7 +79,7 @@ test('guests see linked and selected orders with moving targets and different le
   const left=sendSquad(game,{team:1,count:1,hold:true,x:-8,z:32});
   const right=sendSquad(game,{team:1,count:1,hold:true,x:8,z:32});
   const foe=enemyArcher(game,0,0,28);
-  const guestRoutes=()=>orderTrajectories(JSON.parse(JSON.stringify(snapshot(game))),1);
+  const guestRoutes=groupKeys=>orderTrajectories(JSON.parse(JSON.stringify(snapshot(game))),1,groupKeys);
   assert.ok(attackSquads(game,1,[left.id],foe.id));
   assert.deepEqual(guestRoutes()[0].at(-1),{x:0,z:28,kind:'attack'});
   foe.x=6;
@@ -88,6 +88,9 @@ test('guests see linked and selected orders with moving targets and different le
   assert.ok(redirect(game,1,left.ids[0],foe.x,foe.z,undefined,undefined,[{x:-8,z:-20}],String(foe.squad)));
   const linked=guestRoutes();
   assert.equal(linked.length,2);
+  assert.deepEqual(guestRoutes(new Set()),[]);
+  assert.deepEqual(guestRoutes(new Set([String(left.id)])),[linked[0]]);
+  assert.deepEqual(guestRoutes(new Set([String(right.id)])),[linked[1]]);
   assert.deepEqual(linked.map(points=>points.slice(1).map(({kind})=>kind)),[['move','attack'],['move','attack']]);
   foe.hp=0;
   assert.deepEqual(guestRoutes().map(points=>points.at(-1).kind),['move','move']);

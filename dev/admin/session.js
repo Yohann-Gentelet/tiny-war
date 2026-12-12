@@ -9,6 +9,11 @@ let current;
 let controlChanged=()=>{};
 let matchControls;
 let seasonMode='auto', mapSeedOverride;
+export let showAllTroops=true;
+
+export function setShowAllTroops(enabled) {
+  showAllTroops=enabled;
+}
 
 export function developmentMatchOptions(options) {
   if (options?.mapSeed===undefined) return options;

@@ -6,7 +6,7 @@ import {battlefieldBounds} from '../../dist/terrain.js';
 import {setSnowCover,setWeather,snowCoverAt,temperatureAt,weatherKinds} from '../../dist/weather.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
-import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, startAIDuel, timeScales} from './session.js';
+import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, startAIDuel, timeScales} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
@@ -147,6 +147,7 @@ panel.innerHTML=`
     </fieldset>
       <fieldset>
         <legend>Plateau</legend>
+        <label class="dev-check"><input id="dev-show-all-troops" type="checkbox"> Toujours afficher les troupes des deux camps</label>
         <label class="dev-check"><input id="dev-pause-militia" type="checkbox"> Suspendre les vagues de milice</label>
         <label class="dev-check"><input id="dev-passive-mode" type="checkbox"> Mode passif · désactiver les attaques</label>
         <button type="button" data-action="clear">Nettoyer le plateau</button>
@@ -552,6 +553,9 @@ for (const button of panel.querySelectorAll('[data-day-time]')) {
 field('unlimited').onchange=()=>{const game=developmentSession()?.game; if (game) {game.devUnlimited??=[false,false]; game.devUnlimited[team()]=field('unlimited').checked;} refresh();};
 field('point-multiplier').onchange=()=>{const game=developmentSession()?.game, scale=number('point-multiplier'); if (game && Number.isFinite(scale) && scale>=.5 && scale<=5) game.devPointMultiplier=scale; refresh();};
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
+const showAllTroopsToggle=field('show-all-troops');
+showAllTroopsToggle.checked=showAllTroops;
+showAllTroopsToggle.onchange=()=>setShowAllTroops(showAllTroopsToggle.checked);
 for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   const session=developmentSession();
   if (session) setTowerLocked(session.game,id,!field(id+'-unlocked').checked);

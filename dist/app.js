@@ -1,20 +1,20 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=catapult3';
+  previewFormationResize, elevationReachLimit, teamView} from './game.js?v=rally-lines1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult3';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=riverbanks2';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=rally-lines1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=friendly-silhouette1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult3';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=rally-lines1';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=catapult3';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=rally-lines1';
 import {createGuestPlayback} from './guest-playback.js?v=catapult3';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
-import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=ai1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=catapult3';
+import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=rally-lines1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -28,7 +28,7 @@ try {
 } catch { /* The choice lasts for this page only. */ }
 const home=createHomeVillage(homeRoot,villageStore,{
   onSolo:()=>startSolo(), onDuel:openDuel,
-  onSettings:()=>settings.showModal(),
+  onSettings:showSettings,
   difficulty:()=>soloDifficulty,
   onDifficulty:choice=>{
     soloDifficulty=choice;
@@ -45,8 +45,10 @@ const mapClouds=el('map-clouds'), mapStatus=el('map-loading-status');
 const loadingControls=[battleField,mapControls,el('tactics'),el('village')];
 let mapLoading=false, mapDrawn=false, prepareMap;
 const settings=el('settings'), audioSettings=el('audio-settings');
+const mapSeedRow=el('settings-map'), mapSeedValue=el('settings-map-seed');
 const alignCastle=el('align-castle'), alignCastleKey='tiny-war-align-castle';
 const perspectiveCamera=el('perspective-camera'), perspectiveCameraKey='tiny-war-perspective-camera';
+const rallyLineVisibility=el('rally-line-visibility'), rallyLineVisibilityKey='tiny-war-rally-line-visibility';
 let openingViewPending=true;
 const muteSound=audioSettings.querySelector('input[name="muted"]');
 const volumeSliders=[...audioSettings.querySelectorAll('input[type="range"]')];
@@ -303,13 +305,18 @@ function action(label, run) {
   };
   actions.append(b);
 }
+function showSettings() {
+  const seed=battleRoot.hidden ? undefined : game.map?.seed;
+  mapSeedRow.hidden=seed===undefined;
+  mapSeedValue.textContent=seed ?? '';
+  settings.showModal();
+}
 function settingsAction() {
-  if (!weatherAudio.available) return;
   const button=document.createElement('button');
   button.type='button';
   button.textContent='Settings';
   button.setAttribute('aria-haspopup','dialog');
-  button.onclick=()=>settings.showModal();
+  button.onclick=showSettings;
   actions.append(button);
 }
 function applyAudioSettings() {
@@ -788,6 +795,14 @@ function fieldClick(e) {
     }
     return;
   }
+  const unit=friendlySquadAt(e);
+  if (unit) {
+    selectedSquads=[unit.squad];
+    selected=null;
+    clearAim();
+    noteUntil=0;
+    return;
+  }
   if ((e.pointerType || boardPointerType)==='touch' && selected) {
     aim=pointAt(e);
     touchAim=Boolean(aim);
@@ -832,7 +847,8 @@ function fieldPreview() {
     }
     return highlight;
   }
-  const hoveredSquad=hoverPointer && friendlySquadAt(hoverPointer,squadHoverPadding);
+  const hovered=hoverPointer && pickTroop(hoverPointer,view.units,squadHoverPadding);
+  const hoveredSquad=hovered?.team===team && hovered.hp>0 ? hovered : null;
   const readyToDeploy=selected && canRecruit(game,team,selected);
   if (managingSquads || !readyToDeploy) return {hoveredSquad};
   const point=aim??hoverPoint??(document.activeElement===board ? defaultAim() : null);
@@ -1251,7 +1267,8 @@ function finishGesture(e) {
   else if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints,reposition}=gesture;
     const point=unit ? pointAt(e) : null;
-    suppressClick=Boolean(moved || (unit && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
+    const blocksDeployment=unit && (unit.militia || !Number.isSafeInteger(unit.squad));
+    suppressClick=Boolean(moved || (blocksDeployment && !e.shiftKey && !selectedSquads.length && (!point || deploymentAt(point).spawn==='home')));
     if (moved && box) selectInBox(e);
     else if (moved && unit) moveSquad(unit,e,waypoints,reposition);
   } else if (gesture.turn && e.button===2 && canDeploy()) {
@@ -1498,6 +1515,7 @@ function drawFrame(now) {
     if (!canDeploy() || !record || !squad.length || (squadSelection.action==='barricade' && !squad.some(unit=>unit.engineerReady))) cancelFieldOrder();
   }
   const preview=fieldPreview();
+  preview.showAllRallyLines=rallyLineVisibility.value==='always';
   updateDeployment(preview);
   setHidden(squadMode,!playing());
   squadMode.disabled=!canDeploy();
@@ -1564,6 +1582,13 @@ catch { /* The preference still works for this tab. */ }
 perspectiveCamera.addEventListener('change',()=>{
   renderer?.setPerspective(perspectiveCamera.checked);
   try { localStorage.setItem(perspectiveCameraKey,String(perspectiveCamera.checked)); }
+  catch { /* The preference still works for this tab. */ }
+});
+try {
+  if (localStorage.getItem(rallyLineVisibilityKey)==='focused') rallyLineVisibility.value='focused';
+} catch { /* The preference still works for this tab. */ }
+rallyLineVisibility.addEventListener('change',()=>{
+  try { localStorage.setItem(rallyLineVisibilityKey,rallyLineVisibility.value); }
   catch { /* The preference still works for this tab. */ }
 });
 if (weatherAudio.available) {

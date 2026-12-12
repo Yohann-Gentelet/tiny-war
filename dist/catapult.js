@@ -1,4 +1,4 @@
-import {battlefieldElevation,rotateBattlefieldPoint} from './terrain.js?v=ai1';
+import {battlefieldElevation,rotateBattlefieldPoint} from './terrain.js?v=forest-zones1';
 
 export const siegeCycle = {placed:.76, cut:.94, release:1.10, recoil:1.32, end:1.95};
 export const siegeArm = {pivotHeight:1.03, pivotZ:.20, stoneY:.20, stoneZ:-1.17, releaseAngle:1.14};

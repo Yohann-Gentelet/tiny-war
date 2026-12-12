@@ -13,7 +13,7 @@ import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
 import {createCombatLog} from './combat-log.js';
-import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setTimeOfDay, setTimeScale, simulationSteps, startAIDuel, takeManualControl} from './session.js';
+import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, simulationSteps, startAIDuel, takeManualControl} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -77,6 +77,27 @@ test('only the development host gets the console and production serves the origi
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
+});
+
+test('the host troop display defaults to both sides and can return to team sight',async()=>{
+  const [panel,app,art]=await Promise.all([
+    request(serveDevelopment,'/dev/admin/panel.js'),
+    request(serveDevelopment,'/dist/app.js'),
+    request(serveDevelopment,'/dist/__dev-art.js')
+  ]);
+  assert.equal(showAllTroops,true);
+  assert.match(panel.body,/showAllTroopsToggle\.checked=showAllTroops/);
+  assert.match(panel.body,/setShowAllTroops\(showAllTroopsToggle\.checked\)/);
+  assert.match(app.body,/preview\.showAllTroops=!inviteId && showAllTroops/);
+  assert.match(app.body,/view = remoteView \?\? teamView\(game,controlledTeam\)/);
+  assert.match(art.body,/preview\.showAllTroops \|\| unit\.team===side/);
+  try {
+    setShowAllTroops(false);
+    recordMatch(create());
+    assert.equal(showAllTroops,false);
+  } finally {
+    setShowAllTroops(true);
+  }
 });
 
 test('the development server reuses ordinary signaling and advertises a loopback invite',async()=>{
@@ -677,7 +698,7 @@ test('AI vs AI can start a fresh solo match from the lobby',async()=>{
 test('development interface routes gameplay through the selected team and keeps host and guest roles',async()=>{
   const app=(await request(serveDevelopment,'/dist/app.js')).body;
   assert.match(app,/executeOrder\(game,controlledTeam,command\)/);
-  assert.match(app,/renderer\?\.draw\(view,controlledTeam,preview,selection\)/);
+  assert.match(app,/renderer\?\.draw\(preview\.showAllTroops \? game : view,controlledTeam,preview,selection\)/);
   assert.match(app,/updateVillage\(houses,game,controlledTeam,/);
   assert.match(app,/if \(team===1\) \{\s*const id=\+\+orderSerial/);
   assert.match(app,/if \(!playing\(\) \|\| team !== 0/);
