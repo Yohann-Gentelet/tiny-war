@@ -2241,7 +2241,6 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  let troopFrame=0;
  let troopTime, troopTimeAt, troopAnimationTime;
  let troopDetail='overview';
- const selectedPaint=new T.MeshBasicMaterial({color:'#fff1ab'});
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
  const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
  const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
@@ -2254,6 +2253,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    return troopBatches.get(key);
  }
  const teamRings=teamRingPaint.map(paint=>troopPart(teamRing,paint));
+ const selectedRings=troopPart(teamRing,new T.MeshBasicMaterial({color:'#ffdc36'}));
  const holdRings=troopPart(holdRing,arrowPaint);
  function troopShape(team,type,role,villager,cargo) {
    const siege=type==='catapult';
@@ -2308,7 +2308,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    batch.lastChanged=index+1;
  }
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
- function drawTroops(s,side,preview,terrainChanged,now) {
+ function drawTroops(s,side,preview,selection,terrainChanged,now) {
+   const selectedSquads=new Set(selection?.map(squad=>squad.id));
    troopFrame++;
    if (s.time<troopTime) {
      troopPoses.clear();
@@ -2412,11 +2413,11 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
      if (!layoutVillage) {
        if (unit.type==='archer' && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
-       addTroopPart(teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
-     }
-     if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
-       || preview.movementSquads?.has(unit.squad) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
-       addTroopPart(troopPart(holdRing,selectedPaint),pose.ring,undefined,pose.positionRevision);
+       const selected=selectedSquads.has(unit.squad)
+         || (preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
+         || preview.movementSquads?.has(unit.squad)
+         || (preview.fieldSquad!=null && unit.squad===preview.fieldSquad);
+       addTroopPart(selected ? selectedRings : teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
      }
    }
    for (const [id,pose] of troopPoses) if (pose.frame!==troopFrame) troopPoses.delete(id);
@@ -3361,7 +3362,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      if (troopDetail==='overview') troopPoses.clear();
      troopDetail=nextDetail;
    }
-   const outlined=drawTroops(s,side,preview,changed,now);
+   const outlined=drawTroops(s,side,preview,selection,changed,now);
    drawArrows(s);
    drawStones(s.stones,troopAnimationTime);
    drawInspection(selection,s.units);
