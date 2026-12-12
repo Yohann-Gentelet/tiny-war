@@ -1,4 +1,4 @@
-import {battlefieldElevation,castleScale,forestCanopy,movementBounds,rotateBattlefieldPoint,towerScale} from './terrain.js?v=ai1';
+import {battlefieldElevation,castleScale,forestCanopy,movementBounds,rotateBattlefieldPoint,towerScale} from './terrain.js?v=forest-zones1';
 import {sunPosition} from './day-night.js?v=seasons4';
 
 // Line of sight on generated maps. The classic field (no map) keeps everything visible.
@@ -92,9 +92,9 @@ function cachedLine(record,map,key,from,to,eye) {
   return clear;
 }
 
-// True when a troop stands in woods and has not given itself away by attacking.
+// True when a troop is in a forest concealment zone and has not given itself away by attacking.
 export function concealed(s,unit) {
-  return fogOfWar(s) && !(unit.revealedUntil>s.time) && terrainRecord(s.map).canopy.woodsAt(unit.x,unit.z);
+  return fogOfWar(s) && !(unit.revealedUntil>s.time) && terrainRecord(s.map).canopy.concealmentAt(unit.x,unit.z);
 }
 
 function observePass(s,team,lastSeers) {

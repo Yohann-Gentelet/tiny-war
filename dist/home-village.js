@@ -1,7 +1,7 @@
-import {troopStats} from './game.js?v=catapult3';
+import {troopStats} from './game.js?v=forest-zones1';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {AI_DIFFICULTIES} from './opponent.js?v=catapult3';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=ai1';
+import {AI_DIFFICULTIES} from './opponent.js?v=forest-zones1';
+import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=forest-zones1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});
 const pinSprites={

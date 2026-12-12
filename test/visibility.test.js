@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {create, deploy, snapshot, step, canSee, concealed, lineOfSight, teamView, visibleEnemies,
   ATTACK_REVEAL_TIME, FOREST_SPOT_RANGE, SIGHT_INTERVAL, SIGHT_RANGE, groundHeight, sightRange} from '../dist/game.js';
-import {elevationPace, forestCanopy, forestTrees, generateMap, movementBounds, onBattlefield} from '../dist/terrain.js';
+import {elevationPace, forestCanopy, forestTrees, generateMap, movementBounds, onBattlefield, rotateBattlefieldPoint} from '../dist/terrain.js';
 import {createGuestPlayback} from '../dist/guest-playback.js';
 import {createStateReceiver, createStateSender} from '../dist/state-sync.js';
 
@@ -141,6 +141,47 @@ test('attacking reveals a hidden troop for a while', () => {
   assert.equal(concealed(s,archer),true);
   s.units.push(target);
   assert.equal(canSee(s,0,archer),false);
+});
+
+function groveFixture() {
+  const game=create({mapSeed:1});
+  const worldZ=-38;
+  const point=worldX=>rotateBattlefieldPoint(worldX,worldZ,-game.map.angle);
+  const target={team:0,hp:60,id:101,...point(94)};
+  const lookout={team:1,hp:60,id:102,x:target.x,z:target.z-8};
+  game.units=[target,lookout];
+  game.hp=[0,0];
+  return {game,target,lookout,point,worldZ};
+}
+
+test('a troop stays hidden across a gap in the grove and reappears in the clearing',()=>{
+  const {game,target,point,worldZ}=groveFixture();
+  const {woodsAtWorld}=forestCanopy(game.map);
+  assert.deepEqual([92,94,96].map(x=>woodsAtWorld(x,worldZ)),[true,false,true]);
+  for (let x=92;x<=96;x+=.5) {
+    Object.assign(target,point(x));
+    refresh(game);
+    assert.equal(canSee(game,1,target),false);
+    assert.ok(!snapshot(game,1).units.some(unit=>unit.id===target.id));
+  }
+  Object.assign(target,point(100));
+  refresh(game);
+  assert.equal(canSee(game,1,target),true);
+  assert.ok(snapshot(game,1).units.some(unit=>unit.id===target.id));
+});
+
+test('spotting and attack reveal apply inside the gap',()=>{
+  const {game,target,lookout}=groveFixture();
+  assert.equal(canSee(game,1,target),false);
+  lookout.z=target.z-5;
+  refresh(game);
+  assert.equal(canSee(game,1,target),true);
+  lookout.z=target.z-8;
+  refresh(game);
+  target.revealedUntil=game.time+ATTACK_REVEAL_TIME;
+  assert.equal(canSee(game,1,target),true);
+  game.time=target.revealedUntil;
+  assert.equal(canSee(game,1,target),false);
 });
 
 test('troops only target enemies their team sees', () => {
