@@ -12,9 +12,9 @@ import {
   buildRoleIndex, escortSpeed, heavyChargeHit, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
   roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=escort1';
+} from './specializations.js?v=ai1';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=escort1';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=ai1';
 
 export {W,H,CASTLE_WIDTH,CASTLE_DEPTH};
 export const CASTLE_Z = H/2-4;
@@ -26,9 +26,9 @@ export const WAVE_INTERVAL = 20, WAVE_SIZE = 6;
 export const TOWER_UNLOCK_TIME = 300, TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
 export const RECRUIT_RATE = 1, STARTING_RECRUIT_POINTS = 150;
 export const MAX_RALLY_WAYPOINTS = 12;
-export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, batch:4, radius:.52};
-export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:36, batch:2, radius:.50};
-export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:46, batch:1, radius:.74};
+export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, size:18, growth:2, radius:.52};
+export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:40, size:10, radius:.50};
+export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:38, size:14, growth:1.5, radius:.74};
 export const troops = {soldier, archer, cavalry};
 
 const castleHalfWidth = s => CASTLE_WIDTH*castleScale(s.map)/2;
@@ -74,7 +74,7 @@ const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=
     const rangeGain=rank*(gain.range??0);
     return {
       ...base,
-      size:base.batch*5+rank,
+      size:base.size+Math.floor(rank*(base.growth??1)),
       attack:base.attack+rank*gain.attack,
       resistance:rank*gain.resistance,
       range:base.range+rangeGain,

@@ -32,8 +32,10 @@ export function snapshot(game) {
 const opponentEntry=`
 import {createOpponent as createAI} from './__dev-opponent.js';
 import {controlOpponent} from '/dev/admin/session.js';
-export function createOpponent() {
-  return controlOpponent(createAI(),createAI(0));
+export * from './__dev-opponent.js';
+export function createOpponent(team,options) {
+  const red=createAI(1,options);
+  return Object.assign(controlOpponent(red,createAI(0,options)),{difficulty:red.difficulty});
 }
 `;
 

@@ -75,7 +75,7 @@ test('only the development host gets the console and production serves the origi
   assert.equal((await request(serveDevelopment,'/dev/admin/server.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/',{host:'example.org'})).status,403);
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
-  assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(createAI\(\),createAI\(0\)\)/);
+  assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
 });
 

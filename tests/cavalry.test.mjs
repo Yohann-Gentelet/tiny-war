@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=escort1';
+import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=ai1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {angleDifference,mountedStep,mountedHeadingTolerance} from '../dist/mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from '../dist/column-path.js?v=movement2';

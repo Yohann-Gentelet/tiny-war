@@ -1,8 +1,8 @@
 import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
-  previewFormationResize} from './game.js?v=escort1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=escort1';
+  previewFormationResize} from './game.js?v=ai1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=ai1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=optimization1';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=escort1';
 import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=escort1';
@@ -10,19 +10,30 @@ import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=optimi
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {village, updateVillage, squadKeys, squadNames} from './village.js?v=escort1';
 import {connect, request} from './peer.js?v=optimization2';
-import {createOpponent} from './opponent.js?v=escort1';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=ai1';
 import {createGuestPlayback} from './guest-playback.js?v=combat-audio1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=duel-performance1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=optimization1';
-import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=escort1';
+import {createHomeVillage,SOLO_SUPPLIES} from './home-village.js?v=ai1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
 const homeRoot=el('home-village'), battleRoot=el('battle');
 const villageStore=createVillageStore();
+const difficultyKey='tiny-war-ai-difficulty';
+let soloDifficulty=DEFAULT_DIFFICULTY;
+try {
+  const saved=localStorage.getItem(difficultyKey);
+  if (Object.hasOwn(AI_DIFFICULTIES,saved)) soloDifficulty=saved;
+} catch { /* The choice lasts for this page only. */ }
 const home=createHomeVillage(homeRoot,villageStore,{
   onSolo:()=>startSolo(), onDuel:openDuel,
-  onSettings:()=>settings.showModal()
+  onSettings:()=>settings.showModal(),
+  difficulty:()=>soloDifficulty,
+  onDifficulty:choice=>{
+    soloDifficulty=choice;
+    try { localStorage.setItem(difficultyKey,choice); } catch { /* Kept for this page only. */ }
+  }
 });
 const menu = el('menu'), actions = el('actions'), board = el('board'), hint = el('hint'), waveClock=el('wave-clock');
 const menuStatus=el('mdesc');
@@ -382,7 +393,7 @@ function startSolo(onStart) {
     villageSolo=!onStart;
     soloPreparation=villageSolo && villageStore.profile.supplies;
     if (soloPreparation) game.recruitPoints[0]+=SOLO_SUPPLIES;
-    opponent = createOpponent();
+    opponent = createOpponent(1,{difficulty:soloDifficulty});
     onStart?.();
   });
   menu.close();
@@ -510,8 +521,9 @@ function result() {
     villageStore.update(profile=>recordVillageBattle(profile,outcome,{solo:villageSolo,prepared:soloPreparation}));
   }
   if (opponent) {
+    const level=AI_DIFFICULTIES[opponent.difficulty]?.label;
     dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'Victory' : 'Defeat',
-      villageSolo ? '+1 service mark' : '');
+      [level && `${level} opponent`, villageSolo && '+1 service mark'].filter(Boolean).join(' · '));
     action('Rematch', startSolo);
     action('Village',showVillage);
     return;

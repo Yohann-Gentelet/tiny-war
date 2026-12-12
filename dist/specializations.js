@@ -28,7 +28,7 @@ export const SPECIALIZATIONS = {
       name:'Scouts', description:'Capture towers 50% faster and ride faster. Deal less damage.'
     },
     heavy: {
-      name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 58 points.'
+      name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 25% more.'
     }
   }
 };

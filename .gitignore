@@ -1,1 +1,4 @@
 .openai/
+
+# Temporary engine copies written by tests/ai-balance.mjs
+dist/.balance-*

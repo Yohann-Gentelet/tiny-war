@@ -3,7 +3,7 @@ import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, orderTrajectories, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=escort1';
+import {step as stepHostGame} from '../dist/game.js?v=ai1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
@@ -21,7 +21,10 @@ function stock(game, team, type, count, level=1) {
   return house.stock;
 }
 
-function sendSquad(game,{team=0,type='soldier',x=0,z=25,hold=false,formation='line',count=troopStats(type).size,level=1}={}) {
+// The movement scenarios were written for squads of 20 soldiers, 10 archers and 5 riders. They
+// keep those sizes so a troop rebalance does not change the geometry they check.
+const SCENARIO_SIZE={soldier:20,archer:10,cavalry:5};
+function sendSquad(game,{team=0,type='soldier',x=0,z=25,hold=false,formation='line',count=SCENARIO_SIZE[type],level=1}={}) {
   stock(game,team,type,count,level);
   assert.ok(deploy(game,team,x,z*(team ? -1 : 1),type,hold,formation));
   return game.squads.at(-1);
@@ -1268,7 +1271,7 @@ test('placement and upgrades preserve recruit points until a squad deploys',()=>
     assert.ok(deploy(game,team,32,sign*20));
     assert.deepEqual(game.units.filter(unit=>unit.team===team).map(({x,z,type})=>({x,z,type})),preview.positions);
     assert.ok(deploy(game,team,10,sign*30));
-    assert.equal(game.units.filter(unit=>unit.team===team && unit.level===2).length,42);
+    assert.equal(game.units.filter(unit=>unit.team===team && unit.level===2).length,2*troopStats('soldier',2).size);
     assert.equal(game.recruitPoints[team],113);
     assert.deepEqual(house.stock,[]);
   }

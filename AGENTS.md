@@ -17,7 +17,7 @@ These rules describe the source checkout. Use `git diff HEAD -- dist` for pendin
 | `dist/art.js` | Three.js models, pixelated battlefield, arrow rendering and pointer-to-world coordinates |
 | `dist/weather.js`, `dist/weather-art.js`, `dist/precipitation.js` | Forecasts, round temperature, snow accumulation, visual transitions and precipitation particles |
 | `dist/village.js` | Troop cards, point balance, drag/drop and upgrade controls |
-| `dist/opponent.js` | Solo red player. Uses the same deployment and upgrade functions as human players |
+| `dist/opponent.js` | Solo red player with Easy, Normal, Hard and Brutal profiles. Uses the same deployment, order and upgrade functions as human players |
 | `dist/peer.js`, `server.mjs` | Local HTTP room signaling and static serving |
 | `dist/public-room.js` | Public HTTPS signaling through PeerJS Cloud and peer-to-peer gameplay |
 | `dist/index.html`, `dist/style.css` | Browser entry point, asset versions and responsive layout |
@@ -42,7 +42,7 @@ Toute évolution des contrats architecturaux doit être justifiée, testée et d
 - Each castle starts at 1,000 HP. Its bow targets the nearest enemy troop within 7 tiles of its center and fires a 4-damage arrow every 1.5 seconds. Castle HP reaching zero ends the match. Both castles falling in the same tick is a draw.
 - Each castle also sends six militia at the start of the match and every 20 seconds. Militia share level-one soldier stats.
 - All houses start unlocked at level 1. Each team starts with 150 recruit points and one ready upgrade, then banks one point per second of match time. All troops draw from that team's balance. A deployment spends the squad's cost only when the entire squad fits. Deployed troops take their house level and specialization at deployment and retain them in battle.
-- Effective damage to enemy troops or their castle fills one shared meter per team. The starting charge covers the first 600-damage upgrade. Every purchase adds 50 damage to the team's next upgrade cost across all houses. Damage banks toward several upgrades, and a purchase deducts only its cost. The village shows the number ready and progress toward the next charge. Each team can spend 20 upgrades per duel, including the starting upgrade. The free level 1 in each house does not count toward the limit. Each level above 1 adds one unit to new squads and raises damage and resistance. Archers also gain range. Exact gains are in `upgrades` and `troopStats()`.
+- Effective damage to enemy troops or their castle fills one shared meter per team. The starting charge covers the first 600-damage upgrade. Every purchase adds 50 damage to the team's next upgrade cost across all houses. Damage banks toward several upgrades, and a purchase deducts only its cost. The village shows the number ready and progress toward the next charge. Each team can spend 20 upgrades per duel, including the starting upgrade. The free level 1 in each house does not count toward the limit. Each level above 1 adds units to new squads and raises damage and resistance. Archers also gain range. Exact gains are in `upgrades` and `troopStats()`.
 - Towers become capturable at 5:00 of match time. Squads can move to a tower before then. The base capture time is five seconds once the tower unlocks. An owned, uncontested tower can be used to deploy squads when ready.
 - Drag from a troop card, or select a troop with **1**, **2**, or **3** and tap home ground or a ready tower you own. Player squads hold at their spawn positions by default and attack enemies within reach. Drag a friendly troop to rally its squad, or target an enemy squad by dropping on it. Right-click during a drag to add ground or attack waypoints. Unit separation, castle footprints and detours apply to both players.
 
@@ -50,13 +50,13 @@ Toute évolution des contrats architecturaux doit être justifiée, testée et d
 
 | House and troop | Squad | Recruit points | HP per unit | Damage per hit | Speed (tiles/s) | Range (tiles) | Attack interval |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Barracks · soldier | 20 | 30 | 60 | 4 | 1.9 | 1.05 | 0.85 s |
-| Archery lodge · archer | 10 | 36 | 36 | 3 | 1.7 | 10 advancing, 16 holding | 1.2 s |
-| Stables · cavalry | 5 | 46 | 78 | 4, plus 2 vs archers | 3.8 | 1.35 | 0.9 s |
+| Barracks · soldier | 18 | 30 | 60 | 4 | 1.9 | 1.05 | 0.85 s |
+| Archery lodge · archer | 10 | 40 | 36 | 3 | 1.7 | 10 advancing, 16 holding | 1.2 s |
+| Stables · cavalry | 14 | 38 | 78 | 4, plus 2 vs archers | 3.8 | 1.35 | 0.9 s |
 
 ### Scaling from level 1 to level 10
 
-Apply each increment once per level above 1. Squad size increases by one for every house level. Level 1 has zero resistance. HP, speed, attack interval, collision radius and the cavalry bonus stay constant.
+Apply each increment once per level above 1. Each level adds two soldiers, one archer or one and a half riders to new squads, rounded down. Level 1 has zero resistance. HP, speed, attack interval, collision radius and the cavalry bonus stay constant.
 
 | Troop | Damage per level | Resistance per level | Range per level | Collision radius |
 | --- | ---: | ---: | ---: | ---: |
@@ -64,7 +64,7 @@ Apply each increment once per level above 1. Squad size increases by one for eve
 | Archer | +0.28 | +1.8 percentage points | +0.30 tiles in either stance | 0.50 |
 | Cavalry | +0.50 | +2.4 percentage points | 0 | 0.74 |
 
-At level 10, a squad contains 29 soldiers, 19 archers, or 14 riders. Heavy riders cost 58 points. Use `troopStats(type, level)` for the effective stats. The raw `batch` value feeds the formula `size = 5 × batch + level − 1`.
+At level 10, a squad contains 36 soldiers, 19 archers, or 27 riders. Heavy riders cost 48 points. Use `troopStats(type, level)` for the effective stats. The raw `size` and `growth` values feed the formula `size + floor((level − 1) × growth)`, where `growth` defaults to 1.
 
 ### Combat and placement details
 
@@ -73,18 +73,29 @@ At level 10, a squad contains 29 soldiers, 19 archers, or 14 riders. Heavy rider
 - Archer shots always hit within five tiles. Beyond that, hit chance drops by four percentage points per tile, or six against cavalry. Arrows that miss land to the side and deal no damage.
 - Tower shots and successful archer shots resolve against the original target ID after `max(0.18 s, distance / 14)`. On impact, troop HP loss is capped at remaining HP and reduced by resistance. The team earns upgrade progress for actual HP removed, including by its towers, until it spends its last upgrade.
 - The recruitment bar shows each squad's cost and the current recruit point balance. To spend a ready upgrade, use the card's upgrade button or right-click the card. Archers hold position after reaching a rally point.
-- On each AI order, red attempts one affordable upgrade, then saves for or deploys its preferred squad. For central deployments it cycles through soldiers, archers and cavalry. It contests towers once they unlock and prioritizes cavalry on a flank or when it spots a blue archer at z < 3. Red targets the deepest blue incursion on its side, or the detected archer when sending cavalry. AI archers deploy behind the front line in advancing stance.
+- On each AI order, red attempts one affordable upgrade, then saves for or deploys its preferred squad. It contests towers once they unlock and prioritizes cavalry on a flank or when it spots a blue archer at z < 3. Red targets the deepest blue incursion on its side, or the detected archer when sending cavalry. AI archers deploy behind the front line in advancing stance.
+- The player picks the solo difficulty at the village castle. The choice is stored under `tiny-war-ai-difficulty`. Profiles live in `AI_DIFFICULTIES`:
+  - **Easy** acts every six seconds, sometimes hesitates or deploys away from the threat, picks troops and upgrades at random, spends upgrades 30 seconds late, and leaves specialists idle.
+  - **Normal** cycles soldiers, archers and cavalry, and switches to a counter only when the enemy army is lopsided.
+  - **Hard** acts every two seconds, keeps Normal's troop rotation and counters, and picks specializations from the enemy army's makeup. Its riders charge archers within reach, skipping archers guarded by pikes or perched on cliffs. Squads that are not ahead of a raid on the castle turn on the raiders.
+  - **Brutal** plays Hard tactics faster and receives 25% more recruit points. It is the only profile that changes the economy.
+- Every AI keeps a ledger, read with `command.report()`: squads bought and recruit points spent per troop type, enemy HP each type removed (credited to the nearest trained ally in reach, never to militia), and the points each type lost. `tests/ai-balance.mjs` uses it to rebalance troops with the AI:
+  - `node tests/ai-balance.mjs duel hard normal --seeds 1-8` plays each seed from both sides and reports wins, match length and each AI's ledger.
+  - `node tests/ai-balance.mjs duel normal:archer normal` makes half of the first AI's squads archers. A lopsided army that beats a mixed one points to an overpowered troop.
+  - `node tests/ai-balance.mjs duel hard+overwatch=true hard` overrides single profile fields to measure one behavior.
+  - `node tests/ai-balance.mjs matchups --level 4` and `mixes SSSAA SSACC` run equal-cost field fights without castles or militia.
+  - `--troop cavalry:cost=40,size=12,growth=1.5` tries other costs and squad sizes without editing `dist/game.js`.
 
 ## Run and check a change
 
 Run `npm start` and open [the local game](http://localhost:4173/). The Node server binds to port 4173 by default and accepts a `PORT` override. The browser libraries are vendored in `dist/`. No dependency install is needed for the current game.
 
-In solo play the browser runs blue and the red AI. The AI checks for orders starting at five seconds, then every three seconds, and must wait for enough recruit points. In multiplayer the host runs `step(game, .05)` every 50 ms and sends a state snapshot every second tick. The guest sends deployment and upgrade requests. Apply validation in `game.js` on the host so guest requests follow the same rules. Opening the match menu pauses solo simulation. A multiplayer rematch requires both votes and creates fresh state.
+In solo play the browser runs blue and the red AI. The AI's first order and order interval depend on its profile. The first order comes up to 20% early and each interval varies by ±15%. The AI must wait for enough recruit points. In multiplayer the host runs `step(game, .05)` every 50 ms and sends a state snapshot every second tick. The guest sends deployment and upgrade requests. Apply validation in `game.js` on the host so guest requests follow the same rules. Opening the match menu pauses solo simulation. A multiplayer rematch requires both votes and creates fresh state.
 
 For balance changes, exercise `create`, `step`, `deploy` and `upgrade` directly with Node. This PowerShell smoke test checks both teams’ starting economy against the current source constants:
 
 ```powershell
-node --input-type=module -e "import assert from 'node:assert/strict'; import {create,step,deploy} from './dist/game.js'; const s=create(); assert.deepEqual(s.recruitPoints,[150,150]); assert.ok(deploy(s,0,0,30,'archer')); assert.ok(deploy(s,1,0,-30,'cavalry')); step(s,23); assert.deepEqual(s.recruitPoints,[137,127]);"
+node --input-type=module -e "import assert from 'node:assert/strict'; import {create,step,deploy} from './dist/game.js'; const s=create(); assert.deepEqual(s.recruitPoints,[150,150]); assert.ok(deploy(s,0,0,30,'archer')); assert.ok(deploy(s,1,0,-30,'cavalry')); step(s,23); assert.deepEqual(s.recruitPoints,[133,135]);"
 ```
 
 For controls or networking, play a solo match and a two-browser room. Test the action as the guest and confirm the host reflects it. Local HTTP and public HTTPS use different signaling paths. When releasing browser changes, update the cache version in the HTML entry point and affected module imports so returning players load a consistent set of files.
