@@ -4,7 +4,17 @@ Tiny War opens in your fortified village. The village uses the battlefield's map
 
 At the castle, choose **Solo battle** to command blue against a computer-controlled red castle. For multiplayer, choose **Create duel**, send the invite to a friend and keep the host tab open during the match. The dev console’s **Village** tab edits the profile saved at the development address.
 
-The guides cover seasonal vegetation, seeded flower mixes, daylight, forecasts and the development controls. [Weather and seasons](docs/weather.md) · [Admin console](dev/admin/README.md)
+## Development resources
+
+- [Contribution and agent guide](AGENTS.md)
+- [Movement engine contracts](docs/design/movement-engine-architecture.md)
+- [Tactical research and decisions](docs/tactical-system/README.md)
+- [Catapult design](docs/design/catapult.md)
+- [Weather and seasons](docs/weather.md)
+- [Development console](dev/admin/README.md)
+- [Testing and benchmarks](tests/README.md)
+
+Record lasting architectural decisions in the relevant guide. Include the status, problem, chosen approach, rationale, tradeoffs, validation evidence and any decision it replaces.
 
 ## Hosting
 
@@ -25,4 +35,4 @@ You can run every command from `yoy` without switching branches. Each command re
 
 ## Local play
 
-Run `npm start` with Node.js and open `http://localhost:4173/`. The included server handles LAN signaling for HTTP sessions.
+Run `npm start` (or `node server.mjs` if npm is unavailable) and open `http://localhost:4173/`. The included server handles LAN signaling for HTTP sessions.

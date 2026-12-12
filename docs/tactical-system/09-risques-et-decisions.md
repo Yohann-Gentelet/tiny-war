@@ -24,6 +24,8 @@
 
 Bryan a validé ces cinq propositions comme base d’implémentation et d’essai. [Règles de gameplay](03-conception-gameplay.md)
 
+**Évolution du plafond de fusion.** Le commit `a48d79e` a remplacé la formule historique ci-dessus par un plafond de 100 unités pour l’ensemble de la sélection. Dans le [moteur](../../dist/game.js), `mergeSelectionIssue` compare l’effectif total à `MAX_SQUAD_SIZE`. Le [test tactique](../../tests/tactical.test.mjs) « the 100-troop limit applies to the whole merge order » vérifie le refus d’une fusion de 51 et 50 unités. Cette évolution décrit le comportement testé. La validation définitive du nouveau plafond par Bryan reste à confirmer.
+
 ## Arbitrages entre les quatre travaux spécialisés
 
 | Question | Motif du choix proposé |
