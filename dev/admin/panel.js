@@ -14,7 +14,7 @@ import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
 import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS} from '../../dist/village-profile.js?v=village1';
 
-const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie'};
+const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte'};
 const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:'Orage',snow:'Neige'};
 const seasonNames={spring:'Printemps',summer:'Été',fall:'Automne',winter:'Hiver'};
 const temperatureFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
