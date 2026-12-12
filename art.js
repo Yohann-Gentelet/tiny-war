@@ -1,19 +1,18 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {isCrowdFormation} from './formations.js?v=catapult3';
 import {PIKE_SETUP} from './specializations.js?v=catapult3';
-import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=catapult3';
-import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=ai1';
+import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=rally-lines1';
+import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
 import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=wind-waves1';
-import {createPrecipitation} from './precipitation.js?v=ai1';
+import {createPrecipitation} from './precipitation.js?v=forest-zones1';
 import {riversideFlowers,wildflowerMix,wildflowerShapes} from './wildflowers.js?v=riverbanks1';
-import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from './catapult.js?v=catapult3';
-import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=ai1';
-import {buildVillageArchitecture} from './village-architecture.js?v=ai1';
+import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from './catapult.js?v=forest-zones1';
+import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=forest-zones1';
+import {buildVillageArchitecture} from './village-architecture.js?v=forest-zones1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from './map-camera.js?v=village-camera1';
 const box = new T.BoxGeometry();
 export const CITY_KEEP_SETBACK=1.52;
@@ -756,8 +755,9 @@ function windFlagMaterial(material,windTime) {
  return material;
 }
 
-function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime,lightGraphics) {
+function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,hazeColor},snowCover,windTime,lightGraphics) {
  const mask=new T.Scene(), composite=new T.Scene();
+ mask.background=new T.Color(0x000000);
  const makeTarget=filter=>new T.WebGLRenderTarget(1,1,{
    minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
  });
@@ -767,10 +767,10 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
    uniforms:{
      fieldColor:{value:field.texture},fieldDepth:{value:field.depthTexture},
      markColor:{value:marks.texture},markDepth:{value:marks.depthTexture},
-     pixel:{value:pixel},enemyColor:{value:enemyColor},
+     pixel:{value:pixel},ringColors:{value:ringColors},enemyColor:{value:enemyColor},
      focusPlane:{value:new T.Vector4()},
      tiltShiftStrength:{value:.35},
-     showMarks:{value:false},perimeterMap:{value:null},perimeterSize:{value:new T.Vector2()},
+     showTroopMask:{value:false},showMarks:{value:false},perimeterMap:{value:null},perimeterSize:{value:new T.Vector2()},
      worldFromClip:{value:new T.Matrix4()},fogTime:{value:0},fogColor:{value:fog},hazeColor:{value:hazeColor},
      overcast:{value:0},cloudCover:{value:0},cloudShadow:{value:0},cloudLight:{value:0},
      cloudOrigin:{value:new T.Vector2()},cloudSun:{value:new T.Vector2()}
@@ -786,11 +786,11 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
      uniform sampler2D fieldColor, fieldDepth, markColor, markDepth;
      uniform sampler2D perimeterMap;
      uniform vec2 pixel, perimeterSize;
-     uniform vec3 enemyColor, fogColor;
+     uniform vec3 ringColors[3], enemyColor, fogColor;
      uniform vec4 focusPlane;
      uniform mat4 worldFromClip;
      uniform float tiltShiftStrength;
-     uniform bool showMarks;
+     uniform bool showTroopMask, showMarks;
      varying vec2 screenUv;
      ${groundNoiseGLSL}
      ${overcastGLSL}
@@ -828,7 +828,7 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
      vec2 visibleMark(vec2 uv, float limit) {
        float depth=texture2D(markDepth,uv).r;
        float surface=min(limit,texture2D(fieldDepth,uv).r);
-       return depth<1.0 && depth<=surface+0.00001 ? texture2D(markColor,uv).rg : vec2(0.0);
+       return depth<1.0 && depth<=surface+0.00001 ? texture2D(markColor,uv).gb : vec2(0.0);
      }
 
      void main() {
@@ -840,13 +840,18 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
        gl_FragColor=softField(screenUv,distanceFromFocus);
        if (cloudShadow>0.0) gl_FragColor.rgb=paintCloudShadows(gl_FragColor.rgb,world.xyz/world.w);
        if (overcast>0.0) gl_FragColor.rgb=paintOvercast(gl_FragColor.rgb,perimeter);
-       // Only expand the visible silhouette into neighboring pixels.
-       if (showMarks && dot(visibleMark(screenUv,depth),vec2(1.0))==0.0) {
-         vec2 edge=max(visibleMark(screenUv+vec2(pixel.x,0.0),depth),visibleMark(screenUv-vec2(pixel.x,0.0),depth));
-         edge=max(edge,visibleMark(screenUv+vec2(0.0,pixel.y),depth));
-         edge=max(edge,visibleMark(screenUv-vec2(0.0,pixel.y),depth));
-         if (edge.g>0.0) gl_FragColor=vec4(enemyColor,1.0);
-         else if (edge.r>0.0) gl_FragColor=vec4(1.0);
+       if (showTroopMask) {
+         float ring=texture2D(markColor,screenUv).r;
+         // The mask contains the nearest troop even when scenery covers it.
+         if (ring>0.0 && texture2D(markDepth,screenUv).r>depth+0.00001) {
+           gl_FragColor=vec4(ringColors[int(ring*4.0+0.5)-1],1.0);
+         } else if (showMarks && dot(visibleMark(screenUv,depth),vec2(1.0))==0.0) {
+           vec2 edge=max(visibleMark(screenUv+vec2(pixel.x,0.0),depth),visibleMark(screenUv-vec2(pixel.x,0.0),depth));
+           edge=max(edge,visibleMark(screenUv+vec2(0.0,pixel.y),depth));
+           edge=max(edge,visibleMark(screenUv-vec2(0.0,pixel.y),depth));
+           if (edge.g>0.0) gl_FragColor=vec4(enemyColor,1.0);
+           else if (edge.r>0.0) gl_FragColor=vec4(1.0);
+         }
        }
        if (perimeter>0.06) {
          vec2 drift=fogTime*vec2(0.20,-0.13);
@@ -928,17 +933,18 @@ function battlefieldEffects(renderer,enemyColor,{fog,ambientTint,hazeColor},snow
      uniforms.cloudSun.value.set(x/height,z/height);
      uniforms.cloudLight.value=T.MathUtils.smoothstep(y,-75,235);
    },
-   draw(scene,camera,outlined,time,zoom,showElevation) {
+   draw(scene,camera,showTroopMask,outlined,time,zoom,showElevation) {
      const {width,height}=renderer.domElement;
      field.setSize(width,height);
      pixel.set(1/width,1/height);
+     uniforms.showTroopMask.value=showTroopMask;
      uniforms.showMarks.value=outlined;
      uniforms.fogTime.value=time;
      uniforms.tiltShiftStrength.value=showElevation ? 0 : 1-.65/(zoom*zoom);
      uniforms.worldFromClip.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
      renderer.setRenderTarget(field);
      renderer.render(scene,camera);
-     if (outlined) {
+     if (showTroopMask) {
        marks.setSize(width,height);
        renderer.setRenderTarget(marks);
        renderer.render(mask,camera);
@@ -2241,19 +2247,33 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  let troopFrame=0;
  let troopTime, troopTimeAt, troopAnimationTime;
  let troopDetail='overview';
- const selectedPaint=new T.MeshBasicMaterial({color:'#fff1ab'});
  const targetPaint=new T.MeshBasicMaterial({color:'#ff8055'});
- const hoverMask=new T.MeshBasicMaterial({color:0xff0000});
- const enemyMask=new T.MeshBasicMaterial({color:0x00ff00});
- const effects=battlefieldEffects(renderer,targetPaint.color,lighting,snowCover,windTime,lightGraphics);
+ const maskPaint=new T.ShaderMaterial({
+   vertexShader:`
+     varying vec3 mark;
+     void main() {
+       mark=instanceColor;
+       gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);
+     }
+   `,
+   fragmentShader:`
+     varying vec3 mark;
+     void main() {
+       gl_FragColor=vec4(mark,1.0);
+     }
+   `
+ });
+ const ringPaint=[...teamRingPaint,new T.MeshBasicMaterial({color:'#ffff00'})];
+ const effects=battlefieldEffects(renderer,ringPaint.map(paint=>paint.color),targetPaint.color,lighting,snowCover,windTime,lightGraphics);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
- function troopPart(geometry,material,parent=arena) {
+ function troopPart(geometry,material) {
    const key=geometry.id+':'+material.id;
-   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,parent,slots:[],count:0,firstChanged:Infinity,lastChanged:0});
+   if (!troopBatches.has(key)) troopBatches.set(key,{geometry,material,slots:[],count:0,firstChanged:Infinity,lastChanged:0});
    return troopBatches.get(key);
  }
- const teamRings=teamRingPaint.map(paint=>troopPart(teamRing,paint));
+ const teamRings=ringPaint.map(paint=>troopPart(teamRing,paint));
+ const selectedRing=teamRings.length-1;
  const holdRings=troopPart(holdRing,arrowPaint);
  function troopShape(team,type,role,villager,cargo) {
    const siege=type==='catapult';
@@ -2295,20 +2315,26 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    troopShapes.set(key,shape);
    return shape;
  }
- function addTroopPart(batch,transform,local,revision) {
+ function addTroopPart(batch,transform,local,revision,ring=0,mark=0) {
    const index=batch.count++;
    const slot=batch.slots[index]??={matrix:new T.Matrix4()};
-   if (slot.transform===transform && slot.local===local && slot.revision===revision) return;
-   slot.transform=transform;
-   slot.local=local;
-   slot.revision=revision;
-   if (local) slot.matrix.multiplyMatrices(transform,local);
-   else slot.matrix.copy(transform);
+   const moved=slot.transform!==transform || slot.local!==local || slot.revision!==revision;
+   if (!moved && slot.ring===ring && slot.mark===mark) return;
+   slot.ring=ring;
+   slot.mark=mark;
+   if (moved) {
+     slot.transform=transform;
+     slot.local=local;
+     slot.revision=revision;
+     if (local) slot.matrix.multiplyMatrices(transform,local);
+     else slot.matrix.copy(transform);
+   }
    batch.firstChanged=Math.min(batch.firstChanged,index);
    batch.lastChanged=index+1;
  }
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
- function drawTroops(s,side,preview,terrainChanged,now) {
+ function drawTroops(s,side,preview,selection,terrainChanged,now) {
+   const selectedSquads=new Set(selection?.map(squad=>squad.id));
    troopFrame++;
    if (s.time<troopTime) {
      troopPoses.clear();
@@ -2401,51 +2427,76 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      if (animated || bodyChanged || pose.shape!==shape || siege) pose.revision++;
      pose.shape=shape;
      const enemy=unit.team!==side && (focus.has(rallySquadKey(unit)) || (preview.enemy && sameTroopGroup(unit,preview.enemy)));
-     const mask=enemy ? enemyMask : preview.hoveredSquad && sameTroopGroup(unit,preview.hoveredSquad) ? hoverMask : null;
+     const hovered=preview.hoveredSquad && sameTroopGroup(unit,preview.hoveredSquad);
+     const mark=enemy ? 2 : hovered ? 1 : 0;
+     if (mark) outlined=true;
+     const selected=selectedSquads.has(unit.squad)
+       || (preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
+       || preview.movementSquads?.has(unit.squad)
+       || (preview.fieldSquad!=null && unit.squad===preview.fieldSquad);
+     const ring=selected ? selectedRing : unit.team;
+     const maskRing=!layoutVillage && unit.team===side ? ring+1 : 0;
      for (const {batch,matrix,joint} of parts) {
        const transform=joint===undefined ? pose.body : pose.joints[joint];
-       addTroopPart(batch,transform,matrix,pose.revision);
-       if (mask) {
-         addTroopPart(troopPart(batch.geometry,mask,maskArena),transform,matrix,pose.revision);
-         outlined=true;
-       }
+       addTroopPart(batch,transform,matrix,pose.revision,maskRing,mark);
      }
      if (!layoutVillage) {
        if (unit.type==='archer' && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
-       addTroopPart(teamRings[unit.team],pose.teamRing,undefined,pose.positionRevision);
-     }
-     if ((preview.troopGroup && sameTroopGroup(unit,preview.troopGroup))
-       || preview.movementSquads?.has(unit.squad) || (unit.squad===preview.fieldSquad && preview.fieldSquad!=null)) {
-       addTroopPart(troopPart(holdRing,selectedPaint),pose.ring,undefined,pose.positionRevision);
+       addTroopPart(teamRings[ring],pose.teamRing,undefined,pose.positionRevision);
      }
    }
    for (const [id,pose] of troopPoses) if (pose.frame!==troopFrame) troopPoses.delete(id);
    for (const batch of troopBatches.values()) {
      if (!batch.count) {
        if (batch.mesh) batch.mesh.visible=false;
+       if (batch.mask) batch.mask.visible=false;
        continue;
      }
      if (!batch.mesh || batch.capacity<batch.count) {
-       if (batch.mesh) {batch.parent.remove(batch.mesh);batch.mesh.dispose();}
+       if (batch.mesh) {arena.remove(batch.mesh);batch.mesh.dispose();}
+       if (batch.mask) {maskArena.remove(batch.mask);batch.mask.dispose();}
        batch.capacity=Math.max(32,2**Math.ceil(Math.log2(batch.count)));
        batch.mesh=new T.InstancedMesh(batch.geometry,batch.material,batch.capacity);
        batch.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
        batch.mesh.frustumCulled=false;
-       if (batch.parent===arena && batch.geometry!==holdRing && batch.geometry!==teamRing) {
+       if (batch.geometry!==holdRing && batch.geometry!==teamRing) {
          batch.mesh.castShadow=batch.mesh.receiveShadow=true;
+         batch.mask=new T.InstancedMesh(batch.geometry,maskPaint,batch.capacity);
+         batch.mask.frustumCulled=false;
+         // Share the posed instances so the mask matches the lit troop at every detail level.
+         batch.mask.instanceMatrix=batch.mesh.instanceMatrix;
+         batch.mask.instanceColor=new T.InstancedBufferAttribute(new Uint8Array(3*batch.capacity),3,true)
+           .setUsage(T.DynamicDrawUsage);
+         maskArena.add(batch.mask);
        }
-       batch.parent.add(batch.mesh);
+       arena.add(batch.mesh);
        batch.firstChanged=0;
        batch.lastChanged=batch.count;
      }
      batch.mesh.visible=true;
      batch.mesh.count=batch.count;
+     if (batch.mask) {
+       batch.mask.visible=true;
+       batch.mask.count=batch.count;
+     }
      if (batch.firstChanged<batch.lastChanged) {
-       for (let i=batch.firstChanged;i<batch.lastChanged;i++) batch.mesh.setMatrixAt(i,batch.slots[i].matrix);
-       const attribute=batch.mesh.instanceMatrix;
-       attribute.clearUpdateRanges();
-       attribute.addUpdateRange(batch.firstChanged*attribute.itemSize,(batch.lastChanged-batch.firstChanged)*attribute.itemSize);
-       attribute.needsUpdate=true;
+       const markColors=batch.mask?.instanceColor;
+       for (let i=batch.firstChanged;i<batch.lastChanged;i++) {
+         const slot=batch.slots[i];
+         batch.mesh.setMatrixAt(i,slot.matrix);
+         // Red encodes the ring palette index, green hover, and blue the enemy target.
+         markColors?.setXYZ(i,slot.ring/4,Number(slot.mark===1),Number(slot.mark===2));
+       }
+       const changedCount=batch.lastChanged-batch.firstChanged;
+       const matrix=batch.mesh.instanceMatrix;
+       matrix.clearUpdateRanges();
+       matrix.addUpdateRange(batch.firstChanged*matrix.itemSize,changedCount*matrix.itemSize);
+       matrix.needsUpdate=true;
+       if (markColors) {
+         markColors.clearUpdateRanges();
+         markColors.addUpdateRange(batch.firstChanged*3,changedCount*3);
+         markColors.needsUpdate=true;
+       }
      }
    }
    return outlined;
@@ -2827,7 +2878,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    vertexShader:`
      uniform vec2 viewport;
      attribute vec3 routeStart, routeEnd, routeColor;
+     attribute vec2 routeDistance;
      varying vec3 lineColor;
+     varying float lineDistance;
      void main() {
        vec4 start=projectionMatrix*modelViewMatrix*vec4(routeStart,1.0);
        vec4 end=projectionMatrix*modelViewMatrix*vec4(routeEnd,1.0);
@@ -2835,15 +2888,18 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        vec2 along=delta/max(length(delta),0.0001);
        vec2 across=vec2(-along.y,along.x);
        vec4 point=mix(start,end,position.x);
-       // Two render pixels wide, with overlapping caps at terrain bends.
-       point.xy+=(across*position.y+along*(2.0*position.x-1.0))*2.0*point.w/viewport;
+       // One render pixel wide, with overlapping caps at terrain bends.
+       point.xy+=(across*position.y+along*(2.0*position.x-1.0))*point.w/viewport;
        gl_Position=point;
        lineColor=routeColor;
+       lineDistance=mix(routeDistance.x,routeDistance.y,position.x);
      }
    `,
    fragmentShader:`
      varying vec3 lineColor;
+     varying float lineDistance;
      void main() {
+       if (mod(lineDistance,4.0)>=2.4) discard;
        gl_FragColor=vec4(lineColor,1.0);
        #include <tonemapping_fragment>
        #include <colorspace_fragment>
@@ -2852,10 +2908,24 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }));
  orderLines.frustumCulled=false;
  arena.add(orderLines);
- const starts=[], ends=[], colorValues=[];
- function drawOrderRoutes(s,side) {
-   starts.length=ends.length=colorValues.length=0;
-   for (const points of orderTrajectories(s,side)) {
+ const starts=[], ends=[], colorValues=[], distances=[];
+ const routeAttributes=[['routeStart',starts,3],['routeEnd',ends,3],
+   ['routeColor',colorValues,3],['routeDistance',distances,2]];
+ function rallyLineGroups(side,preview,selection) {
+   if (preview.showAllRallyLines!==false) return;
+   const keys=new Set();
+   for (const squad of selection??[]) if (squad.team===side) keys.add(String(squad.id));
+   for (const unit of [preview.hoveredSquad,preview.troopGroup]) {
+     if (unit?.team===side) keys.add(rallySquadKey(unit));
+   }
+   if (preview.fieldSquad!=null) keys.add(String(preview.fieldSquad));
+   for (const id of preview.movementSquads??[]) keys.add(String(id));
+   return keys;
+ }
+ function drawOrderRoutes(s,side,preview,selection) {
+   starts.length=ends.length=colorValues.length=distances.length=0;
+   for (const points of orderTrajectories(s,side,rallyLineGroups(side,preview,selection))) {
+     let distance=0;
      for (let i=1;i<points.length;i++) {
        const from=points[i-1], to=points[i], {r,g,b}=orderColors[to.kind];
        if (Math.hypot(to.x-from.x,to.z-from.z)<.1) continue;
@@ -2865,6 +2935,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
          starts.push(px,py,pz);
          ends.push(x,y,z);
          colorValues.push(r,g,b);
+         const nextDistance=distance+Math.hypot(x-px,y-py,z-pz);
+         distances.push(distance,nextDistance);
+         distance=nextDistance;
          px=x; py=y; pz=z;
        });
      }
@@ -2872,19 +2945,20 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    orderLines.visible=starts.length>0;
    if (!orderLines.visible) return;
    routeViewport.set(renderer.domElement.width,renderer.domElement.height);
-   if ((orderGeometry.attributes.routeStart?.array.length??0)<starts.length) {
+   const count=starts.length/3;
+   if ((orderGeometry.attributes.routeStart?.count??0)<count) {
      orderGeometry.dispose();
-     for (const name of ['routeStart','routeEnd','routeColor']) {
-       const attribute=new T.InstancedBufferAttribute(new Float32Array(2*starts.length),3);
+     for (const [name,,size] of routeAttributes) {
+       const attribute=new T.InstancedBufferAttribute(new Float32Array(2*count*size),size);
        orderGeometry.setAttribute(name,attribute.setUsage(T.DynamicDrawUsage));
      }
    }
-   for (const [name,values] of [['routeStart',starts],['routeEnd',ends],['routeColor',colorValues]]) {
+   for (const [name,values] of routeAttributes) {
      const attribute=orderGeometry.attributes[name];
      attribute.array.set(values);
      attribute.needsUpdate=true;
    }
-   orderGeometry.instanceCount=starts.length/3;
+   orderGeometry.instanceCount=count;
  }
  function updateLaneGuides(s,side) {
    const sign=side ? -1 : 1, limit=deploymentLine(s);
@@ -2975,55 +3049,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  const arrowMeshes = new Map();
  const stoneMeshes = new Map();
- let outlinePositions=new Float32Array(4*6*6);
- const outlineGeometry=new T.BufferGeometry();
- outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
- const outline=new T.LineSegments(outlineGeometry,new T.LineBasicMaterial({color:0xffe19b}));
- outline.frustumCulled=false;
- arena.add(outline);
- function drawInspection(selection,units) {
-   outline.visible=Boolean(selection?.length);
-   if (!outline.visible) return;
-   const bounds=new Map(selection.map(squad=>[squad.id,[Infinity,-Infinity,Infinity,-Infinity]]));
-   for (const {squad,x,z} of units) {
-     const box=bounds.get(squad);
-     if (!box) continue;
-     box[0]=Math.min(box[0],x);
-     box[1]=Math.max(box[1],x);
-     box[2]=Math.min(box[2],z);
-     box[3]=Math.max(box[3],z);
-   }
-   const positions=[];
-   for (const squad of selection) {
-     const [minX,maxX,minZ,maxZ]=bounds.get(squad.id);
-     if (minX===Infinity) continue;
-     const margin=troops[squad.type].radius+.25;
-     const left=minX-margin, right=maxX+margin, near=minZ-margin, far=maxZ+margin;
-     const corners=[[left,near],[right,near],[right,far],[left,far]];
-     const segments=squad.reforming ? 6 : !isCrowdFormation(squad.formation) && !squad.cohesive ? 2 : 1;
-     for (const [i,[x,z]] of corners.entries()) {
-       const [endX,endZ]=corners[(i+1)%4], dx=endX-x, dz=endZ-z;
-       for (let j=0;j<segments;j++) {
-         const start=j/segments, end=(j+(segments===1 ? 1 : .55))/segments;
-         const from={x:x+dx*start,z:z+dz*start}, to={x:x+dx*end,z:z+dz*end};
-         let px=from.x, pz=from.z, py=groundY(px,pz)+.24;
-         groundPath(from,to,(x,z)=>{
-           const y=groundY(x,z)+.24;
-           positions.push(px,py,pz,x,y,z);
-           px=x; py=y; pz=z;
-         });
-       }
-     }
-   }
-   if (positions.length>outlinePositions.length) {
-     outlineGeometry.dispose();
-     outlinePositions=new Float32Array(2*positions.length);
-     outlineGeometry.setAttribute('position',new T.BufferAttribute(outlinePositions,3));
-   }
-   outlinePositions.set(positions);
-   outlineGeometry.setDrawRange(0,positions.length/3);
-   outlineGeometry.attributes.position.needsUpdate=true;
- }
  function drawArrows(s) {
    const active = new Set();
    for (const a of s.arrows ?? []) {
@@ -3338,7 +3363,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    if (changed) for (const {group} of towerModels.values()) group.visible=!village;
    if (!village) drawTowers(s,side,changed);
    drawBarricades(s);
-   drawOrderRoutes(s,side);
+   drawOrderRoutes(s,side,preview,selection);
    drawPreview(s,preview);
    drawRallies(s,side);
    const now=performance.now()/1000;
@@ -3361,10 +3386,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      if (troopDetail==='overview') troopPoses.clear();
      troopDetail=nextDetail;
    }
-   const outlined=drawTroops(s,side,preview,changed,now);
+   const outlined=drawTroops(s,side,preview,selection,changed,now);
    drawArrows(s);
    drawStones(s.stones,troopAnimationTime);
-   drawInspection(selection,s.units);
    const walls=s.barricades?.length??0;
    const newLightStart=s.map?.seed!==lightSeed || s.dayStart!==lightStart;
    const timeRewound=s.time<shadowTime;
@@ -3431,7 +3455,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    snowCover.value=showElevation ? 0 : cover;
    effects.setWeather(weather,sun,s.map?.seed);
    precipitation.draw(weather,now,pixelsPerTile);
-   effects.draw(scene,camera,outlined,s.time,activeZoom,showElevation);
+   const showTroopMask=outlined || (!layoutVillage && s.units.length>0);
+   effects.draw(scene,camera,showTroopMask,outlined,s.time,activeZoom,showElevation);
  }
  return {
  draw,

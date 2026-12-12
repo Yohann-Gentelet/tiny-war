@@ -1,13 +1,13 @@
 import {assignSlots, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
   rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
 import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=catapult3';
-import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldElevation,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=ai1';
+import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldElevation,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=forest-zones1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
 import {angleDifference, mountedHeadingError, mountedStep, mountedSubstep} from './mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from './column-path.js?v=movement2';
-import {ATTACK_REVEAL_TIME,enemySight,fogOfWar,teamView} from './visibility.js?v=ai1';
-import {launchStone,siegeCycle,stoneImpactDuration,stonePosition} from './catapult.js?v=catapult3';
+import {ATTACK_REVEAL_TIME,enemySight,fogOfWar,teamView} from './visibility.js?v=forest-zones1';
+import {launchStone,siegeCycle,stoneImpactDuration,stonePosition} from './catapult.js?v=forest-zones1';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
@@ -18,7 +18,7 @@ import {
 
 export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=catapult3';
 export {ATTACK_REVEAL_TIME, canSee, concealed, FOREST_SPOT_RANGE, fogOfWar, lineOfSight, SIGHT_INTERVAL, SIGHT_RANGE,
-  sightRange, teamView, visibleEnemies} from './visibility.js?v=ai1';
+  sightRange, teamView, visibleEnemies} from './visibility.js?v=forest-zones1';
 
 export {W,H,CASTLE_WIDTH,CASTLE_DEPTH};
 export const CASTLE_Z = H/2-4;
@@ -2505,8 +2505,8 @@ export function pathToOrder(s,start,goal,radius,formationRadius=radius,detour) {
   return {points,reached:withinRadius(from.x,from.z,end,.01)};
 }
 
-export function orderTrajectories(s,team) {
-  if (s.winner!==null) return [];
+export function orderTrajectories(s,team,groupKeys) {
+  if (s.winner!==null || groupKeys?.size===0) return [];
   const groups=new Map(), centers=new Map(), units=new Map();
   for (const unit of s.units) {
     if (unit.hp<=0) continue;
@@ -2524,7 +2524,7 @@ export function orderTrajectories(s,team) {
   const overrides=s.orderRoutes??runtimeOrderRoutes(s), detours=s.detours??activeDetours(s), trajectories=[];
   const squads=new Map(s.squads.map(squad=>[String(squad.id),squad]));
   for (const [key,members] of groups) {
-    if (members[0].team!==team) continue;
+    if (members[0].team!==team || (groupKeys && !groupKeys.has(key))) continue;
     const start=centerOf(key);
     let goals=overrides[key];
     if (!goals) {

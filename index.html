@@ -114,10 +114,21 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
   <h2 id="settings-title">Settings</h2>
+  <p id="settings-map" hidden>Map seed <span id="settings-map-seed"></span></p>
   <fieldset>
     <legend>Camera</legend>
     <label class="settings-toggle"><input id="perspective-camera" type="checkbox" role="switch"> Perspective</label>
     <label class="settings-toggle"><input id="align-castle" type="checkbox" aria-label="Center my castle at the bottom when a match starts"> Start with my castle at the bottom</label>
+  </fieldset>
+  <fieldset>
+    <legend>Battlefield</legend>
+    <div class="settings-toggle">
+      <label for="rally-line-visibility">Rally lines</label>
+      <select id="rally-line-visibility">
+        <option value="always">Always</option>
+        <option value="focused">On hover or selection</option>
+      </select>
+    </div>
   </fieldset>
   <fieldset id="audio-settings">
     <legend>Audio</legend>
@@ -130,4 +141,4 @@
     <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
   </fieldset>
 </dialog>
-<script type="module" src="app.js?v=riverbanks2"></script></body></html>
+<script type="module" src="app.js?v=friendly-silhouette1"></script></body></html>

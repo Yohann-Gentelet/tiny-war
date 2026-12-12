@@ -1112,6 +1112,22 @@ function plantForest(map,radius,blueCastleRadius) {
   return layout;
 }
 
+function spreadCanopyCells(grid,columns,value) {
+  const result=grid.slice();
+  for (let row=1;row<columns-1;row++) for (let column=1;column<columns-1;column++) {
+    const index=row*columns+column;
+    if (grid[index]===value) continue;
+    for (let dz=-1;dz<=1;dz++) {
+      const neighbor=index+dz*columns;
+      if (grid[neighbor-1]===value || grid[neighbor]===value || grid[neighbor+1]===value) {
+        result[index]=value;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
 // Woods for the rules: a world grid of FOREST_CELL tiles where at least FOREST_MIN_TREES
 // trunks stand within FOREST_REACH of the cell centre. Takes gameplay coordinates.
 export function forestCanopy(map) {
@@ -1144,14 +1160,21 @@ export function forestCanopy(map) {
     }
   }
   const woods=counts.map(count=>count>=FOREST_MIN_TREES ? 1 : 0);
-  function woodsAtWorld(x,z) {
+  // Expand by one cell, then shrink by one to close short gaps inside a grove.
+  const concealment=spreadCanopyCells(spreadCanopyCells(woods,columns,1),columns,0);
+  // Keep the original woodland at the edge of the sampled grid.
+  for (let index=0;index<size;index++) concealment[index]|=woods[index];
+  function worldCell(x,z) {
     const column=Math.floor((x+extent)/FOREST_CELL), row=Math.floor((z+extent)/FOREST_CELL);
-    return column>=0 && row>=0 && column<columns && row<columns && woods[row*columns+column]===1;
+    return column>=0 && row>=0 && column<columns && row<columns ? row*columns+column : -1;
   }
   const angle=map.angle;
-  return record.canopy={trees,woods,columns,extent,cell:FOREST_CELL,woodsAtWorld,
-    woodsAt:(x,z)=>{
-      const point=rotateBattlefieldPoint(x,z,angle);
-      return woodsAtWorld(point.x,point.z);
-    }};
+  function gameplayCell(x,z) {
+    const point=rotateBattlefieldPoint(x,z,angle);
+    return worldCell(point.x,point.z);
+  }
+  return record.canopy={trees,woods,columns,extent,cell:FOREST_CELL,
+    woodsAtWorld:(x,z)=>woods[worldCell(x,z)]===1,
+    woodsAt:(x,z)=>woods[gameplayCell(x,z)]===1,
+    concealmentAt:(x,z)=>concealment[gameplayCell(x,z)]===1};
 }
