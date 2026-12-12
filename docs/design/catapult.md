@@ -1,26 +1,16 @@
 # Catapultes
 
-La carte **Catapult** recrute un engin de siège pour 65 points. Le raccourci **4** sélectionne la carte. La catapulte utilise la formation libre et les ordres courants de déplacement, de ciblage et de liaison **Link**.
+La carte **Catapult** recrute un engin de siège. Le raccourci **4** sélectionne la carte. La catapulte utilise la formation libre et les ordres courants de déplacement, de ciblage et de liaison **Link**.
 
 ## Caractéristiques
 
-Les valeurs de niveau 1 sont réglables dans l’entrée `catapult` du [catalogue des troupes](../../dist/game.js). Chaque niveau ajoute 1,5 point de dégâts et 1,8 point de pourcentage de résistance. Chaque recrutement fournit un engin à tous les niveaux.
-
-| Paramètre | Valeur de niveau 1 |
-| --- | ---: |
-| Vitesse | 1,15 tuile/s |
-| Points de vie | 160 |
-| Portée | 23 tuiles |
-| Intervalle de tir | 5,2 s |
-| Rayon de dispersion | 3,25 tuiles |
-| Dégâts par cible touchée | 26 |
-| Rayon d’impact | 2,6 tuiles |
+Dans le [catalogue du moteur](../../dist/game.js), `catapult` définit le coût, les caractéristiques de base, la dispersion et le rayon d’impact. `upgrades.catapult` définit les gains de dégâts et de résistance. Consulter `troopStats('catapult', level)` pour les valeurs effectives. Chaque recrutement fournit un seul engin à tous les niveaux.
 
 ## Déplacement et animations
 
-Le moteur applique la locomotion directe et les règles de contact à un seul corps de rayon 1,75 tuile. Les quatre servants sont des éléments du modèle 3D. Le pointage, les dégâts et les contours de sélection utilisent l’identifiant et les points de vie de l’engin.
+Le moteur applique la locomotion directe et les règles de contact à un seul corps de rayon `catapult.radius`. Les quatre servants sont des éléments du modèle 3D. Le pointage, les dégâts et les contours de sélection utilisent l’identifiant et les points de vie de l’engin.
 
-Au début du cycle, l’hôte fixe le point visé et suspend la locomotion. Les servants quittent les roues pour manœuvrer le treuil et déposer la pierre. La coupe intervient à 0,94 s et le bras libère la pierre à 1,10 s. Les servants rejoignent les roues avant la reprise du déplacement à 1,95 s. Un nouvel ordre de déplacement reçu pendant le cycle prend effet à l’issue du repositionnement. Le cycle et le modèle partagent les mêmes repères temporels. [Cycle et trajectoire](../../dist/catapult.js) · [Modèle et poses](../../dist/art.js)
+Au début du cycle, l’hôte fixe le point visé et suspend la locomotion. Les servants quittent les roues pour manœuvrer le treuil et déposer la pierre. La coupe précède la libération de la pierre par le bras. Les servants rejoignent les roues avant la reprise du déplacement. Un nouvel ordre de déplacement reçu pendant le cycle prend effet à l’issue du repositionnement. Le moteur et le [modèle 3D](../../dist/art.js) partagent les repères temporels de [`siegeCycle`](../../dist/catapult.js).
 
 ## Projectile et dégâts
 
