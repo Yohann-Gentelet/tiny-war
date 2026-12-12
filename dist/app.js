@@ -5,7 +5,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
 import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=catapult3';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=troop-silhouette1-selection2';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=troop-silhouette1-selection3';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=ai1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {village, updateVillage, squadKeys, squadNames} from './village.js?v=catapult3';

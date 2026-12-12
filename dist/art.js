@@ -2263,7 +2263,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
    `
  });
- const ringPaint=[...teamRingPaint,new T.MeshBasicMaterial({color:'#ffdc36'})];
+ const ringPaint=[...teamRingPaint,new T.MeshBasicMaterial({color:'#ffff00'})];
  const effects=battlefieldEffects(renderer,ringPaint.map(paint=>paint.color),targetPaint.color,lighting,snowCover,windTime,lightGraphics);
  const maskArena=new T.Group();
  effects.mask.add(maskArena);
