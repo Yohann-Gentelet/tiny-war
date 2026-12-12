@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {castleZ, create, deploy, orderEscort, reform, step} from '../dist/game.js?v=catapult2';
-import {createOpponent} from '../dist/opponent.js?v=catapult2';
-import {hostOrders} from '../dist/duel-orders.js?v=catapult2';
+import {castleZ, create, deploy, orderEscort, reform, step, troopStats} from '../dist/game.js?v=catapult3';
+import {createOpponent} from '../dist/opponent.js?v=catapult3';
+import {hostOrders} from '../dist/duel-orders.js?v=catapult3';
 import {MESSAGE_PART, messageParts, messageReader} from '../dist/peer.js?v=optimization2';
 
 function quiet(options) {
@@ -45,7 +45,7 @@ test('shieldbearers return to their own orders when the escorted squad falls', (
 test('a guest cannot order the engineer squad kept for the solo opponent', () => {
   const game=quiet(), host=hostOrders(1,0);
   assert.ok(host(game,{id:1,round:0,action:'deploy',troop:'soldier',x:0,z:-30,engineer:true}).ok);
-  assert.equal(game.units.length,20);
+  assert.equal(game.units.length,troopStats('soldier').size);
   assert.ok(game.units.every(unit=>unit.role!=='engineer'));
 });
 

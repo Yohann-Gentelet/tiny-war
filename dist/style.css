@@ -100,6 +100,9 @@ dialog,#home-building-details{
 #home-building-title{margin:0 0 10px;font:clamp(1.85rem,3vw,2.35rem)/1 var(--blackletter)}
 #home-building-content{display:grid;gap:8px}
 #home-building-content p{margin:0;font-size:15px;line-height:1.35}
+.home-difficulty{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#home-building-content .home-difficulty button{min-height:30px;padding:4px 2px;font-size:13px}
+#home-building-content .home-difficulty-note{grid-column:1/-1;font-size:13px}
 .home-place-activity{grid-column:1/-1;list-style:none;padding:0;margin:0;font-size:14px;line-height:1.4}
 .home-place-activity li+li{border-top:1px solid #8a643d60;margin-top:5px;padding-top:5px}
 #home-save-status{

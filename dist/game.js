@@ -1,21 +1,24 @@
 import {assignSlots, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
-  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=catapult2';
-import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=catapult2';
-import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=optimization1';
+  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
+import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=catapult3';
+import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldElevation,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=ai1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
 import {angleDifference, mountedHeadingError, mountedStep, mountedSubstep} from './mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from './column-path.js?v=movement2';
-import {launchStone,siegeCycle,stoneImpactDuration,stonePosition} from './catapult.js?v=catapult1';
+import {ATTACK_REVEAL_TIME,enemySight,fogOfWar,teamView} from './visibility.js?v=ai1';
+import {launchStone,siegeCycle,stoneImpactDuration,stonePosition} from './catapult.js?v=catapult3';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
   buildRoleIndex, escortSpeed, heavyChargeHit, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
   roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=catapult2';
+} from './specializations.js?v=catapult3';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=catapult2';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=catapult3';
+export {ATTACK_REVEAL_TIME, canSee, concealed, FOREST_SPOT_RANGE, fogOfWar, lineOfSight, SIGHT_INTERVAL, SIGHT_RANGE,
+  sightRange, teamView, visibleEnemies} from './visibility.js?v=ai1';
 
 export {W,H,CASTLE_WIDTH,CASTLE_DEPTH};
 export const CASTLE_Z = H/2-4;
@@ -27,11 +30,11 @@ export const WAVE_INTERVAL = 20, WAVE_SIZE = 6;
 export const TOWER_UNLOCK_TIME = 300, TOWER_CAPTURE_TIME = 5, TOWER_COOLDOWN = 20;
 export const RECRUIT_RATE = 1, STARTING_RECRUIT_POINTS = 150;
 export const MAX_RALLY_WAYPOINTS = 12;
-export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, batch:4, radius:.52};
-export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:36, batch:2, radius:.50};
-export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:46, batch:1, radius:.74};
+export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, size:18, growth:2, radius:.52};
+export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:40, size:10, radius:.50};
+export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:38, size:14, growth:1.5, radius:.74};
 export const catapult = {category:'siege', hp:160, attack:26, speed:1.15, range:23, interval:5.2,
-  dispersion:3.25, impactRadius:2.6, cost:65, size:1, radius:1.75};
+  dispersion:3.25, impactRadius:2.6, cost:65, size:1, growth:0, radius:1.75};
 export const troops = {soldier, archer, cavalry, catapult};
 
 const castleHalfWidth = s => CASTLE_WIDTH*castleScale(s.map)/2;
@@ -58,6 +61,50 @@ function barricadeField(s) {
 
 const castleBow = {range:7, damage:4, interval:1.5};
 const archerAccuracy = {guaranteedRange:5, falloffPerTile:.04, cavalryFalloffPerTile:.06};
+// Archers above their target shoot further and archers below it shoot shorter. The rule treats the
+// target as `bonus` tiles closer: acquisition, advancing and holding reach and the accuracy falloff all
+// shift by the same amount. One terrace of the generated relief (about five height units) is worth
+// three tiles, a quarter of the advancing range, and two terraces reach the +6 cap, which keeps a
+// cliff valuable without letting it outrange every flat archer. Uphill shots lose at most three tiles,
+// so a holding line below a ridge can still answer. Fields without relief have no bonus.
+export const ARCHER_ELEVATION = {tilesPerHeight:.6, maxDrop:10, maxClimb:5};
+const elevationFrames=new WeakMap();
+function elevationFrame(map) {
+  let frame=elevationFrames.get(map);
+  if (!frame) {
+    const angle=map.angle??0;
+    frame={surface:battlefieldElevation(map),cosine:Math.cos(angle),sine:Math.sin(angle)};
+    elevationFrames.set(map,frame);
+  }
+  return frame;
+}
+// Ground height under a battlefield point, in height units (tiles). Zero on fields without relief.
+export function groundHeight(s,point) {
+  const map=s?.map;
+  if (!map?.relief) return 0;
+  const {surface,cosine,sine}=elevationFrame(map);
+  return surface.heightAt(point.x*cosine+point.z*sine,point.z*cosine-point.x*sine);
+}
+function heightRangeBonus(drop) {
+  const {tilesPerHeight,maxDrop,maxClimb}=ARCHER_ELEVATION;
+  return tilesPerHeight*Math.max(-maxClimb,Math.min(maxDrop,drop));
+}
+// Range in tiles that a shooter at `from` gains on a target at `to` (negative when shooting uphill).
+export function elevationRangeBonus(s,from,to) {
+  if (!s?.map?.relief) return 0;
+  return heightRangeBonus(groundHeight(s,from)-groundHeight(s,to));
+}
+// The largest gain a shooter at `from` can have on any target, since the ground never drops below zero.
+// The host widens its neighbour search by it, and the squad tooltip shows it.
+export function elevationReachLimit(s,from) {
+  return s?.map?.relief ? Math.max(0,heightRangeBonus(groundHeight(s,from))) : 0;
+}
+// Effective reach of an archer standing at `shooter` against a point. `shooter` can be a unit or any
+// `{x,z}` with optional `level`, `role` and `hold` fields, so the AI can value candidate positions.
+export function archerReach(s,shooter,target,hold=shooter.hold===true || shooter.order==='waiting' || shooter.order==='guard') {
+  const stats=specializedTroopStats(shooter,troopStats('archer',shooter.level??1));
+  return (hold ? stats.holdRange : stats.range)+elevationRangeBonus(s,shooter,target);
+}
 export const CASTLE_HP = 1000;
 const STARTING_HOUSE_LEVEL = 1;
 const BASE_UPGRADE_DAMAGE = 600;
@@ -78,7 +125,7 @@ const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=
     const rangeGain=rank*(gain.range??0);
     return {
       ...base,
-      size:base.size??base.batch*5+rank,
+      size:base.size+Math.floor(rank*(base.growth??1)),
       attack:base.attack+rank*gain.attack,
       resistance:rank*gain.resistance,
       range:base.range+rangeGain,
@@ -125,11 +172,21 @@ export function create({mapSeed,season}={}) {
   spawnWave(s);
   return s;
 }
-export function snapshot(game) {
+export function snapshot(game,viewer) {
   // Guests render physical positions and squad membership. Only the host needs ideal slots.
-  const orderRoutes=runtimeOrderRoutes(game);
-  const detours=activeDetours(game);
-  return {...game,squads:(game.squads??[]).map(({slots,...squad})=>squad),
+  let orderRoutes=runtimeOrderRoutes(game);
+  let detours=activeDetours(game);
+  let shown=game;
+  // A viewer receives only its own troops and the enemies its team sees, and only its own routes.
+  if (viewer!==undefined && fogOfWar(game)) {
+    shown=teamView(game,viewer);
+    const own=new Set(shown.squads.filter(squad=>squad.team===viewer).map(squad=>String(squad.id)));
+    const ownUnits=new Set(shown.units.filter(unit=>unit.team===viewer).map(unit=>unit.id));
+    orderRoutes=Object.fromEntries(Object.entries(orderRoutes).filter(([key])=>own.has(key)));
+    detours=Object.fromEntries(Object.entries(detours).filter(([key,detour])=>
+      detour.unit===undefined ? own.has(key) : ownUnits.has(detour.unit)));
+  }
+  return {...shown,squads:(shown.squads??[]).map(({slots,...squad})=>squad),
     ...(Object.keys(orderRoutes).length && {orderRoutes}),...(Object.keys(detours).length && {detours})};
 }
 export function upgradesRemaining(s,team) {
@@ -1717,12 +1774,14 @@ function hasTargets(s,squad,members,nearby=()=>s.units,squads=buildRoleIndex(s.u
     const stats=specializedTroopStats(unit,troopStats(unit.type,unit.level)), hold=holdingArcher(unit);
     const range=hold ? stats.holdRange : stats.range;
     const search=roleSearchRange(unit,hold ? range : Math.max(6,range));
+    const bowman=unit.type==='archer';
     const anchor=orderPosition(s,unit), escort=roleTarget(unit,squads);
     const local=isLocal(squad) ? {range,following:state.contactSince.has(unit.id)} : null;
-    const foe=enemyNearby(s,unit,search,nearby(unit,search),anchor,escort,local);
+    const foe=enemyNearby(s,unit,search,nearby(unit,search+(bowman ? elevationReachLimit(s,unit) : 0)),anchor,escort,local);
     const objective=escort??anchor??castleTarget(s,unit);
     if (foe || blockingWall(unit,objective,s.barricades)
-      || (objective.castle!==undefined && Math.hypot(objective.x-unit.x,objective.z-unit.z)<=range+timeTolerance)) return true;
+      || (objective.castle!==undefined && Math.hypot(objective.x-unit.x,objective.z-unit.z)
+        <=range+(bowman ? elevationRangeBonus(s,unit,objective) : 0)+timeTolerance)) return true;
   }
   return false;
 }
@@ -2290,8 +2349,9 @@ function defendCastles(s) {
     const z=castleZ(s,team), scale=castleScale(s.map);
     const width=s.map ? castleHalfWidth(s) : 0, depth=s.map ? castleHalfDepth(s) : 0;
     let target=null, nearest=castleBow.range**2;
+    const seen=enemySight(s,team);
     for (const unit of s.units) {
-      if (unit.team===team) continue;
+      if (unit.team===team || (seen && !seen.has(unit.id))) continue;
       const distance=Math.max(0,Math.abs(unit.x)-width)**2+Math.max(0,Math.abs(unit.z-z)-depth)**2;
       if (distance<=nearest) {target=unit;nearest=distance;}
     }
@@ -2572,10 +2632,20 @@ function advanceRallyRoutes(s) {
 function enemyNearby(s,unit,range,nearby,anchor,escort,local,focus) {
   let foe=null, best=(range+1e-7)**2, nearestArcher=null, archerDistance=36;
   let preferred=null, preferredDistance=focus ? Math.max(range,focus.range)**2 : 0;
+  // An archer compares targets by effective distance: the ground distance less its elevation bonus,
+  // squared with its sign so that targets brought inside zero still sort nearest first.
+  const height=unit.type==='archer' && s.map?.relief ? groundHeight(s,unit) : null;
+  const seen=enemySight(s,unit.team);
   for (const enemy of nearby) {
     if (unit.team===enemy.team) continue;
     if (unit.militia && !anchor && !focus?.rally && Math.abs(enemy.x)>castleHalfWidth(s)+5) continue;
-    const distance=(unit.x-enemy.x)**2+(unit.z-enemy.z)**2;
+    let distance=(unit.x-enemy.x)**2+(unit.z-enemy.z)**2;
+    // Troops engage only enemies their team sees, except in melee contact.
+    if (seen && !seen.has(enemy.id) && distance>(radiusOf(unit)+radiusOf(enemy)+.15)**2) continue;
+    if (height!==null) {
+      const effective=Math.sqrt(distance)-heightRangeBonus(height-groundHeight(s,enemy));
+      distance=effective*Math.abs(effective);
+    }
     const focused=focus && (focus.squadId!==undefined ? enemy.squad===focus.squadId : focus.ids.has(enemy.id));
     if (focused && distance<=preferredDistance) {
       preferred=enemy;
@@ -3016,7 +3086,10 @@ function stopBlockedRanks(moves,neighbors,membership,dt) {
   const blocked=new Set();
   for (const [unit,target] of moves) {
     const group=membership.get(unit.id)?.group;
-    if (!group?.rigid || blocked.has(group)) continue;
+    // Only formation ranks keep their shape by refusing a step. A free squad that is rigid through
+    // its role, such as escorting shields, moves on and relies on its separation priority:
+    // refusing it left escorts stuck behind other ranks or each other for the rest of the match.
+    if (!group?.rigid || !formations[group.squad.formation].rigid || blocked.has(group)) continue;
     const range=Math.hypot(target.x-unit.x,target.z-unit.z)+1.5+5*dt;
     for (const other of neighbors(unit,range)) {
       if (other.team!==unit.team || other.squad===unit.squad) continue;
@@ -3267,7 +3340,7 @@ function fight(s,dt) {
     const holding=holdingArcher(u) && !pursuit && !join;
     const search=roleSearchRange(u,holding ? base.holdRange : Math.max(6,base.range));
     const anchor=orderPosition(s,u,freeMembers), escort=roleTarget(u,squads);
-    const nearby=neighbors(u,Math.max(6,search,focus?.range??0));
+    const nearby=neighbors(u,Math.max(6,search+(u.type==='archer' ? elevationReachLimit(s,u) : 0),focus?.range??0));
     const local=squad && isLocal(squad)
       ? {range:specializedTroopStats(u,base).range,following:group.state.contactSince.has(u.id)} : null;
     const foe=passive ? null : enemyNearby(s,u,search,nearby,anchor,escort,local,focus);
@@ -3281,9 +3354,11 @@ function fight(s,dt) {
     const hostileTarget=Boolean(wall || foe || target.castle!==undefined);
     const combat=!passive && hostileTarget;
     const distance=Math.hypot(target.x-u.x,target.z-u.z);
-    prepareRole(u,dt,combat && distance<=search ? target : null,holding);
+    // Height above the target lengthens an archer's reach and its accurate range alike.
+    const lift=u.type==='archer' && hostileTarget ? elevationRangeBonus(s,u,target) : 0;
+    prepareRole(u,dt,combat && distance<=search+lift ? target : null,holding);
     const stats=specializedTroopStats(u,base);
-    const range=holding ? stats.holdRange : stats.range;
+    const range=(holding ? stats.holdRange : stats.range)+lift;
     const reach=hostileTarget ? (foe && !wall ? Math.max(range,stats.radius+radiusOf(foe)+.08) : range)
       : objective.reach+(freeMembers && u.order==='waiting' ? FREE_RALLY_MARGIN : 0);
     const indirect=u.type==='archer' || u.type==='catapult';
@@ -3403,12 +3478,13 @@ function fight(s,dt) {
       if (maneuver) moveTroop(s,u,maneuver,maneuver.reach,distanceLimit,moves);
       else if (u.hit===0 && roleCanAttack(u)) {
         u.hit=stats.interval;
+        if (foe && !wall && fogOfWar(s)) u.revealedUntil=s.time+ATTACK_REVEAL_TIME;
         if (u.type==='catapult') {
           u.siegeAt=s.time;
           siegeAims.set(u,{x:target.x,z:target.z});
         } else if (u.type==='archer') {
           const falloff=foe?.type==='cavalry' && !wall ? archerAccuracy.cavalryFalloffPerTile : archerAccuracy.falloffPerTile;
-          const missChance=(distance-archerAccuracy.guaranteedRange)*falloff;
+          const missChance=(distance-lift-archerAccuracy.guaranteedRange)*falloff;
           fireArrow(s,u.team,target.id??null,u.x,u.z,target.x,target.z,stats.attack,{
             missed:missChance>0 && Math.random()<missChance,qualified:!u.militia,source:u
           });
