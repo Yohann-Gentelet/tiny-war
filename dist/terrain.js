@@ -1,4 +1,4 @@
-import {riverCandidates,shapeRiverTiles,submergedRiverTriangles} from './rivers.js?v=outer-relief1';
+import {onRiverbed,riverCandidates,shapeRiverTiles,submergedRiverTriangles} from './rivers.js?v=outer-relief1';
 
 export const W = 180, H = 120;
 export const CASTLE_WIDTH = 5.4, CASTLE_DEPTH = 3.7;
@@ -907,4 +907,251 @@ function loadRotation(angle) {
 export function rotateBattlefieldPoint(x,z,angle) {
   loadRotation(angle);
   return {x:x*rotationCosine+z*rotationSine,z:z*rotationCosine-x*rotationSine};
+}
+
+// Forests. One deterministic layout per map feeds both the scenery and the rules,
+// so the trees players see are the trees that hide troops.
+const forestRecords=new Map();
+// Rules count trees within this reach of each cell centre. Three trunks make woods.
+export const FOREST_CELL=2, FOREST_REACH=3.5, FOREST_MIN_TREES=3;
+
+// Keyed by content: guests and tests rebuild equal map objects for the same seed.
+function forestRecord(map) {
+  const key=map ? [map.seed,map.angle,map.relief,map.riverbeds,map.castleDepth,map.towerX,map.towerZ].join(':') : 'classic';
+  let record=forestRecords.get(key);
+  if (!record) {
+    if (forestRecords.size>=6) forestRecords.delete(forestRecords.keys().next().value);
+    forestRecords.set(key,record={trees:new Map()});
+  }
+  return record;
+}
+
+function rampBetween(x,min,max) {
+  if (x<=min) return 0;
+  if (x>=max) return 1;
+  x=(x-min)/(max-min);
+  return x*x*(3-2*x);
+}
+
+// Signed distance to the walkable outline on a 3-tile world grid: negative inside.
+export function perimeterDistances(map) {
+  const record=forestRecord(map);
+  if (record.perimeter) return record.perimeter;
+  const margin=movementMargin(map), outline=battlefieldOutline(map,margin), range=18, forestRange=180;
+  const width=2*(Math.max(...outline.map(p=>Math.abs(p.x)))+forestRange);
+  const depth=2*(Math.max(...outline.map(p=>Math.abs(p.z)))+forestRange);
+  const columns=Math.ceil(width/3), rows=Math.ceil(depth/3);
+  const values=new Uint8Array(columns*rows);
+  const distances=new Float32Array(columns*rows).fill(NaN);
+  const edges=outline.map(({x,z},index)=>{
+    const end=outline[(index+1)%outline.length], dx=end.x-x, dz=end.z-z;
+    return {x,z,dx,dz,lengthSq:dx*dx+dz*dz};
+  });
+  // Cells are measured on first use. The rules only read the cells near the field.
+  function measure(index) {
+    const row=Math.floor(index/columns), column=index-row*columns;
+    const z=((row+.5)/rows-.5)*depth, x=((column+.5)/columns-.5)*width;
+    if (onBattlefieldWorld(map,x,z,margin+3*range)) return distances[index]=-3*range;
+    const inside=onBattlefieldWorld(map,x,z,margin);
+    let distanceSq=forestRange*forestRange;
+    for (const edge of edges) {
+      const ax=x-edge.x, az=z-edge.z;
+      const t=Math.max(0,Math.min(1,(ax*edge.dx+az*edge.dz)/edge.lengthSq));
+      distanceSq=Math.min(distanceSq,(ax-t*edge.dx)**2+(az-t*edge.dz)**2);
+    }
+    distances[index]=(inside ? -1 : 1)*Math.sqrt(distanceSq);
+    values[index]=Math.round(255*Math.max(0,Math.min(1,1+distances[index]/range)));
+    return distances[index];
+  }
+  function sample(x,z) {
+    const column=Math.max(0,Math.min(columns-1,Math.floor((x/width+.5)*columns)));
+    const row=Math.max(0,Math.min(rows-1,Math.floor((z/depth+.5)*rows)));
+    const index=row*columns+column, distance=distances[index];
+    return distance===distance ? distance : measure(index);
+  }
+  // The renderer's mist texture needs every cell.
+  function texels() {
+    for (let index=0;index<distances.length;index++) if (distances[index]!==distances[index]) measure(index);
+    return values;
+  }
+  return record.perimeter={width,depth,columns,rows,texels,sample};
+}
+
+// Woodland and scrub noise in world coordinates.
+export function vegetationCover(map,x,z) {
+  const noiseSeed=(map?.seed??367)^0x7d42ee6b, stretch=map ? 1 : .75;
+  const drift=13*perlin(noiseSeed^0xd08ca2e7,x,z,55*stretch);
+  const woodland=.78*perlin(noiseSeed,x+drift,z-drift,58*stretch)
+    +.22*perlin(noiseSeed^0x609a7def,x,z,20*stretch);
+  const scrub=.67*perlin(noiseSeed^0x1350d37b,x,z,27*stretch)
+    +.33*perlin(noiseSeed^0x53cfe53b,x+drift,z,11*stretch);
+  return {woodland,scrub};
+}
+
+// Density of the forest that surrounds the field, from the signed perimeter distance.
+export function forestFringe(distance,woodland,scrub) {
+  // Local bends in the fringe let small groups cross onto the field.
+  const edge=distance+28*woodland+14*scrub;
+  const fringe=.12*rampBetween(edge,-24,8);
+  const interior=.8*rampBetween(edge,-4,150);
+  const grove=rampBetween(.78*woodland+.22*scrub,-.32,.15);
+  return (fringe+interior)*(.62+.38*grove);
+}
+
+// Trees in world coordinates within `radius` of the origin: {x,z,size,style,distant}.
+// The renderer passes its backdrop radius; trees inside a smaller radius do not depend on it.
+export function forestTrees(map,radius,{blueCastleRadius=5.4}={}) {
+  const {trees}=forestRecord(map), key=radius+':'+blueCastleRadius;
+  let layout=trees.get(key);
+  if (!layout) {
+    if (trees.size>=4) trees.delete(trees.keys().next().value);
+    layout=plantForest(map,radius,blueCastleRadius);
+    trees.set(key,layout);
+  }
+  return layout;
+}
+
+function plantForest(map,radius,blueCastleRadius) {
+  const angle=map?.angle??0, cosine=Math.cos(angle), sine=Math.sin(angle), cellSize=4;
+  const noiseSeed=(map?.seed??367)^0x7d42ee6b;
+  const {halfWidth,halfDepth}=battlefieldSize(map);
+  const castleDepth=map?.castleDepth??H/2-4, scale=castleScale(map);
+  const towers=map ? [{x:-map.towerX,z:-map.towerZ},{x:map.towerX,z:map.towerZ}] : [{x:-W/3,z:0},{x:W/3,z:0}];
+  const clearings=[{x:0,z:castleDepth,radius:blueCastleRadius*scale+8},{x:0,z:-castleDepth,radius:5.4*scale+8}]
+    .concat(towers.map(tower=>({...tower,radius:TOWER_SPAWN_RADIUS*towerScale(map)+4})));
+  const surface=battlefieldElevation(map), river=surface?.river;
+  const borderDistanceAt=perimeterDistances(map).sample;
+  const layout=[];
+  let seed=0;
+  const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+  function riverbed(x,z,padding) {
+    if (!river) return false;
+    // The outer scenery continues the cross-section at the nearest grid edge.
+    const sx=Math.max(-surface.halfWidth,Math.min(surface.halfWidth-1e-6,x));
+    const sz=Math.max(-surface.halfDepth,Math.min(surface.halfDepth-1e-6,z));
+    return onRiverbed(river,sx,sz,padding);
+  }
+  function clearOf(x,z,padding) {
+    const site=rotateBattlefieldPoint(x,z,-angle);
+    return !clearings.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<area.radius**2)
+      && elevationPace(map,site,site,padding)>0;
+  }
+  const occupied=new Map();
+  function occupiedNear(x,z,reach) {
+    const column=Math.floor(x/cellSize), row=Math.floor(z/cellSize), reachSq=reach*reach;
+    for (let j=row-1;j<=row+1;j++) {
+      const columns=occupied.get(j);
+      if (!columns) continue;
+      for (let i=column-1;i<=column+1;i++) {
+        const plants=columns.get(i);
+        if (plants) for (const plant of plants) if ((x-plant.x)**2+(z-plant.z)**2<reachSq) return true;
+      }
+    }
+    return false;
+  }
+  function plant(x,z,size,style,distant) {
+    const column=Math.floor(x/cellSize), row=Math.floor(z/cellSize);
+    if (!occupied.has(row)) occupied.set(row,new Map());
+    const columns=occupied.get(row);
+    if (!columns.has(column)) columns.set(column,[]);
+    columns.get(column).push({x,z});
+    layout.push({x,z,size,style,distant});
+  }
+  // Follow the contour by distance so short polygon edges don't bunch up the trees,
+  // with a wandering inner edge on the visible side of the perimeter mist.
+  const outline=battlefieldOutline(map,movementMargin(map));
+  seed=noiseSeed^0x3f896ea1;
+  let nextTree=rand()*3;
+  for (let i=0;i<outline.length;i++) {
+    const a=outline[i], b=outline[(i+1)%outline.length];
+    const dx=b.x-a.x, dz=b.z-a.z, length=Math.hypot(dx,dz);
+    if (!length) continue;
+    const inward=(a.x*dz-a.z*dx>=0 ? 1 : -1)/length;
+    while (nextTree<length) {
+      const t=nextTree/length, x=a.x+t*dx, z=a.z+t*dz;
+      const bend=perlin(noiseSeed^0xa6194c7b,x,z,19);
+      const inset=11+6*bend+3*(rand()-.5);
+      const tx=x-dz*inward*inset, tz=z+dx*inward*inset;
+      nextTree+=2.6+2.1*rand();
+      if (occupiedNear(tx,tz,2) || riverbed(tx,tz,1.8) || !clearOf(tx,tz,1)) continue;
+      const size=.9+.58*rand();
+      plant(tx,tz,size,rand(),false);
+    }
+    nextTree-=length;
+  }
+  // Anchor cells to the world origin and space them farther apart beyond the field,
+  // keeping the dense fringe while the backdrop forest thins out.
+  function cells(spacing,extent,maxSpacing,limit) {
+    const centers=[];
+    for (let edge=0;edge<limit;) {
+      const beyondField=Math.max(0,edge-extent);
+      const spacingLimit=maxSpacing+Math.max(0,beyondField-105)/8;
+      const width=Math.min(spacingLimit,spacing*(1+beyondField/48));
+      centers.push({center:edge+width/2,width});
+      edge+=width;
+    }
+    return centers;
+  }
+  const xs=cells(3,halfWidth,5.2,radius), zs=cells(3,halfDepth,5.2,radius);
+  for (let row=-zs.length;row<zs.length;row++) for (let col=-xs.length;col<xs.length;col++) {
+    const cx=xs[col<0 ? ~col : col], cz=zs[row<0 ? ~row : row];
+    seed=(noiseSeed^4^Math.imul(col,0x1b873593)^Math.imul(row,0xcc9e2d51))>>>0;
+    seed=Math.imul(seed^(seed>>>16),0x85ebca6b)>>>0;
+    const x=(col<0 ? -cx.center : cx.center)+(rand()-.5)*cx.width*.87;
+    const z=(row<0 ? -cz.center : cz.center)+(rand()-.5)*cz.width*.87;
+    if (Math.max(Math.abs(x),Math.abs(z))>radius) continue;
+    const {woodland,scrub}=vegetationCover(map,x,z), openLane=rampBetween(Math.abs(x*cosine-z*sine),9,23);
+    const canopy=rampBetween(woodland,.128,.274);
+    const distance=borderDistanceAt(x,z), forest=forestFringe(distance,woodland,scrub);
+    if (rand()>=Math.max(canopy**2*openLane,forest) || occupiedNear(x,z,2.3) || !clearOf(x,z,1.4)
+      || riverbed(x,z,1.5)) continue;
+    const scale=.72+rand()*.62;
+    const size=scale*(1+forest*(.18+.28*rand()));
+    plant(x,z,size,rand(),distance>=70);
+  }
+  return layout;
+}
+
+// Woods for the rules: a world grid of FOREST_CELL tiles where at least FOREST_MIN_TREES
+// trunks stand within FOREST_REACH of the cell centre. Takes gameplay coordinates.
+export function forestCanopy(map) {
+  if (!map) return null;
+  const record=forestRecord(map);
+  if (record.canopy) return record.canopy;
+  const outline=battlefieldOutline(map,movementMargin(map));
+  const extent=Math.ceil(Math.max(...outline.map(p=>Math.max(Math.abs(p.x),Math.abs(p.z))))+2*FOREST_REACH);
+  // Reuse a wider scenery layout when the renderer already planted one: trees well
+  // inside its radius are the same.
+  const radius=extent+8;
+  let trees;
+  for (const [key,layout] of record.trees) {
+    const [wider,castle]=key.split(':').map(Number);
+    if (wider>=radius+16 && castle===5.4) {
+      trees=layout.filter(({x,z})=>Math.max(Math.abs(x),Math.abs(z))<=radius);
+      break;
+    }
+  }
+  trees??=forestTrees(map,radius);
+  const columns=Math.ceil(2*extent/FOREST_CELL), size=columns*columns;
+  const counts=new Uint8Array(size);
+  const span=Math.ceil(FOREST_REACH/FOREST_CELL);
+  for (const {x,z} of trees) {
+    const column=Math.floor((x+extent)/FOREST_CELL), row=Math.floor((z+extent)/FOREST_CELL);
+    for (let r=row-span;r<=row+span;r++) for (let c=column-span;c<=column+span;c++) {
+      if (r<0 || c<0 || r>=columns || c>=columns) continue;
+      const cx=(c+.5)*FOREST_CELL-extent, cz=(r+.5)*FOREST_CELL-extent;
+      if ((cx-x)**2+(cz-z)**2<=FOREST_REACH**2 && counts[r*columns+c]<255) counts[r*columns+c]++;
+    }
+  }
+  const woods=counts.map(count=>count>=FOREST_MIN_TREES ? 1 : 0);
+  function woodsAtWorld(x,z) {
+    const column=Math.floor((x+extent)/FOREST_CELL), row=Math.floor((z+extent)/FOREST_CELL);
+    return column>=0 && row>=0 && column<columns && row<columns && woods[row*columns+column]===1;
+  }
+  const angle=map.angle;
+  return record.canopy={trees,woods,columns,extent,cell:FOREST_CELL,woodsAtWorld,
+    woodsAt:(x,z)=>{
+      const point=rotateBattlefieldPoint(x,z,angle);
+      return woodsAtWorld(point.x,point.z);
+    }};
 }
