@@ -16,8 +16,8 @@ export function setShowAllTroops(enabled) {
 }
 
 export function developmentMatchOptions(options) {
-  if (options?.mapSeed===undefined) return options;
-  return {...options,mapSeed:mapSeedOverride??options.mapSeed,
+  if (options?.mapSeed===undefined) return {...options,phased:false};
+  return {...options,phased:false,mapSeed:mapSeedOverride??options.mapSeed,
     season:seasonMode==='auto' ? options.season : seasonMode};
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads,create,deploy,movementSquads,rallySquads,snapshot,step,troopStats} from '../dist/game.js?v=rally-lines1';
+import {attackSquads,create,deploy,movementSquads,rallySquads,snapshot,step,troopStats} from '../dist/game.js?v=match-ready1';
 import {launchStone,siegeCycle,stonePosition,stoneRadius} from '../dist/catapult.js?v=forest-zones1';
 import {battlefieldElevation,generateMap} from '../dist/terrain.js?v=forest-zones1';
 import {hostOrders} from '../dist/duel-orders.js';
@@ -62,6 +62,7 @@ test('a shot locks movement, then damages the enemies at its landing point once'
   assert.equal(engine.x,0);
   step(game,.01);
   const [stone]=game.stones;
+  assert.ok(game.combatSounds.at(-1).events.some(e=>e.kind==='stoneRelease' && e.x===stone.x && e.z===stone.z));
   assert.equal(stone.start,start+siegeCycle.release);
   assert.equal(engine.x,0);
   assert.equal(intended.hp,60);
@@ -79,6 +80,7 @@ test('a shot locks movement, then damages the enemies at its landing point once'
   assert.ok(engine.x>0);
   step(game,.01);
   assert.equal(first.hp,60-stats.attack);
+  assert.ok(game.combatSounds.at(-1).events.some(e=>e.kind==='stoneLanding' && e.x===landing.x && e.z===landing.z));
   assert.equal(second.hp,60-stats.attack);
   assert.equal(intended.hp,60);
   assert.equal(ally.hp,60);

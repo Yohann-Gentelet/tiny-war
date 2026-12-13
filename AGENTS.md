@@ -33,10 +33,20 @@ Node 24 is the test reference.
   troop's absence. Delta tracking assumes scalar unit fields. Test
   removal and reappearance when changing serialized state.
 
-- `create()` gives the classic field without fog. Browser matches use
-  generated maps. Use `create({mapSeed})` and the terrain and game
-  helpers for map-dependent bounds, deployment, structures and
-  visibility. Keep world coordinates independent of camera orientation.
+- `create()` gives the classic field without fog. The development console
+  and isolated scenarios use continuous simulation. Browser matches use
+  `create({mapSeed,phased:true})`. Use the terrain and game helpers for
+  map-dependent bounds, deployment, structures and visibility. Keep
+  world coordinates independent of camera orientation.
+
+- In phased matches, `step` advances the match clock through both phases
+  and the simulation clock during battle. This preserves projectiles and
+  in-progress orders at a phase boundary. Deployment is validated against
+  the host phase. Staged troops cannot spot enemies or appear in an
+  opposing view. The battle economy applies to both teams, including AI.
+  The host tracks readiness for the current preparation phase. Readiness
+  and timeout use the same battle transition. Starting early keeps the
+  current match time and schedules a full battle from that point.
 
 - Keep production independent of `dev/admin/`. The console and movement
   probes transform source text in memory. When changing matched code,

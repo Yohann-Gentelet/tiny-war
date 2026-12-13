@@ -1,8 +1,8 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {PIKE_SETUP} from './specializations.js?v=catapult3';
-import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=rally-lines1';
+import {PIKE_SETUP, specializedTroopStats} from './specializations.js?v=catapult3';
+import {W,H,castleZ,deploymentLine,laneEdge,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=match-ready1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
@@ -292,6 +292,16 @@ function troopModel(team,type,role,villager,cargo) {
     part(hoodOpening,0,1.075,.296,1,1,1,knightDark,head).rotation.x=.15;
     part(hoodOpening,0,1.042,.305,.77,.71,1,facePaint,head).rotation.x=.15;
 
+    if (role==='arbalete') {
+      part(box,.32,.49,.21,.11,.14,.12,facePaint,right);
+      part(box,.32,.56,.36,.13,.11,.63,timberPaint,right);
+      part(box,.32,.56,.54,.73,.079,.12,knightSteel,right);
+      for (const side of [-1,1]) {
+        part(box,.32+side*.17,.58,.47,.39,.025,.025,metalPaint,right).rotation.y=-side*.37;
+      }
+      return {figure,rig};
+    }
+
     const bowSize=role==='longbow' ? 1.45 : role==='skirmisher' ? .74 : 1;
     const halfString=.455*bowSize;
     part(bow,.32,.61,.23,1,bowSize,1,timberPaint,right);
@@ -438,7 +448,8 @@ function poseCatapult({wheels,crew,arm,stone,ropeEnd},pose,unit,time,reducedMoti
 }
 
 function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
-  const {speed:fullSpeed,interval}=troops[unit.type];
+  const base=troops[unit.type];
+  const fullSpeed=base.speed;
   if (time!==pose.sampleTime) {
     const elapsed=time-(pose.sampleTime??time);
     const distance=Math.hypot(unit.x-(pose.x??unit.x),unit.z-(pose.z??unit.z));
@@ -449,7 +460,8 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
   // The cooldown resets on a strike, including in a guest's buffered view.
   const attacked=unit.hit>(pose.hit??0);
   const built=pose.engineerReady===true && unit.engineerReady===false;
-  if (attacked || built) pose.strikeAt=built ? time : time-(interval-unit.hit);
+  if (built) pose.strikeAt=time;
+  else if (attacked) pose.strikeAt=time-(specializedTroopStats(unit,base).interval-unit.hit);
   pose.hit=unit.hit;
   pose.engineerReady=unit.engineerReady;
   const elapsed=Math.min(.1,animationTime-(pose.animationTime??animationTime));
@@ -521,6 +533,16 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
     return;
   }
 
+  if (role==='arbalete') {
+    const aim=1-T.MathUtils.smoothstep(attackAge,.14,.45);
+    right.rotation.x=-.14*stride-.55*aim+.22*strike;
+    left.rotation.x=.14*stride-.52*aim;
+    right.position.set(.19-.12*aim,.18+.12*aim,.15*aim);
+    left.position.set(-.22+.16*aim,.18+.12*aim,.17*aim);
+    torso.rotation.y-=.20*aim;
+    return;
+  }
+
   if (string) {
     // At release, the drawn string snaps straight before the archer lowers the bow.
     const aim=1-T.MathUtils.smoothstep(attackAge,.10,.43);
@@ -582,14 +604,14 @@ const weatherLooks={
 function battlefieldLighting(scene,lightGraphics) {
  const sky=new T.HemisphereLight(0xfff8db,0x85917b,1.8);
  const sun=new T.DirectionalLight(0xffefd2,2.35);
- sun.shadow.mapSize.setScalar(lightGraphics ? 1024 : 2048);
+ sun.shadow.mapSize.setScalar(lightGraphics ? 4096 : 8192);
  sun.shadow.bias=-.0006;
  sun.shadow.normalBias=.16;
  const lightning=new T.SpotLight(0xd0e3ff,0,0,Math.PI*.39,.14);
  lightning.name='Lightning';
  lightning.visible=false;
  lightning.castShadow=true;
- lightning.shadow.mapSize.setScalar(lightGraphics ? 512 : 1024);
+ lightning.shadow.mapSize.setScalar(lightGraphics ? 2048 : 4096);
  lightning.shadow.bias=-.0006;
  lightning.shadow.normalBias=.16;
  lightning.shadow.autoUpdate=false;
@@ -2403,6 +2425,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        pose.positionRevision++;
      }
      const bodyChanged=moved || unit.heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
+     if (unit.staged && (moved || unit.heading!==pose.heading)) renderer.shadowMap.needsUpdate=true;
      if (bodyChanged) {
        pose.heading=unit.heading;
        pose.tilt=tilt;
@@ -2617,11 +2640,12 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        model.progress.geometry.setDrawRange(0,6*Math.floor(towerRingSegments*tower.progress/TOWER_CAPTURE_TIME));
      }
      model.spawn.visible=tower.owner!==null;
-     const cooling=tower.readyAt>s.time+1e-8;
+     const cooldown=tower.readyAt-matchTime(s);
+     const cooling=cooldown>1e-8;
      model.spawn.material.color.set(tower.owner===side && !tower.contested && !cooling ? '#ebf490' : '#383b29');
      model.recharge.visible=tower.owner===side && cooling;
      if (model.recharge.visible) {
-       model.recharge.geometry.setDrawRange(0,6*Math.floor(towerRingSegments*(1-(tower.readyAt-s.time)/TOWER_COOLDOWN)));
+       model.recharge.geometry.setDrawRange(0,6*Math.floor(towerRingSegments*(1-cooldown/TOWER_COOLDOWN)));
      }
    }
  }

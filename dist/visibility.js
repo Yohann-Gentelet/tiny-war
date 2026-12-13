@@ -102,7 +102,7 @@ function observePass(s,team,lastSeers) {
   const range=sightRange(s), rangeSq=range*range;
   const spotters=[], lookouts=new Map();
   for (const unit of s.units) {
-    if (unit.team!==team || !(unit.hp>0)) continue;
+    if (unit.team!==team || unit.staged || !(unit.hp>0)) continue;
     spotters.push(unit);
     const cell=cellOf(record,unit.x,unit.z);
     if (lookouts.has(cell)) continue;
@@ -149,7 +149,7 @@ function observePass(s,team,lastSeers) {
     return null;
   }
   for (const enemy of s.units) {
-    if (enemy.team===team) continue;
+    if (enemy.team===team || enemy.staged) continue;
     if (concealed(s,enemy)) {
       if (spotters.some(unit=>(unit.x-enemy.x)**2+(unit.z-enemy.z)**2<=spotRange)
         || buildings.some(building=>(building.x-enemy.x)**2+(building.z-enemy.z)**2<=spotRange)) seen.add(enemy.id);
@@ -173,9 +173,9 @@ function observePass(s,team,lastSeers) {
 const passes=new WeakMap();
 function sightPass(s) {
   let pass=passes.get(s);
-  if (!pass || s.time<pass.time || s.time+1e-9>=pass.time+SIGHT_INTERVAL) {
+  if (!pass || s.phase!==pass.phase || s.time<pass.time || s.time+1e-9>=pass.time+SIGHT_INTERVAL) {
     const lastSeers=pass?.lastSeers??[new Map(),new Map()];
-    pass={time:s.time,lastSeers,seen:[observePass(s,0,lastSeers[0]),observePass(s,1,lastSeers[1])]};
+    pass={time:s.time,phase:s.phase,lastSeers,seen:[observePass(s,0,lastSeers[0]),observePass(s,1,lastSeers[1])]};
     passes.set(s,pass);
   }
   return pass;
@@ -188,11 +188,12 @@ export function enemySight(s,team) {
 
 // Ids of the enemy troops `team` sees. On the classic field that is every enemy.
 export function visibleEnemies(s,team) {
-  return enemySight(s,team) ?? new Set(s.units.filter(unit=>unit.team!==team).map(unit=>unit.id));
+  return enemySight(s,team) ?? new Set(s.units.filter(unit=>unit.team!==team && !unit.staged).map(unit=>unit.id));
 }
 
 export function canSee(s,team,unit) {
   if (!unit || unit.team===team) return Boolean(unit);
+  if (unit.staged) return false;
   const seen=enemySight(s,team);
   return !seen || seen.has(unit.id);
 }
@@ -200,8 +201,10 @@ export function canSee(s,team,unit) {
 // The state as one team may see it: its own troops plus the enemies it sees.
 export function teamView(s,team) {
   const seen=enemySight(s,team);
-  if (!seen) return s;
-  const units=s.units.filter(unit=>unit.team===team || seen.has(unit.id));
+  const preparing=s.phase==='preparation';
+  if (!seen && !preparing) return s;
+  const units=s.units.filter(unit=>unit.team===team || (!unit.staged && (!seen || seen.has(unit.id))));
   const shown=new Set(units.map(unit=>unit.squad).filter(squad=>squad!==undefined));
-  return {...s,units,squads:(s.squads??[]).filter(squad=>squad.team===team || shown.has(squad.id))};
+  return {...s,units,squads:(s.squads??[]).filter(squad=>squad.team===team || shown.has(squad.id)),
+    ...(preparing && {recruitPoints:s.recruitPoints.map((points,side)=>side===team ? points : null)})};
 }

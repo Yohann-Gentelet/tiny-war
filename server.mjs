@@ -75,7 +75,7 @@ export async function serveAsset(name,res,req) {
     return res.end();
   }
   const data = await readFile(file);
-  const contentType={html:'text/html',js:'text/javascript',css:'text/css',ttf:'font/ttf'}[name.split('.').pop()];
+  const contentType={html:'text/html',js:'text/javascript',css:'text/css',ttf:'font/ttf',pcm:'application/octet-stream'}[name.split('.').pop()];
   res.writeHead(200, {...validator,'Content-Type':contentType || 'text/plain'});
   res.end(data);
 }

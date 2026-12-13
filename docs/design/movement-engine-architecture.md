@@ -7,12 +7,12 @@ Ce document décrit les contrats du moteur de Tiny War issus du chantier de cons
 | Composant | Responsabilité actuelle |
 |---|---|
 | Client, ordres et transport | `app.js` exécute la simulation côté hôte. `duel-orders.js` transmet les ordres aux fonctions publiques du moteur, filtre les anciennes manches et déduplique les commandes invitées. Le moteur valide l’ordre avec l’état courant. Le transport transmet l’ordre, sa réponse et les instantanés. [Ordres](../../dist/duel-orders.js) · [`tick`](../../dist/app.js) |
-| Orchestration de l’hôte | `step` avance le temps, découpe le pas aux échéances des vagues et appelle `fight`. Dans `fight`, `game.js` résout les objectifs, constitue les groupes, choisit les cibles individuelles, compose les déplacements et applique les résultats. [`step`](../../dist/game.js) · [`fight`](../../dist/game.js) |
+| Orchestration de l’hôte | `step` découpe le pas aux transitions du match. La préparation fige la simulation. Pendant la bataille, `fight` résout les objectifs, constitue les groupes, choisit les cibles individuelles, compose les déplacements et applique les résultats. Les scénarios continus découpent les pas aux échéances des vagues. [`step`](../../dist/game.js) · [`fight`](../../dist/game.js) |
 | Types, rôles et plafonds | `game.js` fournit les statistiques de base et par niveau. `specializations.js` fournit les statistiques effectives, les cibles d’escorte ou de manœuvre et les interruptions de rôle. `fight` combine vitesse effective, plafond d’escorte, coefficient de formation et cadence de bataillon applicable. [`troops`](../../dist/game.js) · [Rôles](../../dist/specializations.js) |
 | Formations et places | `formations.js` définit compatibilité, rigidité, rythme, géométrie des places et affectation. `game.js` gère les identités de rang, l’ancre, la rotation, les cibles effectives et la cohésion. En marche de Colonne, `column-path.js` échantillonne une trace bornée et propose des places dans les virages. [Patrons](../../dist/formations.js) · [`orderedSlot`](../../dist/game.js) · [Trace](../../dist/column-path.js) |
 | Navigation et passages | `allied-passage.js` choisit les détours de formation, les offsets de serpentin ou le guidage local et la récupération après passage. Dans `game.js`, `moveTroop` choisit le détour local, prend en compte la portée et compose le vecteur guidé lorsque la situation autorise le guidage de foule. [`updateAlliedPassages`](../../dist/allied-passage.js) · [`moveTroop`](../../dist/game.js) |
 | Locomotion et résolution physique | L’infanterie et les archers utilisent le déplacement direct. `mounted-motion.js` intègre la cavalerie par sous-pas. `game.js` valide les propositions, résout les contacts, projette sur le terrain, calcule la propulsion retenue et l’utilise pour la charge. [Intégrateur](../../dist/mounted-motion.js) · [`stopBlockedRanks`, `sweepMountedContacts`](../../dist/game.js) · [`separateUnits`](../../dist/game.js) |
-| Vue invitée et observation | `snapshot` publie l’état ordinaire, dont la pose, le cap et l’appartenance à l’escouade. `guest-playback.js` interpole les poses par identifiant et les caps par le plus court angle. Le rendu consomme cette vue. La console et le banc insèrent leurs observations dans des copies instrumentées. [`snapshot`](../../dist/game.js) · [Interpolation](../../dist/guest-playback.js) · [`developmentGame`](../../dev/admin/server.mjs) |
+| Vue invitée et observation | `snapshot` publie l’état autorisé par `teamView`, qui filtre les nouveaux déploiements adverses pendant la préparation. `guest-playback.js` interpole les poses par identifiant et les caps par le plus court angle, puis repart d’un nouvel instantané à chaque transition de phase. La console et le banc insèrent leurs observations dans des copies instrumentées. [`snapshot`](../../dist/game.js) · [Interpolation](../../dist/guest-playback.js) · [`developmentGame`](../../dev/admin/server.mjs) |
 
 ## Cycle de déplacement d’une unité
 
@@ -23,6 +23,10 @@ Ce document décrit les contrats du moteur de Tiny War issus du chantier de cons
 5. **Terminer les états et publier.** Le pas évalue la fin des ordres et actualise les rangs et la cohésion. Il termine les étapes des trajets liés, puis avance les routes de ralliement. La boucle normale avance de 50 ms et envoie un instantané tous les deux pas en duel, avec des envois supplémentaires liés aux ordres. [`fight`](../../dist/game.js) · [`settleOrder`, `inRank`](../../dist/game.js)
 
 ## Contrats entre les composants
+
+### Placement en préparation
+
+`moveStagedSquads` applique une translation commune aux nouvelles escouades sélectionnées et à leurs alliées liées. L’aperçu et l’ordre utilisent la même validation d’emprise dans la zone de déploiement d’origine. Un refus conserve toutes les poses. La reformation et la fusion utilisent les patrons et l’affectation des rangs existants pour poser les unités directement. Ces modifications conservent les identifiants des unités et se terminent pendant la préparation. [Placement et formations](../../dist/game.js)
 
 ### De la formation à la conduite
 

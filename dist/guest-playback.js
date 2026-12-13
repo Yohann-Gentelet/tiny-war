@@ -6,20 +6,23 @@ export function createGuestPlayback() {
   const snapshots = [];
   let time, lastFrame, view, viewSource;
 
+  function reset() {
+    snapshots.length=0;
+    time=lastFrame=view=viewSource=undefined;
+  }
+
   return {
     push(state) {
       const last=snapshots.at(-1);
       if (last && state.time<last.state.time) return;
+      if (last && state.phase!==last.state.phase) reset();
       const units = new Map(state.units.map(unit=>[unit.id,unit]));
       // Immediate order updates can share the latest simulation timestamp.
       if (state.time===last?.state.time) snapshots.pop();
       snapshots.push({state,units});
       if (snapshots.length>maxSnapshots) snapshots.shift();
     },
-    reset() {
-      snapshots.length=0;
-      time=lastFrame=view=viewSource=undefined;
-    },
+    reset,
     sample(now) {
       if (!snapshots.length) return;
       const latest=snapshots.at(-1).state.time;
