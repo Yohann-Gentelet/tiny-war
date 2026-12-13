@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {create,step} from '../dist/game.js';
+import {castleZ,create,step} from '../dist/game.js';
+import {soldierSignal} from '../dist/soldier-signals.js';
 import {createGuestPlayback} from '../dist/guest-playback.js';
 import {createStateReceiver,createStateSender} from '../dist/state-sync.js';
-import {footstepVariants,makeFootstepBuffer} from '../dist/footstep-sounds.js';
+import {readFileSync} from 'node:fs';
+import {splitRecordings,clipBuffer} from '../dist/combat-sounds.js';
 import {createWeatherAudio} from '../dist/weather-audio.js';
 import {createLightningTimeline,windGustAt} from '../dist/weather-art.js';
 
+const recordings=splitRecordings(readFileSync(new URL('../dist/battlefield.pcm',import.meta.url)).buffer);
+
 const param=()=>({value:0,setTargetAtTime(value){this.value=value;}});
-const node=()=>({connect(target){return target;},disconnect(){}});
+const node=()=>({connect(target){this.output=target;return target;},disconnect(){}});
 
 function audioScene() {
   const sources=[], gains=[], pans=[];
@@ -19,12 +23,16 @@ function audioScene() {
     destination=node();
     constructor() { context=this; }
     resume() { return Promise.resolve(); }
-    createBuffer(channels,frames) {
+    createBuffer(channels,frames,rate) {
       const data=Array.from({length:channels},()=>new Float32Array(frames));
-      return {getChannelData:channel=>data[channel]};
+      return {duration:frames/rate,getChannelData:channel=>data[channel]};
     }
     createBufferSource() {
-      const source={...node(),start(at){this.at=at;},stop(){this.stopped=true;this.onended?.();}};
+      const source={...node(),playbackRate:param(),start(at){this.at=at;},stop(at){
+        if (at>context.currentTime) {this.stopAt=at;return;}
+        this.stopped=true;
+        this.onended?.();
+      }};
       sources.push(source);
       return source;
     }
@@ -40,10 +48,120 @@ function audioScene() {
     }
     createBiquadFilter() { return {...node(),frequency:param(),Q:param()}; }
   }
-  const audio=createWeatherAudio(TestAudioContext);
+  const audio=createWeatherAudio(TestAudioContext,recordings);
   audio.unlock();
   return {audio,context,sources,gains,pans};
 }
+
+test('soldier signals follow the ordered squads, links and first route leg',()=>{
+  const game=create();
+  game.units=['soldier','archer','cavalry','catapult'].map((type,id)=>({
+    id,type,team:0,squad:id,hp:50,x:id,z:15
+  }));
+  game.squads=game.units.map(({team,id,type})=>({team,id,type}));
+  const signal=order=>soldierSignal(game,0,order);
+  const move={action:'redirect',unit:0,squad:0,x:3,z:6};
+  assert.equal(signal(move),'marchHorn');
+  assert.equal(signal({...move,x:0,z:castleZ(game,1)}),'attackHorn');
+  assert.equal(signal({...move,target:'9'}),'attackHorn');
+  assert.equal(signal({...move,target:'9',waypoints:[{x:3,z:8}]}),'marchHorn');
+  assert.equal(signal({...move,waypoints:[{x:3,z:8,target:'9'}]}),'attackHorn');
+  assert.equal(signal({action:'attack',squads:[1,0],target:9}),'attackHorn');
+  assert.equal(signal({action:'attack',squads:[1,2,3],target:9}),undefined);
+  assert.equal(signal({action:'turn',squad:0}),undefined);
+  assert.equal(soldierSignal(game,1,move),undefined);
+  game.squads[0].moveGroup=game.squads[1].moveGroup=8;
+  assert.equal(signal({...move,squad:1,unit:1}),'marchHorn');
+  assert.equal(signal({...move,squad:1,unit:1,reposition:true}),undefined);
+  game.units[0].hp=0;
+  assert.equal(signal(move),undefined);
+});
+
+test('horns use their respective live channels and a new order replaces the previous call',()=>{
+  const {audio,sources,context,gains}=audioScene();
+  audio.orderSignal('marchHorn');
+  assert.equal(sources.length,3);
+  audio.setActive(true);
+  audio.orderSignal('marchHorn');
+  const march=sources.at(-1);
+  assert.equal(march.output.output.output.gain,gains[5]);
+  audio.orderSignal('marchHorn');
+  assert.equal(sources.length,4);
+  audio.orderSignal('attackHorn');
+  assert.ok(march.stopAt>context.currentTime);
+  const attack=sources.at(-1);
+  assert.equal(attack.output.output.output.gain,gains[4]);
+  assert.notEqual(attack.buffer.duration,march.buffer.duration);
+  audio.reset();
+  assert.ok(attack.stopped);
+});
+
+test('free soldiers walk without drums and only sound the march horn from rest',()=>{
+  const {audio,context,sources}=audioScene();
+  const state=create();
+  state.squads=[{id:7,team:0,formation:'free'}];
+  state.units=[{id:8,type:'soldier',team:0,squad:7,hp:50,x:0,z:0}];
+  const order={action:'rally',squads:[7],x:0,z:12};
+  const signal=()=>soldierSignal(state,0,order,audio.isSquadMoving);
+  audio.setActive(true);
+  audio.setListener({x:0,z:0},1,4,[]);
+  function tick(distance) {
+    state.time+=.05;
+    state.units[0].z+=distance;
+    context.currentTime=state.time;
+    audio.updateBattleAudio(state);
+  }
+  tick(0);
+  assert.equal(signal(),'marchHorn');
+  for (let i=0;i<30;i++) tick(.09);
+  assert.ok(sources.length>3);
+  assert.ok(sources.slice(3).every(s=>s.buffer.duration===recordings.earth[0].length/24000));
+  assert.equal(signal(),undefined);
+  assert.equal(soldierSignal(state,0,{action:'attack',squads:[7],target:9},audio.isSquadMoving),'attackHorn');
+  state.squads[0].formation='line';
+  for (let i=0;i<10;i++) tick(.09);
+  assert.ok(sources.some(s=>s.buffer.duration===recordings.drum[0].length/24000));
+  assert.equal(signal(),undefined);
+  audio.setListener({x:80,z:0},1,4,[]);
+  tick(.09);
+  assert.equal(signal(),undefined);
+  tick(0);
+  assert.equal(signal(),'marchHorn');
+});
+
+test('one marching cadence follows collective travel, with a double stroke and three rests',()=>{
+  const {audio,context,sources,gains}=audioScene();
+  audio.setActive(true);
+  audio.setListener({x:0,z:0},1,4,[]);
+  const units=['soldier','soldier','soldier','archer','cavalry','catapult','soldier'].map((type,id)=>({
+    id,type,squad:id<2 ? 0 : id,hp:50,x:id,z:0,militia:id===6
+  }));
+  const beats=()=>sources.filter(s=>[recordings.drum,recordings.drumAccent].some(t=>s.buffer.duration===t[0].length/24000));
+  const squads=[{id:0,formation:'line'},{id:2,formation:'block'}];
+  function tick(i) {
+    context.currentTime=i/20;
+    audio.updateBattleAudio({time:i/20,units,squads});
+  }
+  tick(0);
+  for (let i=1;i<=20;i++) {
+    units[0].x+=.09;
+    units[1].x-=.09;
+    for (const other of units.slice(3)) other.z+=.09;
+    tick(i);
+  }
+  assert.equal(beats().length,0);
+  for (let i=21;i<=60;i++) {
+    for (const soldier of units.slice(0,3)) soldier.z+=.09;
+    tick(i);
+  }
+  const played=beats();
+  assert.equal(played.length,10);
+  assert.ok(played.every(s=>s.output.output.output.gain===gains[5]));
+  assert.equal(played[4].buffer.duration,recordings.drumAccent[0].length/24000);
+  assert.ok(Math.abs(played[5].at-played[4].at-.5)<.001);
+  for (let i=61;i<=80;i++) tick(i);
+  assert.equal(beats().length,10);
+});
 
 test('rain tracks the weather blend and tree rustle follows zoom, distance and camera side',()=>{
   const {audio,gains,pans}=audioScene();
@@ -122,7 +240,7 @@ test('calm river ambience follows the channel and uses the sound controls',()=>{
   assert.equal(sources.length,3);
   listen(0,1);
   assert.equal(sources.length,4);
-  const [master,wind,,,water]=gains;
+  const [master,wind]=gains, water=gains.at(-1);
   const overview=water.value;
   assert.ok(overview>0 && pans[1].value>0);
   listen(0,4);
@@ -175,7 +293,7 @@ test('moving infantry and cavalry sound different, with louder steps near the ca
     assert.ok(data.some(sample=>Math.abs(sample)>.12));
     const beats=sources.slice(3).map(source=>source.at).sort((a,b)=>a-b);
     const gaps=beats.slice(1).map((beat,index)=>beat-beats[index]);
-    return {gain:gains[4].value,pan:pans[1].value,frames:data.length,gaps};
+    return {gain:sources[3].output.gain.value,pan:pans[1].value,frames:data.length,gaps};
   }
 
   const boots=march('soldier',5), hooves=march('cavalry',5);
@@ -189,30 +307,22 @@ test('moving infantry and cavalry sound different, with louder steps near the ca
   assert.ok(hooves.gaps.some(gap=>Math.abs(gap-1/3.8)<.001));
 });
 
-test('footstep clips separate muffled grass, a heavier hoof impact, and a water splash',()=>{
+test('every field recording has a clean start and end, audible content and distinct takes',()=>{
   const {context}=audioScene();
-  function measure(kind,material) {
-    let tail=0, impact=0, total=0, edge=0, frames=0;
-    for (let variant=0;variant<footstepVariants;variant++) {
-      const data=makeFootstepBuffer(context,{kind},variant,material).getChannelData(0);
-      assert.equal(data[0],0);
-      assert.equal(Math.abs(data.at(-1)),0);
-      frames+=data.length;
-      for (let frame=0;frame<data.length;frame++) {
-        const energy=data[frame]**2;
-        total+=energy;
-        if (frame<1103) impact+=energy;
-        if (frame>=1323) tail+=energy;
-        if (frame>0) edge+=(data[frame]-data[frame-1])**2;
-      }
+  for (const [name,takes] of Object.entries(recordings)) {
+    assert.ok(takes.length>=3);
+    const signatures=new Set();
+    for (const pcm of takes) {
+      const samples=clipBuffer(context,pcm).getChannelData(0);
+      assert.equal(samples[0],0,name);
+      assert.equal(samples.at(-1),0,name);
+      assert.ok(samples.some(x=>Math.abs(x)>.2),name);
+      signatures.add(samples.slice(0,2400).join(','));
     }
-    return {tail:tail/total,impact,power:total/frames,edge:edge/total};
+    assert.equal(signatures.size,takes.length,name);
   }
-  const earth=measure('boot','earth'), grass=measure('boot','grass'), gravel=measure('boot','gravel');
-  assert.ok(grass.power<gravel.power && grass.edge<gravel.edge*.5);
-  assert.ok(measure('hoof','grass').impact>grass.impact*1.3);
-  assert.ok(earth.tail>.08 && earth.tail>measure('hoof','earth').tail*8);
-  assert.ok(measure('boot','water').tail>earth.tail*1.4);
+  assert.ok(recordings.water[0].length>recordings.earth[0].length);
+  assert.ok(recordings.hoof[0].length<recordings.earth[0].length);
 });
 
 test('a moving troop uses different takes on successive contacts and changes clips when the ground changes',()=>{
@@ -233,9 +343,7 @@ test('a moving troop uses different takes on successive contacts and changes cli
   assert.ok(steps.slice(1).every((step,index)=>step.buffer!==steps[index].buffer));
   const crossing=steps.find(step=>step.at>=64/20+.05);
   assert.ok(crossing);
-  const signature=buffer=>Array.from(buffer.getChannelData(0).subarray(90,110)).join(',');
-  assert.ok(Array.from({length:footstepVariants},(_,index)=>
-    signature(makeFootstepBuffer(context,{kind:'boot'},index,'water'))).includes(signature(crossing.buffer)));
+  assert.ok(recordings.water.some(pcm=>pcm.length===crossing.buffer.getChannelData(0).length));
 });
 
 test('large squads cap overlapping footsteps and mute clears scheduled steps',()=>{
@@ -261,6 +369,11 @@ test('the simulation records melee at contact and each arrow at launch and landi
   step(melee,.05);
   assert.deepEqual(melee.combatSounds[0].events,[{kind:'melee',x:1,z:0,material:'metal'}]);
   assert.equal(melee.units[1].hp,46);
+
+  const mounted=create();
+  mounted.units=[fighter(100,0,'cavalry',0,0),fighter(101,1,'soldier',1,5)];
+  step(mounted,.05);
+  assert.equal(mounted.combatSounds[0].events[0].kind,'mounted');
 
   const ranged=create();
   ranged.units=[fighter(100,0,'archer',0,0),fighter(101,1,'soldier',4,5)];
@@ -299,7 +412,7 @@ test('combat cues play once at their own position and grow louder with camera pr
     assert.equal(cues.length,3);
     assert.equal(new Set(cues.map(cue=>cue.buffer.getChannelData(0).length)).size,3);
     assert.ok(cues.every(cue=>cue.buffer.getChannelData(0).some(sample=>Math.abs(sample)>.1)));
-    return {gain:gains[4].value,pans:pans.slice(1).map(node=>node.value)};
+    return {gain:cues[0].output.gain.value,pans:pans.slice(1).map(node=>node.value)};
   }
   const near=listen(5);
   assert.ok(near.pans[0]<near.pans[1] && near.pans[1]<0);
@@ -313,7 +426,7 @@ test('combat cues play once at their own position and grow louder with camera pr
 test('a guest hears contacts between snapshot times without replaying them',()=>{
   const playback=createGuestPlayback(), sender=createStateSender(), receiver=createStateReceiver();
   const {audio,sources}=audioScene();
-  const events=[{kind:'arrowRelease',x:2,z:5}];
+  const events=['arrowRelease','stoneRelease','stoneLanding','mounted'].map(kind=>({kind,x:2,z:5}));
   function push(state) {
     playback.push(receiver.update(JSON.parse(JSON.stringify(sender.update(0,state)))));
   }
@@ -329,9 +442,9 @@ test('a guest hears contacts between snapshot times without replaying them',()=>
   const after=playback.sample(220);
   assert.ok(after.time>.05 && after.time<.1);
   audio.updateBattleAudio(after);
-  assert.equal(sources.length,4);
+  assert.equal(sources.length,3+events.length);
   audio.updateBattleAudio(playback.sample(400));
-  assert.equal(sources.length,4);
+  assert.equal(sources.length,3+events.length);
 });
 
 test('solo players and guests hear a single spatial whistle during an archer shot',()=>{
@@ -408,18 +521,50 @@ test('volume controls scale each layer independently and preserve levels through
   audio.thunder({x:67,y:0,z:0},0);
   const full=gains.map(gain=>gain.value);
   const swell=.28+1.23*windGustAt(8,0,0);
-  const unscaledFull=[1,.36,.5,.27*(1-Math.exp(-.4*(1-8**2/25**2)**2))*swell,.79/(1+(67/124)**1.65)];
-  for (const [index,scale] of [1,.1,.1,.1,.6].entries()) {
+  const unscaledFull=[1,.36,.5,.27*(1-Math.exp(-.4*(1-8**2/25**2)**2))*swell,1,1,.79/(1+(67/124)**1.65)];
+  for (const [index,scale] of [1,.1,.1,.1,1,1,.6].entries()) {
     assert.ok(Math.abs(full[index]-unscaledFull[index]*scale)<1e-10);
   }
-  audio.setVolumes({master:.4,wind:0,rain:.3,trees:.6,thunder:.2});
-  for (const [index,scale] of [.4,0,.3,.6,.2].entries()) {
+  audio.setVolumes({master:.4,wind:0,rain:.3,trees:.6,combat:.25,movement:.8,thunder:.2});
+  for (const [index,scale] of [.4,0,.3,.6,.25,.8,.2].entries()) {
     assert.ok(Math.abs(gains[index].value-full[index]*scale)<1e-10);
   }
   audio.setActive(false);
   assert.equal(gains[0].value,0);
   audio.setActive(true);
   assert.equal(gains[0].value,.4);
+  assert.equal(gains[4].value,.25);
+  assert.equal(gains[5].value,.8);
+});
+
+test('live movement and combat sounds use separate channels under the master gain',()=>{
+  const {audio,sources,gains}=audioScene();
+  audio.setActive(true);
+  audio.setListener({x:0,z:0},1,4,[]);
+  const units=['catapult','soldier','cavalry','cavalry','cavalry'].map((type,id)=>({type,id,hp:50,x:id,z:0}));
+  audio.updateBattleAudio({time:0,units});
+  units[1].z=.4;
+  audio.updateBattleAudio({time:.15,units});
+  for (const unit of units) unit.z=unit.type==='cavalry' ? .57 : unit.z+.15;
+  const events=['melee','mounted','arrowRelease','stoneLanding'].map(kind=>({kind,x:0,z:0,material:'metal'}));
+  audio.updateBattleAudio({time:.3,units,combatSounds:[{time:.3,events}]});
+  const [master,wind,,,combat,movement]=gains;
+  const before=wind.value;
+  audio.setVolumes({combat:0,movement:.6});
+  const live=sources.slice(3);
+  for (const name of ['steel','heavy','bow','groundHit','cry','fight','wheels','riders','earth','hoof']) {
+    const source=live.find(s=>s.buffer.duration===recordings[name][0].length/24000);
+    assert.ok(source,name);
+    const channel=source.output.output.output;
+    const isMovement=['wheels','riders','earth','hoof'].includes(name);
+    assert.equal(channel.gain,isMovement ? movement : combat,name);
+    assert.equal(channel.gain.value,isMovement ? .6 : 0,name);
+    assert.equal(channel.output.gain,master);
+  }
+  audio.setVolumes({movement:0,combat:1});
+  assert.equal(movement.value,0);
+  assert.equal(combat.value,1);
+  assert.equal(wind.value,before);
 });
 
 test('a lightning strike is reported once even when its visual pulses fall between frames',()=>{
@@ -436,4 +581,105 @@ test('a lightning strike is reported once even when its visual pulses fall betwe
   assert.equal(events.length,1);
   assert.deepEqual(events[0].source,first.source);
   assert.ok(Math.abs(events[0].age-.55)<1e-10);
+});
+
+test('nearby melee layers a crowd and one cry, follows the listener and clears on mute',()=>{
+  const {audio,context,sources,gains}=audioScene();
+  audio.setActive(true);
+  audio.setListener({x:0,z:0},1,5,[]);
+  function strike(time,x) {
+    context.currentTime=time;
+    const event={kind:'melee',material:'metal',x,z:0};
+    audio.updateBattleAudio({time,units:[],combatSounds:[{time,events:[event]}]});
+  }
+  strike(0,0);
+  strike(.1,-12);
+  strike(.2,12);
+  assert.equal(sources.length,5);
+  strike(.3,13);
+  const scene=sources.slice(-2);
+  assert.deepEqual(scene.map(s=>s.buffer.getChannelData(0).length),
+    [recordings.fight[0].length,recordings.cry[0].length]);
+  strike(.4,14);
+  assert.equal(sources.length,9);
+  audio.setListener({x:100,z:0},1,5,[]);
+  strike(.5,14);
+  assert.ok(gains.slice(-3,-1).every(g=>g.value===0));
+  audio.setActive(false);
+  assert.ok(scene.every(s=>s.stopped));
+});
+
+test('group gallop requires three nearby moving riders and stops scheduling on halt',()=>{
+  const {audio,context,sources}=audioScene();
+  audio.setActive(true);
+  audio.setListener({x:0,z:0},1,5,[]);
+  const units=[1,2,3].map(id=>({id,hp:50,x:id,z:0,type:'cavalry'}));
+  function run(t,count) {
+    context.currentTime=t;
+    for (const unit of units.slice(0,count)) unit.z+=.19;
+    audio.updateBattleAudio({time:t,units});
+    return sources.filter(s=>s.buffer.getChannelData(0).length===recordings.riders[0].length).length;
+  }
+  run(0,0);
+  assert.equal(run(.05,2),0);
+  assert.equal(run(.1,3),1);
+  assert.equal(run(.15,3),1);
+  for (let i=4;i<45;i++) assert.equal(run(i/20,0),1);
+});
+
+test('catapult wheels track movement without boot steps and fade before the shot',()=>{
+  const {audio,context,sources,gains}=audioScene();
+  audio.setActive(true);
+  audio.setListener({x:0,z:0},1,4,[]);
+  const unit={id:1,type:'catapult',hp:160,x:0,z:0};
+  function advance(time,x) {
+    unit.x=x;
+    context.currentTime=time;
+    audio.updateBattleAudio({time,units:[unit]});
+  }
+  advance(0,0);
+  advance(.1,.06);
+  const wheel=sources.at(-1), slow=wheel.playbackRate.value;
+  assert.ok(wheel.loop);
+  assert.equal(wheel.buffer.getChannelData(0).length,recordings.wheels[0].length);
+  for (let i=2;i<=18;i++) advance(i/10,.06+(i-1)*.115);
+  assert.equal(sources.length,4);
+  assert.ok(wheel.playbackRate.value>slow);
+  unit.siegeAt=1.9;
+  advance(1.9,unit.x);
+  assert.equal(wheel.output.gain.value,0);
+  assert.ok(wheel.stopAt>1.9 && wheel.stopAt<2.1);
+  advance(2,unit.x);
+  assert.equal(sources.length,5);
+  assert.equal(sources.at(-1).buffer.getChannelData(0).length,recordings.strain[0].length);
+  audio.setActive(false);
+  assert.ok(wheel.stopped);
+});
+
+test('stone rush follows the actual projectile once through solo and guest playback',()=>{
+  const stone={id:1,x:-9,y:2,z:0,vx:15,vy:8,vz:0,start:.2,end:1.4};
+  for (const guest of [false,true]) {
+    const {audio,context,sources,pans}=audioScene();
+    const playback=createGuestPlayback();
+    audio.setActive(true);
+    audio.setListener({x:0,z:0},1,4,[]);
+    let left=false, right=false;
+    for (let i=0;i<38;i++) {
+      const time=i/20;
+      const frame={time,units:[],stones:time>=stone.start && time<1.75 ? [stone] : []};
+      if (guest && i%2===0) playback.push(frame);
+      const state=guest ? playback.sample(time*1000) : frame;
+      context.currentTime=time;
+      audio.updateBattleAudio(state);
+      if (sources.length===4 && !sources[3].stopped) {
+        assert.ok(state.time>=stone.start+.12 && state.time<stone.end);
+        left ||= pans.at(-1).value<0;
+        right ||= pans.at(-1).value>0;
+      }
+    }
+    assert.ok(left && right);
+    assert.equal(sources.length,4);
+    assert.equal(sources[3].buffer.getChannelData(0).length,recordings.rush[0].length);
+    assert.ok(sources[3].playbackRate.value>1 && sources[3].stopped);
+  }
 });
