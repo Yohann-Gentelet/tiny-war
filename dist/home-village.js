@@ -1,24 +1,155 @@
-import {troopStats} from './game.js?v=battlefield-audio1';
+import {troopStats} from './game.js?v=match-ready1';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {AI_DIFFICULTIES} from './opponent.js?v=battlefield-audio1';
+import {AI_DIFFICULTIES} from './opponent.js?v=match-ready1';
 import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=forest-zones1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});
-const pinSprites={
-  castle:['#..#..#..#','#..#..#..#','##########','.########.','.##.##.##.','.########.','.###..###.','.###..###.','####..####','####..####'],
-  barracks:['.......###','......####','.....####.','....####..','...####...','.#.###....','..###.....','..###.....','.#...#....','##........'],
-  archery:['....###...','...#...#..','..#.....#.','.#.......#','##########','...###...#','.....#..#.','.......#..','......#...','...###....'],
-  workshop:['...#####..','..#######.','..#######.','...#####..','.....##...','....##....','...##.....','..##......','.##.......','##........'],
-  stables:['.....#.##.','....#####.','..#######.','..########','.######.##','##########','#####.....','#####.....','######....','#######...'],
-  research:['..........','.###..###.','#####.####','####.#####','####.#####','####.#####','####.#####','####.#####','.###.####.','....##....'],
-  market:['..######..','.########.','##########','.#..##..#.','..........','.#......#.','.#......#.','##########','##########','.#......#.'],
-  well:['..######..','.#......#.','.#..##..#.','.#..##..#.','.#......#.','##########','##########','.##.##.##.','.########.','..######..'],
-  gardens:['..........','##.....###','###...####','.###.####.','..#####...','....##.###','###.#####.','.#####....','....##....','..######..'],
-  chapel:['....##....','...####...','....##....','...####...','..######..','.########.','.###..###.','.###..###.','.###..###.','####..####']
+// Each character is one pixel. Dots are transparent.
+const pinPalette={'+':'#ffe8b1','#':'#ebc476','-':'#c38d49'};
+const pinIcons={
+  castle:[
+    '............',
+    '.++.+..+.++.',
+    '.##.#..#.##.',
+    '.++++..++++.',
+    '.###+..+###.',
+    '.+###++###+.',
+    '.#.######.#.',
+    '.####++####.',
+    '.####..####.',
+    '.####..####.',
+    '.----..----.',
+    '............'
+  ],
+  barracks:[
+    '............',
+    '.....++.....',
+    '...++##++...',
+    '.++######++.',
+    '.+###..###-.',
+    '.+##....##-.',
+    '.+###..###-.',
+    '..+##..##-..',
+    '...+####-...',
+    '....+##-....',
+    '.....--.....',
+    '............'
+  ],
+  archery:[
+    '............',
+    '....++++....',
+    '..++####++..',
+    '..+......#..',
+    '.+........#.',
+    '.+...++...#.',
+    '.#...##...-.',
+    '.#........-.',
+    '..#......-..',
+    '..###-----..',
+    '....----....',
+    '............'
+  ],
+  workshop:[
+    '............',
+    '............',
+    '.+++++++....',
+    '.+######+++.',
+    '..+######-..',
+    '...######-..',
+    '....###-....',
+    '.....##.....',
+    '....####....',
+    '..++++++++..',
+    '..--------..',
+    '............'
+  ],
+  stables:[
+    '............',
+    '.+++....+++.',
+    '.+##....##+.',
+    '.#.#....#.#.',
+    '.###....###.',
+    '.##......##.',
+    '.###....###.',
+    '..#.#..#.#..',
+    '..###--###..',
+    '...######...',
+    '....----....',
+    '............'
+  ],
+  research:[
+    '............',
+    '............',
+    '.+++....+++.',
+    '.+##+..+##+.',
+    '.+###++###+.',
+    '.+#--++--#+.',
+    '.+###++###+.',
+    '.+#--++--#+.',
+    '.+###++###+.',
+    '.---#++#---.',
+    '.....--.....',
+    '............'
+  ],
+  market:[
+    '............',
+    '..++++++++..',
+    '..+##++##+..',
+    '.++##++##++.',
+    '.+###++###+.',
+    '.###.##.###.',
+    '..+......+..',
+    '..+......+..',
+    '..++++++++..',
+    '..########..',
+    '..-......-..',
+    '............'
+  ],
+  well:[
+    '............',
+    '.....++.....',
+    '.....++.....',
+    '....+###....',
+    '....+###....',
+    '...++###-...',
+    '...+####-...',
+    '....----....',
+    '..+......+..',
+    '.##......##.',
+    '..--------..',
+    '............'
+  ],
+  gardens:[
+    '............',
+    '............',
+    '.......++++.',
+    '.+++..++##+.',
+    '.+##+.###-..',
+    '..###.##-...',
+    '...####-....',
+    '.....##.....',
+    '.....##.....',
+    '...++++++...',
+    '..--------..',
+    '............'
+  ],
+  chapel:[
+    '............',
+    '.....++.....',
+    '....++++....',
+    '.....++.....',
+    '.....++.....',
+    '....+##+....',
+    '...+####+...',
+    '..+######+..',
+    '...##++##...',
+    '...##..##...',
+    '..---..---..',
+    '............'
+  ]
 };
 
 const archer=troopStats('archer'), soldier=troopStats('soldier'), cavalry=troopStats('cavalry');
-export const SOLO_SUPPLIES=archer.cost;
 const drills={
   'long-shot':{
     title:'The long shot', lesson:'Hit the target from here.',
@@ -53,15 +184,19 @@ function action(label,run,{disabled=false,primary=false}={}) {
   return button;
 }
 
-function pinSprite(id) {
+function pinIcon(id) {
   const icon=node('canvas','','home-pin-icon');
-  icon.width=icon.height=10;
+  const pixels=pinIcons[id];
+  icon.width=icon.height=pixels.length;
   icon.setAttribute('aria-hidden','true');
   const pen=icon.getContext('2d');
-  pen.fillStyle='#ffdc96';
-  pinSprites[id].forEach((row,y)=>[...row].forEach((pixel,x)=>{
-    if (pixel==='#') pen.fillRect(x,y,1,1);
-  }));
+  for (const [y,row] of pixels.entries()) {
+    for (let x=0;x<row.length;x++) {
+      if (row[x]==='.') continue;
+      pen.fillStyle=pinPalette[row[x]];
+      pen.fillRect(x,y,1,1);
+    }
+  }
   return icon;
 }
 
@@ -85,7 +220,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     button.className=villagePoints[id] ? 'home-pin home-place-pin' : 'home-pin';
     const label=node('span',name,'home-pin-label');
     label.setAttribute('aria-hidden','true');
-    button.append(pinSprite(id),label);
+    button.append(pinIcon(id),label);
     button.setAttribute('aria-label',name);
     button.setAttribute('aria-controls','home-building-details');
     pins.append(button);
@@ -227,7 +362,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
         }
         add(action('Create duel',onDuel,{disabled:!window.RTCPeerConnection}));
         if (profile.lodgeLevel===2) {
-          const supplies=action(`Solo supplies · +${SOLO_SUPPLIES} pts`,()=>change('supplies'));
+          const supplies=action('Solo supplies · Free archer squad',()=>change('supplies'));
           supplies.setAttribute('aria-pressed',String(profile.supplies));
           add(supplies);
         }

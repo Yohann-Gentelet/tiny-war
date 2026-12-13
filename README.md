@@ -4,6 +4,8 @@ Tiny War opens in your fortified village. The village uses the battlefield's map
 
 At the castle, choose **Solo battle** to command blue against a computer-controlled red castle. For multiplayer, choose **Create duel**, send the invite to a friend and keep the host tab open during the match. The dev console’s **Village** tab edits the profile saved at the development address.
 
+Matches alternate between preparation and battle until a castle falls. During preparation, recruit squads and drag newly placed troops within their deployment area. Shift-click or box-select several squads to move, link, or merge them. Right-click a newly placed squad to change its formation. House upgrades apply to troops of that type placed during the current preparation phase. Both sides can choose Ready to start battle early. In solo play, the opponent signals readiness when it finishes recruiting. New placements stay private until battle begins, when ordinary battlefield visibility applies. Battle earns recruit points through kills, tower captures, and time holding towers. Surviving troops and unspent points carry into the next phase.
+
 ## Development resources
 
 - [Contribution and agent guide](AGENTS.md)

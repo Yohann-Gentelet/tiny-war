@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
+  archerReach, barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
   orderEscort, placeBarricade, rallySquadKey, redirect, reform, setPikes, setRally, step, troopStats,
   upgrade, squadCost, troops, upgradeProgress, upgradesRemaining, TOWER_UNLOCK_TIME, WAVE_INTERVAL
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
-import {executeOrder} from '../dist/duel-orders.js';
+import {executeOrder, hostOrders} from '../dist/duel-orders.js';
 
 function advance(game, seconds) {
   for (let tick = 0; tick < Math.round(seconds / .05); tick++) step(game, .05);
@@ -73,6 +73,33 @@ test('castle militia follow both match clocks without any recruited squads', () 
   assert.equal(game.nextWaveAt, 2 * WAVE_INTERVAL);
   assert.ok(game.units.every(unit => unit.militia));
   assert.equal(create().nextWaveAt, WAVE_INTERVAL);
+});
+
+test('both castles fire four-arrow volleys and spread them across nearby attackers', () => {
+  for (const team of [0, 1]) {
+    const game = create();
+    const side = team ? -1 : 1;
+    const attackers = [0, -3, 10].map(x => ({id: ++game.serial, team: 1 - team,
+      type: 'soldier', level: 1, x, z: (CASTLE_Z - 5) * side, hp: 60, hit: 0, heading: 0, hold: true}));
+    game.units = attackers;
+    game.nextWaveAt = Infinity;
+
+    advance(game, .05);
+    assert.equal(game.arrows.length, 4);
+    assert.equal(new Set(game.arrows.map(arrow => arrow.x)).size, 4);
+    assert.ok(game.arrows.every(arrow => arrow.team === team));
+    assert.deepEqual(game.arrows.map(arrow => arrow.target), [attackers[0].id, attackers[1].id,
+      attackers[0].id, attackers[1].id]);
+
+    advance(game, 1.45);
+    assert.deepEqual(attackers.map(unit => unit.hp), [52, 52, 60]);
+    assert.equal(game.arrows.length, 0);
+
+    game.units = [attackers[0]];
+    advance(game, .05);
+    assert.equal(game.arrows.length, 4);
+    assert.ok(game.arrows.every(arrow => arrow.target === attackers[0].id));
+  }
 });
 
 test('militia damage earns no charge, even when trained troops hit the same target', () => {
@@ -354,6 +381,56 @@ test('holding soldiers defend within reach and holding archers use their longer 
   step(game, .05);
   assert.equal(soldier.z, 28);
   assert.equal(meleeTarget.hp, startingHp - 4);
+});
+
+test('Arbalète deploys as an archer role and fires heavier bolts farther apart', t => {
+  t.mock.method(Math,'random',()=>.99);
+
+  function volleys(role, distance) {
+    const game = create();
+    game.units = [];
+    game.nextWaveAt = Infinity;
+    const guestOrder = hostOrders(1,1);
+    const specialize = {round:1,id:1,action:'specialize',troop:'archer',role};
+    const house = reserve(game,1,'archer',1);
+    if (role) assert.equal(guestOrder(game,specialize).ok,false);
+    house.level = 3;
+    if (role) {
+      assert.equal(guestOrder(game,{...specialize,id:2}).ok,true);
+      assert.equal(guestOrder(game,specialize).ok,false);
+    }
+    assert.equal(guestOrder(game,{round:1,id:3,action:'deploy',troop:'archer',x:14,z:-30,hold:true}).ok,true);
+    reserve(game,0,'soldier',1);
+    assert.ok(deploy(game,0,14,30,'soldier',true));
+    const [shooter,target] = game.units;
+    assert.equal(shooter.role,role);
+    target.z = shooter.z + distance;
+    game.squads[1].z = target.z;
+
+    const shots = [];
+    for (let tick=0;tick<110;tick++) {
+      step(game,.05);
+      const arrow=game.arrows.find(arrow=>arrow.source===shooter.id && arrow.target===target.id);
+      if (arrow && arrow.id!==shots.at(-1)?.id) shots.push(arrow);
+    }
+    return {shots,damage:troops.soldier.hp-target.hp,range:archerReach(game,shooter,target,false),
+      holdRange:archerReach(game,shooter,target,true)};
+  }
+
+  const normal=volleys(undefined,4), arbalete=volleys('arbalete',4);
+  assert.equal(normal.shots[0].damage,troopStats('archer',3).attack);
+  assert.equal(arbalete.shots[0].damage,normal.shots[0].damage+17);
+  assert.ok(arbalete.damage>normal.damage);
+  assert.equal(normal.shots.length,5);
+  assert.equal(arbalete.shots.length,2);
+  const reload=arbalete.shots[1].start-arbalete.shots[0].start;
+  assert.ok(Math.abs(reload-5)<=.05+1e-8);
+  assert.equal(arbalete.range,normal.range+6);
+  assert.equal(arbalete.holdRange,normal.holdRange+6);
+  assert.equal(volleys(undefined,19).shots.length,0);
+  const distant=volleys('arbalete',19);
+  assert.equal(distant.shots[0].missed,false);
+  assert.ok(Math.abs(distant.damage-arbalete.shots[0].damage)<1e-8);
 });
 
 test('a rally dropped on a squad chases its survivors and then holds', () => {

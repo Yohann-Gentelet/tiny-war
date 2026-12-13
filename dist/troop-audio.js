@@ -1,5 +1,5 @@
 import {clipBuffer,combatSound,loadRecordings} from './combat-sounds.js?v=signals1';
-import {isSoldier} from './soldier-signals.js?v=signals2';
+import {isSoldier} from './soldier-signals.js?v=match-ready1';
 import {stonePosition} from './catapult.js?v=catapult3';
 import {footstepSound} from './footstep-sounds.js?v=field1';
 

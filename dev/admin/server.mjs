@@ -57,11 +57,11 @@ export function developmentGame(source) {
   source=source.replaceAll('\r\n','\n');
   for (const [before,after] of [
     ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
-    ['  spawnWave(s);\n  return s;', '  return s;'],
+    ['  else spawnWave(s);\n  return s;', '  return s;'],
     ['house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house)', 'house.level>0 && (s.devUnlimited?.[team] || s.recruitPoints[team]+timeTolerance>=squadCost(type,house))'],
     ['else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));', 'else if (!s.devUnlimited?.[team]) s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));'],
     ['s.recruitPoints[team]+=dt*RECRUIT_RATE;', 's.recruitPoints[team]+=dt*RECRUIT_RATE*(s.devPointMultiplier??1);'],
-    ['export function towersUnlocked(s) {\n  return s.time+timeTolerance>=TOWER_UNLOCK_TIME;',
+    ['export function towersUnlocked(s) {\n  return matchTime(s)+timeTolerance>=TOWER_UNLOCK_TIME;',
       'export function towersUnlocked(s,tower) {\n  return tower ? !tower.devLocked : s.towers.some(t=>!t.devLocked);'],
     ['if (!towersUnlocked(s)) return false;', 'if (!towersUnlocked(s,tower)) return false;'],
     ['!tower || !towersUnlocked(s) || tower.owner!==team', '!tower || !towersUnlocked(s,tower) || tower.owner!==team'],

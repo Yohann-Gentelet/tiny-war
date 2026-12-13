@@ -1,10 +1,12 @@
 import {
-  attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
-  orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
-  resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=battlefield-audio1';
+  attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, isPreparation, linkSquads, mergeSelectedSquads, mergeSquads,
+  moveStagedSquads, orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
+  recruitmentOpen, resizeSquad, setPikes, setPreparationReady, turnSquad, ungroupSquad, unlinkSquads, upgrade
+} from './game.js?v=match-ready1';
 
-export const RULES_VERSION = 49;
+export const RULES_VERSION = 54;
+
+const preparationActions=new Set(['preparation-ready','deploy','upgrade','specialize','stage-move','reform','resize','turn','merge','group','ungroup','link','unlink']);
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
@@ -21,8 +23,21 @@ const fieldCommands={
 };
 
 export function executeOrder(game,team,order) {
+  if (order.phaseEndsAt!=null && order.phaseEndsAt!==game.phaseEndsAt) {
+    return {ok:false,reason:'The phase has ended.'};
+  }
+  if (isPreparation(game) && !preparationActions.has(order.action)) {
+    return {ok:false,reason:'Squad commands are available during battle.'};
+  }
   switch (order.action) {
+    case 'preparation-ready': {
+      const ok=order.phaseEndsAt===game.phaseEndsAt && setPreparationReady(game,team,order.ready);
+      return {ok,reason:ok ? '' : 'Ready is available during the current preparation phase.'};
+    }
+    case 'stage-move':
+      return moveStagedSquads(game,team,order.squads,order.dx,order.dz);
     case 'deploy': {
+      if (!recruitmentOpen(game)) return {ok:false,reason:'Recruitment opens during preparation.'};
       const {x,z,troop,hold,formation,spawn,engineer}=order;
       const options={spawn,engineer};
       if (deploy(game,team,x,z,troop,hold,{...options,formation})) return {ok:true};
