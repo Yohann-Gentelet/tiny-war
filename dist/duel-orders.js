@@ -2,7 +2,7 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, linkSquads, mergeSelectedSquads, mergeSquads,
   orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   resizeSquad, setPikes, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=field1';
+} from './game.js?v=battlefield-audio1';
 
 export const RULES_VERSION = 49;
 

@@ -1,7 +1,7 @@
-import {troopStats} from './game.js?v=field1';
+import {troopStats} from './game.js?v=battlefield-audio1';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {AI_DIFFICULTIES} from './opponent.js?v=field1';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=ai1';
+import {AI_DIFFICULTIES} from './opponent.js?v=battlefield-audio1';
+import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=forest-zones1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});
 const pinSprites={
