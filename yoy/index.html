@@ -1,10 +1,13 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=catapult3"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=troop-selection1"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
 <main id="battle">
 <header class="match-hud">
   <div class="match-identity">
     <span id="players" data-team="0" title="Your castle">Blue</span>
   </div>
-  <div class="battle-time"><span id="wave-clock" aria-label="Next castle wave"></span><span class="clock" id="clock">00:00</span></div>
+  <div class="match-phase">
+    <div class="battle-time"><span id="phase-label" aria-live="polite">Preparation</span><span id="wave-clock" aria-label="Next castle wave" hidden></span><span class="clock" id="clock">01:00</span></div>
+    <button id="preparation-ready" type="button" aria-label="Ready for battle" aria-describedby="preparation-ready-count" aria-pressed="false" hidden>Ready <span id="preparation-ready-count">0/2</span></button>
+  </div>
   <button id="options" type="button" aria-label="Match menu" title="Match menu"><span class="menu-icon" aria-hidden="true"></span></button>
 </header>
 <div class="field">
@@ -73,7 +76,7 @@
   </div>
   <div id="houses"></div>
   <div class="recruit-status">
-    <div title="Gain one recruit point per second"><span>Recruit pts</span> <b id="recruit-points">150</b></div>
+    <div title="Earn 3 points per troop killed, 100 per tower captured, and 1 per second per owned tower during battle"><span>Recruit pts</span> <b id="recruit-points">500</b></div>
     <div class="upgrade-meter"><span>Upgrades</span> <b id="damage-label"></b><progress id="damage-meter" aria-label="Charge toward next upgrade" value="0"></progress></div>
   </div>
 </aside>
@@ -120,10 +123,22 @@
     <label class="settings-toggle"><input id="perspective-camera" type="checkbox" role="switch"> Perspective</label>
     <label class="settings-toggle"><input id="align-castle" type="checkbox" aria-label="Center my castle at the bottom when a match starts"> Start with my castle at the bottom</label>
   </fieldset>
+  <fieldset>
+    <legend>Battlefield</legend>
+    <div class="settings-toggle">
+      <label for="rally-line-visibility">Rally lines</label>
+      <select id="rally-line-visibility">
+        <option value="always">Always</option>
+        <option value="focused">On hover or selection</option>
+      </select>
+    </div>
+  </fieldset>
   <fieldset id="audio-settings">
     <legend>Audio</legend>
     <label class="settings-toggle"><input name="muted" type="checkbox"> Mute</label>
     <label class="audio-level">Master <output aria-hidden="true">100%</output><input name="master" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Combat <output aria-hidden="true">100%</output><input name="combat" type="range" min="0" max="100" value="100"></label>
+    <label class="audio-level">Movement <output aria-hidden="true">100%</output><input name="movement" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Wind <output aria-hidden="true">100%</output><input name="wind" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Rain <output aria-hidden="true">100%</output><input name="rain" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Thunder <output aria-hidden="true">100%</output><input name="thunder" type="range" min="0" max="100" value="100"></label>
@@ -131,4 +146,4 @@
     <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
   </fieldset>
 </dialog>
-<script type="module" src="app.js?v=troop-silhouette1-selection3"></script></body></html>
+<script type="module" src="app.js?v=troop-selection1"></script></body></html>

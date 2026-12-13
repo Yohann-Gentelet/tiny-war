@@ -1,6 +1,9 @@
 export const PIKE_SETUP = 1.25;
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
+const ARBALETE_RANGE = 6;
+const ARBALETE_DAMAGE_BONUS = 17;
+const ARBALETE_INTERVAL = 5;
 const HEAVY_RECRUIT_COST = 1.25;
 const BARRICADE_HP = 115;
 const BARRICADE_REACH = 7;
@@ -21,6 +24,9 @@ export const SPECIALIZATIONS = {
     },
     longbow: {
       name:'Longbow crews', description:'Gain four tiles of range after 1.4 s of setup. March more slowly.'
+    },
+    arbalete: {
+      name:'Arbalète', description:`Crossbows deal ${ARBALETE_DAMAGE_BONUS} extra damage per bolt and reach ${ARBALETE_RANGE} tiles farther. Reloads take ${ARBALETE_INTERVAL} s.`
     }
   },
   cavalry: {
@@ -60,6 +66,8 @@ export function specializedTroopStats(unit,base) {
       const gain=unit.setup>=LONGBOW_SETUP ? LONGBOW_RANGE : 0;
       return {...base,range:base.range+gain,holdRange:base.holdRange+gain,speed:base.speed*.86};
     }
+    case 'arbalete': return {...base,attack:base.attack+ARBALETE_DAMAGE_BONUS,interval:ARBALETE_INTERVAL,
+      range:base.range+ARBALETE_RANGE,holdRange:base.holdRange+ARBALETE_RANGE,accuracyRangeBonus:ARBALETE_RANGE};
     case 'scout': return {...base,attack:base.attack*.78,speed:base.speed*1.16};
     case 'heavy': return {...base,attack:base.attack+1,speed:base.speed*.88};
     default: return base;
@@ -184,8 +192,10 @@ export function escortSpeed(unit,speed,escorts) {
   return shields?.some(shield=>distanceSquared(unit,shield)<9**2) ? Math.min(speed,1.4) : speed;
 }
 
-export function roleSearchRange(unit,range) {
-  return unit.role==='longbow' ? range+LONGBOW_RANGE : range;
+export function roleSearchRange(unit,range,alreadySpecialized=false) {
+  if (unit.role==='longbow') return range+LONGBOW_RANGE;
+  if (unit.role==='arbalete' && !alreadySpecialized) return range+ARBALETE_RANGE;
+  return range;
 }
 
 export function prepareRole(unit,dt,foe,inPosition=false) {

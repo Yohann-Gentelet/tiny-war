@@ -1,12 +1,12 @@
 import {makeAmbience,makeRiverAmbience,makeThunder,thunderVariantCount} from './weather-sounds.js?v=optimization1';
 import {windGustAt} from './weather-art.js?v=wind-waves1';
-import {createTroopAudio} from './troop-audio.js?v=footstep-tone1-stereo-pan1-arrow-whistle2';
+import {createTroopAudio} from './troop-audio.js?v=match-ready1';
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const treeRange=25;
 const maxStrikeAge=.6;
 const maxSpatialPan=.45, minPanHalfWidth=24;
-export const weatherVolumeScale=Object.freeze({master:1,wind:.1,rain:.1,trees:.1,thunder:.6,rivers:.16});
+export const weatherVolumeScale=Object.freeze({master:1,combat:1,movement:1,wind:.1,rain:.1,trees:.1,thunder:.6,rivers:.16});
 
 function riverAtListener(river,focus,zoom,panAt) {
   const range=38+28/zoom;
@@ -37,10 +37,10 @@ function riverAtListener(river,focus,zoom,panAt) {
     cutoff:700+closest*(1400+2600*zoomLevel)};
 }
 
-export function createWeatherAudio(AudioContextClass=globalThis.AudioContext??globalThis.webkitAudioContext) {
+export function createWeatherAudio(AudioContextClass=globalThis.AudioContext??globalThis.webkitAudioContext,recordings) {
   const available=typeof AudioContextClass==='function';
   const voices=new Set(), thunderBuffers=[];
-  let context, master, layers, riverBed, riverMix, troopAudio, active=false, lastThunder;
+  let context, master, layers, riverBed, riverMix, troopAudio, troopChannels, active=false, lastThunder;
   let remainingThunder=[];
   let rain=0, storm=0, windTime=0, lastTreeSample=-Infinity;
   let treeGain=0, treeWeight=0, treeCutoff=1000;
@@ -167,9 +167,14 @@ export function createWeatherAudio(AudioContextClass=globalThis.AudioContext??gl
           master=context.createGain();
           master.gain.value=active ? volume.master : 0;
           master.connect(context.destination);
-          troopAudio=createTroopAudio(context,master);
           const buffers=makeAmbience(context);
           layers={wind:bed(buffers.wind),rain:bed(buffers.rain),leaves:bed(buffers.leaves,true)};
+          troopChannels={combat:context.createGain(),movement:context.createGain()};
+          for (const [name,channel] of Object.entries(troopChannels)) {
+            channel.gain.value=volume[name];
+            channel.connect(master);
+          }
+          troopAudio=createTroopAudio(context,troopChannels,recordings);
           updateBeds();
           updateRiverMix();
         }
@@ -187,6 +192,9 @@ export function createWeatherAudio(AudioContextClass=globalThis.AudioContext??gl
         if (Number.isFinite(levels[layer])) volume[layer]=levels[layer]*weatherVolumeScale[layer];
       }
       if (master && active) master.gain.setTargetAtTime(volume.master,context.currentTime,.08);
+      if (troopChannels) for (const [name,channel] of Object.entries(troopChannels)) {
+        channel.gain.setTargetAtTime(volume[name],context.currentTime,.025);
+      }
       updateBeds();
       updateRiverMix();
       for (const voice of voices) spatializeThunder(voice);
@@ -229,6 +237,12 @@ export function createWeatherAudio(AudioContextClass=globalThis.AudioContext??gl
       riverMix=river && riverAtListener(river,focus,zoom,panAt);
       updateRiverMix();
       for (const voice of voices) spatializeThunder(voice);
+    },
+    isSquadMoving(id) {
+      return troopAudio?.isSquadMoving(id)??false;
+    },
+    orderSignal(sound) {
+      if (active && context?.state==='running') troopAudio?.orderSignal(sound);
     },
     updateBattleAudio(state,surfaceAt) {
       if (active && context?.state==='running') troopAudio?.update(state,listener,listenerZoom,panAt,surfaceAt);

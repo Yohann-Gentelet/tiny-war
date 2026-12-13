@@ -1,18 +1,18 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {PIKE_SETUP} from './specializations.js?v=catapult3';
-import {W,H,castleZ,deploymentLine,laneEdge,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=catapult3';
-import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=ai1';
+import {PIKE_SETUP, specializedTroopStats} from './specializations.js?v=catapult3';
+import {W,H,castleZ,deploymentLine,laneEdge,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=match-ready1';
+import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
 import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=wind-waves1';
-import {createPrecipitation} from './precipitation.js?v=ai1';
+import {createPrecipitation} from './precipitation.js?v=forest-zones1';
 import {riversideFlowers,wildflowerMix,wildflowerShapes} from './wildflowers.js?v=riverbanks1';
-import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from './catapult.js?v=catapult3';
-import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=ai1';
-import {buildVillageArchitecture} from './village-architecture.js?v=ai1';
+import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from './catapult.js?v=forest-zones1';
+import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=forest-zones1';
+import {buildVillageArchitecture} from './village-architecture.js?v=forest-zones1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from './map-camera.js?v=village-camera1';
 const box = new T.BoxGeometry();
 export const CITY_KEEP_SETBACK=1.52;
@@ -292,6 +292,16 @@ function troopModel(team,type,role,villager,cargo) {
     part(hoodOpening,0,1.075,.296,1,1,1,knightDark,head).rotation.x=.15;
     part(hoodOpening,0,1.042,.305,.77,.71,1,facePaint,head).rotation.x=.15;
 
+    if (role==='arbalete') {
+      part(box,.32,.49,.21,.11,.14,.12,facePaint,right);
+      part(box,.32,.56,.36,.13,.11,.63,timberPaint,right);
+      part(box,.32,.56,.54,.73,.079,.12,knightSteel,right);
+      for (const side of [-1,1]) {
+        part(box,.32+side*.17,.58,.47,.39,.025,.025,metalPaint,right).rotation.y=-side*.37;
+      }
+      return {figure,rig};
+    }
+
     const bowSize=role==='longbow' ? 1.45 : role==='skirmisher' ? .74 : 1;
     const halfString=.455*bowSize;
     part(bow,.32,.61,.23,1,bowSize,1,timberPaint,right);
@@ -438,7 +448,8 @@ function poseCatapult({wheels,crew,arm,stone,ropeEnd},pose,unit,time,reducedMoti
 }
 
 function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
-  const {speed:fullSpeed,interval}=troops[unit.type];
+  const base=troops[unit.type];
+  const fullSpeed=base.speed;
   if (time!==pose.sampleTime) {
     const elapsed=time-(pose.sampleTime??time);
     const distance=Math.hypot(unit.x-(pose.x??unit.x),unit.z-(pose.z??unit.z));
@@ -449,7 +460,8 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
   // The cooldown resets on a strike, including in a guest's buffered view.
   const attacked=unit.hit>(pose.hit??0);
   const built=pose.engineerReady===true && unit.engineerReady===false;
-  if (attacked || built) pose.strikeAt=built ? time : time-(interval-unit.hit);
+  if (built) pose.strikeAt=time;
+  else if (attacked) pose.strikeAt=time-(specializedTroopStats(unit,base).interval-unit.hit);
   pose.hit=unit.hit;
   pose.engineerReady=unit.engineerReady;
   const elapsed=Math.min(.1,animationTime-(pose.animationTime??animationTime));
@@ -521,6 +533,16 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
     return;
   }
 
+  if (role==='arbalete') {
+    const aim=1-T.MathUtils.smoothstep(attackAge,.14,.45);
+    right.rotation.x=-.14*stride-.55*aim+.22*strike;
+    left.rotation.x=.14*stride-.52*aim;
+    right.position.set(.19-.12*aim,.18+.12*aim,.15*aim);
+    left.position.set(-.22+.16*aim,.18+.12*aim,.17*aim);
+    torso.rotation.y-=.20*aim;
+    return;
+  }
+
   if (string) {
     // At release, the drawn string snaps straight before the archer lowers the bow.
     const aim=1-T.MathUtils.smoothstep(attackAge,.10,.43);
@@ -582,14 +604,14 @@ const weatherLooks={
 function battlefieldLighting(scene,lightGraphics) {
  const sky=new T.HemisphereLight(0xfff8db,0x85917b,1.8);
  const sun=new T.DirectionalLight(0xffefd2,2.35);
- sun.shadow.mapSize.setScalar(lightGraphics ? 1024 : 2048);
+ sun.shadow.mapSize.setScalar(lightGraphics ? 4096 : 8192);
  sun.shadow.bias=-.0006;
  sun.shadow.normalBias=.16;
  const lightning=new T.SpotLight(0xd0e3ff,0,0,Math.PI*.39,.14);
  lightning.name='Lightning';
  lightning.visible=false;
  lightning.castShadow=true;
- lightning.shadow.mapSize.setScalar(lightGraphics ? 512 : 1024);
+ lightning.shadow.mapSize.setScalar(lightGraphics ? 2048 : 4096);
  lightning.shadow.bias=-.0006;
  lightning.shadow.normalBias=.16;
  lightning.shadow.autoUpdate=false;
@@ -2403,6 +2425,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        pose.positionRevision++;
      }
      const bodyChanged=moved || unit.heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
+     if (unit.staged && (moved || unit.heading!==pose.heading)) renderer.shadowMap.needsUpdate=true;
      if (bodyChanged) {
        pose.heading=unit.heading;
        pose.tilt=tilt;
@@ -2435,7 +2458,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        || preview.movementSquads?.has(unit.squad)
        || (preview.fieldSquad!=null && unit.squad===preview.fieldSquad);
      const ring=selected ? selectedRing : unit.team;
-     const maskRing=layoutVillage ? 0 : ring+1;
+     const maskRing=!layoutVillage && unit.team===side ? ring+1 : 0;
      for (const {batch,matrix,joint} of parts) {
        const transform=joint===undefined ? pose.body : pose.joints[joint];
        addTroopPart(batch,transform,matrix,pose.revision,maskRing,mark);
@@ -2617,11 +2640,12 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        model.progress.geometry.setDrawRange(0,6*Math.floor(towerRingSegments*tower.progress/TOWER_CAPTURE_TIME));
      }
      model.spawn.visible=tower.owner!==null;
-     const cooling=tower.readyAt>s.time+1e-8;
+     const cooldown=tower.readyAt-matchTime(s);
+     const cooling=cooldown>1e-8;
      model.spawn.material.color.set(tower.owner===side && !tower.contested && !cooling ? '#ebf490' : '#383b29');
      model.recharge.visible=tower.owner===side && cooling;
      if (model.recharge.visible) {
-       model.recharge.geometry.setDrawRange(0,6*Math.floor(towerRingSegments*(1-(tower.readyAt-s.time)/TOWER_COOLDOWN)));
+       model.recharge.geometry.setDrawRange(0,6*Math.floor(towerRingSegments*(1-cooldown/TOWER_COOLDOWN)));
      }
    }
  }
@@ -2878,7 +2902,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    vertexShader:`
      uniform vec2 viewport;
      attribute vec3 routeStart, routeEnd, routeColor;
+     attribute vec2 routeDistance;
      varying vec3 lineColor;
+     varying float lineDistance;
      void main() {
        vec4 start=projectionMatrix*modelViewMatrix*vec4(routeStart,1.0);
        vec4 end=projectionMatrix*modelViewMatrix*vec4(routeEnd,1.0);
@@ -2886,15 +2912,18 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        vec2 along=delta/max(length(delta),0.0001);
        vec2 across=vec2(-along.y,along.x);
        vec4 point=mix(start,end,position.x);
-       // Two render pixels wide, with overlapping caps at terrain bends.
-       point.xy+=(across*position.y+along*(2.0*position.x-1.0))*2.0*point.w/viewport;
+       // One render pixel wide, with overlapping caps at terrain bends.
+       point.xy+=(across*position.y+along*(2.0*position.x-1.0))*point.w/viewport;
        gl_Position=point;
        lineColor=routeColor;
+       lineDistance=mix(routeDistance.x,routeDistance.y,position.x);
      }
    `,
    fragmentShader:`
      varying vec3 lineColor;
+     varying float lineDistance;
      void main() {
+       if (mod(lineDistance,4.0)>=2.4) discard;
        gl_FragColor=vec4(lineColor,1.0);
        #include <tonemapping_fragment>
        #include <colorspace_fragment>
@@ -2903,10 +2932,24 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }));
  orderLines.frustumCulled=false;
  arena.add(orderLines);
- const starts=[], ends=[], colorValues=[];
- function drawOrderRoutes(s,side) {
-   starts.length=ends.length=colorValues.length=0;
-   for (const points of orderTrajectories(s,side)) {
+ const starts=[], ends=[], colorValues=[], distances=[];
+ const routeAttributes=[['routeStart',starts,3],['routeEnd',ends,3],
+   ['routeColor',colorValues,3],['routeDistance',distances,2]];
+ function rallyLineGroups(side,preview,selection) {
+   if (preview.showAllRallyLines!==false) return;
+   const keys=new Set();
+   for (const squad of selection??[]) if (squad.team===side) keys.add(String(squad.id));
+   for (const unit of [preview.hoveredSquad,preview.troopGroup]) {
+     if (unit?.team===side) keys.add(rallySquadKey(unit));
+   }
+   if (preview.fieldSquad!=null) keys.add(String(preview.fieldSquad));
+   for (const id of preview.movementSquads??[]) keys.add(String(id));
+   return keys;
+ }
+ function drawOrderRoutes(s,side,preview,selection) {
+   starts.length=ends.length=colorValues.length=distances.length=0;
+   for (const points of orderTrajectories(s,side,rallyLineGroups(side,preview,selection))) {
+     let distance=0;
      for (let i=1;i<points.length;i++) {
        const from=points[i-1], to=points[i], {r,g,b}=orderColors[to.kind];
        if (Math.hypot(to.x-from.x,to.z-from.z)<.1) continue;
@@ -2916,6 +2959,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
          starts.push(px,py,pz);
          ends.push(x,y,z);
          colorValues.push(r,g,b);
+         const nextDistance=distance+Math.hypot(x-px,y-py,z-pz);
+         distances.push(distance,nextDistance);
+         distance=nextDistance;
          px=x; py=y; pz=z;
        });
      }
@@ -2923,19 +2969,20 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    orderLines.visible=starts.length>0;
    if (!orderLines.visible) return;
    routeViewport.set(renderer.domElement.width,renderer.domElement.height);
-   if ((orderGeometry.attributes.routeStart?.array.length??0)<starts.length) {
+   const count=starts.length/3;
+   if ((orderGeometry.attributes.routeStart?.count??0)<count) {
      orderGeometry.dispose();
-     for (const name of ['routeStart','routeEnd','routeColor']) {
-       const attribute=new T.InstancedBufferAttribute(new Float32Array(2*starts.length),3);
+     for (const [name,,size] of routeAttributes) {
+       const attribute=new T.InstancedBufferAttribute(new Float32Array(2*count*size),size);
        orderGeometry.setAttribute(name,attribute.setUsage(T.DynamicDrawUsage));
      }
    }
-   for (const [name,values] of [['routeStart',starts],['routeEnd',ends],['routeColor',colorValues]]) {
+   for (const [name,values] of routeAttributes) {
      const attribute=orderGeometry.attributes[name];
      attribute.array.set(values);
      attribute.needsUpdate=true;
    }
-   orderGeometry.instanceCount=starts.length/3;
+   orderGeometry.instanceCount=count;
  }
  function updateLaneGuides(s,side) {
    const sign=side ? -1 : 1, limit=deploymentLine(s);
@@ -3340,7 +3387,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    if (changed) for (const {group} of towerModels.values()) group.visible=!village;
    if (!village) drawTowers(s,side,changed);
    drawBarricades(s);
-   drawOrderRoutes(s,side);
+   drawOrderRoutes(s,side,preview,selection);
    drawPreview(s,preview);
    drawRallies(s,side);
    const now=performance.now()/1000;

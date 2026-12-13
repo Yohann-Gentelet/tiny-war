@@ -1,16 +1,16 @@
 import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
-  upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed
-} from './game.js?v=catapult3';
-import {CLIFF_RISE} from './terrain.js?v=ai1';
+  upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
+  isPreparation, matchTime, recruitmentOpen, setPreparationReady
+} from './game.js?v=match-ready1';
+import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];
 const TYPES = DEFAULT_ORDER;
 
-// Each profile only changes how the AI reads the battle and how quickly it acts. Every order still
-// goes through the same public rules as a human player, except the Brutal recruit bonus.
+// The profiles share the match economy. Continuous simulation scenarios retain the Brutal income probe.
 export const AI_DIFFICULTIES = {
   easy: {
     label: 'Easy', description: 'Slow to react and spends upgrades late.',
@@ -34,7 +34,7 @@ export const AI_DIFFICULTIES = {
     terrain: true, overwatch: false, towerRush: false, ambush: true, incomeBonus: 0
   },
   brutal: {
-    label: 'Brutal', description: 'Hard tactics with 25% more recruit points.',
+    label: 'Brutal', description: 'Hard tactics with faster reactions and recruitment decisions.',
     firstOrder: 3, orderInterval: 1.5, tacticsInterval: .3, hesitation: 0, upgradeDelay: 0,
     counters: true, randomPick: 0, threatResponse: 1, towers: 1, specialists: true,
     hunt: true, defend: true, smartRoles: false,
@@ -392,7 +392,7 @@ function rushTarget(game, team, forward) {
   const towers = [...game.towers].sort((a, b) => distance(a, castle) - distance(b, castle));
   for (const tower of towers) {
     const ride = distance({x: tower.x, z: -line * forward}, tower) / troops.cavalry.speed;
-    if (game.time < TOWER_UNLOCK_TIME - (1.5 * ride + 46)) continue;
+    if (matchTime(game) < TOWER_UNLOCK_TIME - (1.5 * ride + 46)) continue;
     if (game.units.some(unit => unit.team === team && unit.destination === tower.id)) continue;
     return tower;
   }
@@ -504,12 +504,12 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
   const ambushers = new Map();
   const ledger = createLedger(team);
   const command = function command(game) {
-    if (game.winner !== null) return;
-    if (profile.incomeBonus) {
+    if (game.winner !== null || (isPreparation(game) && game.preparationReady[team])) return;
+    if (!game.phase && profile.incomeBonus) {
       if (lastTime !== null && game.time > lastTime) game.recruitPoints[team] += (game.time - lastTime) * profile.incomeBonus;
       lastTime = game.time;
     }
-    if (game.time >= nextTactics) {
+    if (!isPreparation(game) && game.time >= nextTactics) {
       nextTactics = game.time + profile.tacticsInterval;
       ledger.observe(game);
       // The AI reads only what its team sees, so fog of war hides the player from it as well.
@@ -518,20 +518,23 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
       if (ambushers.size) commandAmbushes(game, sight, team, ambushers);
       if (profile.hunt || profile.defend) commandArmy(game, sight, team, forward, profile, targets, ambushers);
     }
-    if (releaseAt !== null && game.time + 1e-8 >= releaseAt) {
+    if (!isPreparation(game) && releaseAt !== null && game.time + 1e-8 >= releaseAt) {
       if (march(game, team, 'castle') || !game.units.some(unit => unit.team === team && unit.order === 'rally')) {
         releaseAt = null;
       }
     }
-    if (game.time < nextOrder) return;
+    const now=matchTime(game);
+    if (!recruitmentOpen(game) || now < nextOrder) return;
     // A little jitter keeps the AI from acting on a fixed beat the player could learn.
-    nextOrder = game.time + profile.orderInterval * (.85 + .3 * random());
+    nextOrder = now + profile.orderInterval * (.85 + .3 * random());
     if (profile.hesitation && random() < profile.hesitation) return;
     const sight = teamView(game, team);
-    for (const squad of game.squads) {
-      if (squad.team!==team || squad.engaged || squad.reforming || squad.z*forward>-deploymentLine(game)) continue;
-      const formation=formationFor(sight,team,forward,squad.type);
-      if (formation!=='free' && formation!==squad.formation && reform(game,team,squad.id,formation).ok) break;
+    if (!isPreparation(game)) {
+      for (const squad of game.squads) {
+        if (squad.team!==team || squad.engaged || squad.reforming || squad.z*forward>-deploymentLine(game)) continue;
+        const formation=formationFor(sight,team,forward,squad.type);
+        if (formation!=='free' && formation!==squad.formation && reform(game,team,squad.id,formation).ok) break;
+      }
     }
     const village = game.villages[team];
     const view = survey(sight, team, forward);
@@ -563,8 +566,8 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
     const order = useFlank ? TOWER_ORDER : centerOrder;
 
     const ready = upgradeProgress(game.upgradeCharge[team], upgradesRemaining(game, team)).ready > 0;
-    upgradeReadySince = ready ? upgradeReadySince ?? game.time : null;
-    if (!profile.upgradeDelay || (upgradeReadySince !== null && game.time - upgradeReadySince >= profile.upgradeDelay)) {
+    upgradeReadySince = ready ? upgradeReadySince ?? now : null;
+    if (!profile.upgradeDelay || (upgradeReadySince !== null && now - upgradeReadySince >= profile.upgradeDelay)) {
       const spent = profile.randomPick
         ? upgrade(game, team, TYPES[Math.floor(random() * TYPES.length)])
         : upgradeNext(game, team, village, centerOrder, order);
@@ -574,7 +577,10 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
 
     // Save for the preferred squad so cheaper troops cannot consume its budget.
     const type = order.find(choice => village[choice].level>0);
-    if (!type || !canRecruit(game,team,type)) return;
+    if (!type || !canRecruit(game,team,type)) {
+      if (isPreparation(game) && upgradeReadySince===null) setPreparationReady(game,team,true);
+      return;
+    }
     const price = squadCost(type, village[type]) || troops[type].cost;
     const soldier = village.soldier;
     const reserve = soldier.stock.length;
@@ -598,7 +604,7 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
 
     if (!castleUnderPressure) {
       for (const {tower} of situations) {
-        if (tower.owner !== team || tower.contested || tower.readyAt > game.time) continue;
+        if (tower.owner !== team || tower.contested || tower.readyAt > now) continue;
         if (deployWithFormation(game,team,forward,type,tower.x,tower.z,{spawn:tower.id,destination:'castle'})) {
           ledger.deployed[type]++;
           ledger.spent[type] += price;
@@ -608,7 +614,7 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
       }
     }
     // Archers deployed just before a militia wave wait at the rally point and leave behind it.
-    const waveSoon = game.nextWaveAt - game.time < 4;
+    const waveSoon = Number.isFinite(game.nextWaveAt) && game.nextWaveAt - game.time < 4;
     const rally = !castleUnderPressure
       && type === 'archer' && waveSoon && releaseAt === null;
     // Ambush: hide one archer or rider squad in woods beside the path of an advancing enemy army.
