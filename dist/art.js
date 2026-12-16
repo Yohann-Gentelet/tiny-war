@@ -2,7 +2,7 @@ import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {PIKE_SETUP, specializedTroopStats} from './specializations.js?v=battering-ram1';
-import {W,H,castleZ,deploymentLine,laneEdge,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=battering-ram1';
+import {W,H,castleZ,deploymentLine,laneEdge,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=squad-split2';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
@@ -524,14 +524,16 @@ function poseBatteringRam({wheels,crew,slings,log},pose,unit,time,reducedMotion)
   }
 }
 
-function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
+export function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted,circle=false) {
   const base=troops[unit.type];
   const fullSpeed=base.speed;
   if (time!==pose.sampleTime) {
     const elapsed=time-(pose.sampleTime??time);
-    const distance=Math.hypot(unit.x-(pose.x??unit.x),unit.z-(pose.z??unit.z));
+    const dx=unit.x-(pose.x??unit.x), dz=unit.z-(pose.z??unit.z);
+    const distance=Math.hypot(dx,dz);
     const speed=elapsed>0 && elapsed<.25 ? distance/elapsed : 0;
     pose.pace=speed<7 ? T.MathUtils.smoothstep(speed,.25,fullSpeed) : 0;
+    pose.travelHeading=circle && speed>.25 && speed<7 ? Math.atan2(dx,dz) : undefined;
     pose.sampleTime=time;
   }
   // The cooldown resets on a strike, including in a guest's buffered view.
@@ -542,6 +544,15 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
   pose.hit=unit.hit;
   pose.engineerReady=unit.engineerReady;
   const elapsed=Math.min(.1,animationTime-(pose.animationTime??animationTime));
+  if (circle && !unit.staged && unit.role!=='shieldbearer') {
+    const target=pose.travelHeading??unit.heading;
+    const previous=pose.visualHeading??pose.heading??unit.heading;
+    const delta=Math.atan2(Math.sin(target-previous),Math.cos(target-previous));
+    pose.visualHeading=reducedMotion || Math.abs(delta)<.002 ? target : previous+delta*(1-Math.exp(-elapsed*18));
+  } else {
+    pose.travelHeading=undefined;
+    pose.visualHeading=undefined;
+  }
   const previousBrace=pose.brace??0;
   pose.brace=unit.planted ? 1 : 0;
   if (unit.role==='pikeman' && !reducedMotion && !unit.planted) {
@@ -2434,6 +2445,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
  function drawTroops(s,side,preview,selection,terrainChanged,now) {
    const selectedSquads=new Set(selection?.map(squad=>squad.id));
+   const calmCircles=new Set((s.squads??[]).filter(squad=>squad.formation==='circle' && !squad.engaged).map(squad=>squad.id));
    troopFrame++;
    if (s.time<troopTime) {
      troopPoses.clear();
@@ -2479,7 +2491,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
      const {parts,joints,rig}=shape;
      pose.frame=troopFrame;
-     const animated=rig && advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted);
+     const circle=calmCircles.has(unit.squad);
+     const animated=(rig || circle) && advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted,circle);
+     const heading=circle ? pose.visualHeading??unit.heading : unit.heading;
      if (siege) {
        const travel=unit.siegeAt===undefined && pose.x!==undefined ? Math.hypot(unit.x-pose.x,unit.z-pose.z) : 0;
        const wheelRadius=unit.type==='batteringRam' ? ramWheelRadius : .38;
@@ -2502,14 +2516,14 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        pose.teamRing.set(radius,0,0,x, riseX,1,riseZ,pose.height+.16, 0,0,radius,z, 0,0,0,1);
        pose.positionRevision++;
      }
-     const bodyChanged=moved || unit.heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
-     if (unit.staged && (moved || unit.heading!==pose.heading)) renderer.shadowMap.needsUpdate=true;
+     const bodyChanged=moved || heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
+     if (unit.staged && (moved || heading!==pose.heading)) renderer.shadowMap.needsUpdate=true;
      if (bodyChanged) {
-       pose.heading=unit.heading;
+       pose.heading=heading;
        pose.tilt=tilt;
        pose.bob=bob;
        dummy.position.set(unit.x,pose.height+.12+bob,unit.z);
-       dummy.rotation.set(tilt,unit.heading,0,'YXZ');
+       dummy.rotation.set(tilt,heading,0,'YXZ');
        dummy.scale.set(1,1,1);
        dummy.updateMatrix();
        pose.body.copy(dummy.matrix);
@@ -3506,7 +3520,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const blendedWeather=weatherBlend.draw(targetWeather,now);
    weatherAudio?.setWeather(blendedWeather.rain,blendedWeather.stormRain,windTime.value);
    const cover=snowCoverAt(s);
-   weatherAudio?.updateBattleAudio(s,(x,z)=>footstepSurface(x,z,cover,blendedWeather.rain));
+   weatherAudio?.updateBattleAudio(s,(x,z)=>footstepSurface(x,z,cover,blendedWeather.rain),village);
    const weather=showElevation ? clearWeather : blendedWeather;
    if (s.weather?.kind!=='thunderstorm') stormStartedAt=undefined;
    else if (stormStartedAt===undefined) {

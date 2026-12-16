@@ -4,7 +4,9 @@ export const formations = {
   free: {label:'Free', description:'Loose spacing. Troops find their own way around obstacles and stay together.', speed:1},
   line: {label:'Line', description:'Covers a wider front. Needs more room to deploy.', speed:1},
   block: {label:'Block', description:'Slower march. Tight ranks resist melee.', speed:.88, rigid:true},
+  circle: {label:'Circle', description:'Tight outward-facing rings leave room for allies in the center.', speed:1, rigid:true},
   column: {label:'Column', description:'Cavalry ride in narrow, deep ranks.', speed:1},
+  skein: {label:'Skein (Wedge)', description:'Cavalry ride in nested chevrons with a single rider at the point.', speed:1},
   'shield-wall': {label:'Shield Wall', description:'Rigid ranks with shieldbearers in front.', speed:1, rigid:true},
   loose: {label:'Loose', description:'Archers spread out and regroup with room between them.', speed:1}
 };
@@ -14,6 +16,8 @@ export function supportsFormation(type, formation, hasShields=false) {
     case 'free': return true;
     case 'line': return !isSiege(type);
     case 'block': return type==='soldier';
+    case 'circle': return type==='soldier' || type==='archer';
+    case 'skein':
     case 'column': return type==='cavalry';
     case 'shield-wall': return type==='soldier' && hasShields;
     case 'loose': return type==='archer';
@@ -42,8 +46,63 @@ export function formationSpacing(formation,radius) {
   return rankStep(radius)*(formation==='loose' ? 1.5 : 1);
 }
 
+// Diameter is measured in rank steps. Limit occupancy by the straight
+// chord between neighbours, and leave at least 1.5 steps to the center.
+function ringCapacities(count,diameter) {
+  const rings=[];
+  for (let d=diameter;d>=3 && count>0;d-=2) {
+    const capacity=Math.floor(Math.PI/Math.asin(1/d));
+    rings.push(capacity);
+    count-=capacity;
+  }
+  return rings;
+}
+
+function circleDiameter(count,preferred) {
+  if (count===1) return 1;
+  let min=3;
+  while (ringCapacities(count,min).reduce((a,b)=>a+b,0)<count) min++;
+  const normal=Math.max(min,Math.ceil(1.4*Math.sqrt(count)));
+  const max=Math.max(normal+1,Math.ceil(2.3*Math.sqrt(count)));
+  return Number.isSafeInteger(preferred) ? Math.max(min,Math.min(max,preferred)) : normal;
+}
+
+export function circleDimensions(count,diameter,step) {
+  return {diameter:count===1 ? 0 : diameter*step,rows:count===1 ? 1 : ringCapacities(count,diameter).length};
+}
+
+function circleSlots(count,diameter,step,team,shields) {
+  if (count===1) return [[0,0]];
+  const rings=ringCapacities(count,diameter), priority=[], slots=[];
+  let capacity=rings.reduce((a,b)=>a+b,0);
+  for (const [i,limit] of rings.entries()) {
+    // Distribute a partial last ring proportionally across all rings.
+    const size=Math.round((count-priority.length-slots.length)*limit/capacity);
+    const reserved=Math.min(size,shields-priority.length);
+    const radius=(diameter/2-i)*step;
+    for (let j=0;j<size;j++) {
+      const angle=2*Math.PI*(j+(i%2)*.5)/size;
+      // Start at the front and space the reserved seats by floor/ceil(size/reserved).
+      // As in Shield Wall, list them first so partial rank reassignments preserve them.
+      const shield=(j*reserved)%size<reserved;
+      (shield ? priority : slots).push([radius*Math.sin(angle),radius*Math.cos(angle)*(team ? 1 : -1)]);
+    }
+    capacity-=limit;
+  }
+  return priority.concat(slots);
+}
+
 export function formationColumns(formation,count,preferred,shields=count) {
   if (!count) return 0;
+  if (formation==='circle') return circleDiameter(count,preferred);
+  if (formation==='skein') {
+    if (count<3) return 1;
+    const width=Number.isSafeInteger(preferred) ? preferred : Math.ceil(2*Math.sqrt(count));
+    const max=count%2 ? count : count-1;
+    const odd=Math.max(3,Math.min(max,width%2 ? width : width+1));
+    // Leaving just two behind the first V shortens it by a pair anyway.
+    return odd>3 && count-odd===2 ? odd-2 : odd;
+  }
   if (formation==='column') {
     const min=Math.max(1,Math.floor(Math.sqrt(count/4)));
     const max=Math.max(1,Math.floor(Math.sqrt(count-1)));
@@ -66,10 +125,30 @@ export function formationColumns(formation,count,preferred,shields=count) {
   return Math.max(min,Math.min(max,preferred));
 }
 
+// A pair left over cannot form a symmetric V. Shorten the preceding V
+// to leave a trio and a tip. At minimum width keep the leading trio.
+function skeinSlots(count,cols,step,team) {
+  const slots=[];
+  for (let depth=0;slots.length<count;depth+=2) {
+    const remaining=count-slots.length;
+    let size=Math.min(cols,remaining);
+    if (size%2===0) size--;
+    if (remaining-size===2 && size>3) size-=2;
+    slots.push([0,count===2 ? depth/2 : depth]);
+    for (let arm=1;arm*2<size;arm++) {
+      slots.push([-arm/2,depth+arm],[arm/2,depth+arm]);
+    }
+  }
+  const center=slots.reduce((sum,[,z])=>sum+z,0)/count;
+  return slots.map(([x,z])=>[x*step,(z-center)*step*(team ? -1 : 1)||0]);
+}
+
 export function formationSlots(formation, count, radius, team, preferred, shields=0) {
   if (!count) return [];
   const free=formation==='free', step=formationSpacing(formation,radius);
   const cols=formationColumns(formation,count,preferred,shields), rows=Math.ceil(count/cols);
+  if (formation==='skein') return skeinSlots(count,cols,step,team);
+  if (formation==='circle') return circleSlots(count,cols,step,team,shields);
   let seed=97*count+31*team+cols;
   const jitter=()=>{
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;

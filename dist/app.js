@@ -2,21 +2,21 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
   previewFormationResize, previewStagedMove, elevationReachLimit, isPreparation, matchTime, recruitmentOpen,
-  squadEditable, squadSize, teamView} from './game.js?v=battering-ram1';
+  splitOptions, squadEditable, squadSize, teamView} from './game.js?v=squad-split2';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=battering-ram1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=battering-ram1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=battering-ram1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=battering-ram1';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=battering-ram1';
-import {soldierSignal} from './soldier-signals.js?v=battering-ram1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-split2';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=squad-split2';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=squad-split2';
+import {soldierSignal} from './soldier-signals.js?v=squad-split2';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=battering-ram1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=squad-split2';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=battering-ram1';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=squad-split2';
 import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=battering-ram1';
+import {createHomeVillage} from './home-village.js?v=squad-split2';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -63,6 +63,9 @@ const zoomIn = el('zoom-in'), zoomOut = el('zoom-out'), zoomReset = el('zoom-res
 const elevationToggle = el('show-elevation'), elevationLegend = el('elevation-legend');
 const tooltip = el('troop-stats');
 const squadWheel = el('squad-wheel'), rotateBarricade = el('rotate-barricade');
+const splitDialog=el('split-squad'), splitForm=el('split-form'), splitCounts=el('split-counts');
+const splitError=el('split-error'), splitSummary=el('split-summary'), splitCancel=el('cancel-split');
+const splitConfirm=splitForm.querySelector('button[type="submit"]');
 const squadMode = el('squad-mode'), squadOrders = el('squad-orders');
 const castleHealth = ['blue-castle-health','red-castle-health'].map(el);
 for (const bar of castleHealth) bar.setAttribute('aria-valuemax',CASTLE_HP);
@@ -138,11 +141,14 @@ const squadActions = {
   barricade: {label:'Build barricade', icon:'M5 20V6l2-3 2 3v14z M15 20V6l2-3 2 3v14z M3 9h2m4 0h6m4 0h2 M3 15h2m4 0h6m4 0h2'},
   free: {label:'Free formation', shape:true, icon:'M5 5h1 M12 9h1 M19 5h1 M4 15h1 M10 19h1 M18 15h1'},
   block: {label:'Block formation', shape:true, icon:'M8 4h1 M15 4h1 M8 9h1 M15 9h1 M8 14h1 M15 14h1 M8 19h1 M15 19h1'},
+  circle: {label:'Circle formation', shape:true, icon:'M12 3h1 M6 6h1 M18 6h1 M3 12h1 M21 12h1 M6 18h1 M18 18h1 M12 21h1'},
   line: {label:'Line formation', shape:true, icon:'M4 12h1 M9 12h1 M14 12h1 M19 12h1'},
   column: {label:'Column formation', shape:true, icon:'M12 4h1 M12 9h1 M12 14h1 M12 19h1'},
+  skein: {label:'Skein (Wedge) formation', shape:true, icon:'M12 4h1 M8 11h1 M16 11h1 M4 18h1 M20 18h1'},
   'shield-wall': {label:'Shield Wall formation', shape:true, icon:'M3 5h18 M4 10h1 M9 10h1 M14 10h1 M19 10h1 M6 16h1 M12 16h1 M18 16h1'},
   loose: {label:'Loose formation', shape:true, icon:'M4 5h1 M12 5h1 M20 5h1 M4 17h1 M12 17h1 M20 17h1'},
   group: {label:'Link with another squad', icon:'M10 7H4v10h6 M14 7h6v10h-6 M8 12h8'},
+  split: {label:'Split squad', icon:'M12 20v-6L5 7m0 5V7h5m2 7 7-7m0 5V7h-5'},
   ungroup: {label:'Unlink squad', icon:'M10 12H3m3-3-3 3 3 3 M14 12h7m-3-3 3 3-3 3'}
 };
 const squadButtons = Object.fromEntries(Object.entries(squadActions).map(([id,{label,icon,shape}])=>{
@@ -202,6 +208,7 @@ function deploymentHint(preview) {
   if (gesture?.moved && gesture.turn) {
     if (!gesture.resize) return 'Release right click to turn the squad.';
     const shape=preview.resize;
+    if (shape?.diameter!==undefined) return `Ø ${shape.diameter.toFixed(1)} tiles · ${shape.rows} ring${shape.rows===1 ? '' : 's'} · ${shape.ok ? 'Release to resize.' : 'Formation unavailable here.'}`;
     return shape ? `${shape.columns} columns × ${shape.rows} ranks · ${shape.ok ? 'Release to resize.' : 'Formation unavailable here.'}`
       : 'Drag to resize the squad.';
   }
@@ -260,6 +267,11 @@ preparationReadyButton.onclick=()=>{
 function applyOrderResult({action,troop},{ok,reason,squadId},success,selection,signal) {
   if (selection) selection.pending=false;
   if (!ok) {
+    if (action==='split' && splitDialog.open && selection===squadSelection) {
+      splitError.textContent=reason;
+      splitError.hidden=false;
+      updateSplit();
+    }
     note(reason??commandFailures[action]);
     return false;
   }
@@ -282,6 +294,7 @@ function defaultAim() {
 function cancelFieldOrder() {
   if (!squadSelection) return;
   squadSelection=null;
+  if (splitDialog.open) splitDialog.close();
   closeSquadWheel();
   hideBarricadeRotation();
 }
@@ -719,6 +732,7 @@ function updateSquadWheel(squad,record) {
   if (!isPreparation(game) && record.type==='cavalry' && !linked.length && !record.engaged && !record.reforming && !record.chargePhase && !game.passiveCombat) options.push('charge');
   if (game.squads.some(other=>other.team===team && squadEditable(game,other) && other.id!==record.id && !linked.includes(other.id))) options.push('group');
   if (linked.length>1) options.push('ungroup');
+  if (record.ids.length>1 && splitOptions(game,team,record.id).reduce((sum,{count})=>sum+count,0)>1) options.push('split');
   const radius=options.length<=1 ? 42 : Math.max(42,Math.ceil(52/(2*Math.sin(Math.PI/options.length))));
   const xMargin=Math.min(radius+28,board.clientWidth/2), yMargin=Math.min(radius+28,board.clientHeight/2);
   squadWheel.style.left=Math.max(xMargin,Math.min(point.x,board.clientWidth-xMargin))+'px';
@@ -739,6 +753,7 @@ function updateSquadWheel(squad,record) {
 function chooseSquadAction(action) {
   if (!canDeploy() || !squadSelection || squadSelection.action || squadButtons[action].hidden) return;
   noteUntil=0;
+  if (action==='split') return openSplit(squadSelection.unit.squad);
   const squad=squadSelection.unit.squad;
   if (squadActions[action].shape) {
     const record=game.squads.find(group=>group.id===squad);
@@ -763,6 +778,70 @@ function rotatePlacement() {
   squadSelection.orientation=squadSelection.orientation==='x' ? 'z' : 'x';
 }
 rotateBarricade.onclick=rotatePlacement;
+
+function openSplit(id) {
+  const options=splitOptions(game,team,id);
+  if (options.reduce((sum,{count})=>sum+count,0)<2) return;
+  splitCounts.replaceChildren(...options.map(({key,type,role,count},index)=>{
+    const label=document.createElement('label');
+    label.className='audio-level';
+    label.textContent=troopRoleName(type,role);
+    const output=document.createElement('output');
+    output.setAttribute('aria-hidden','true');
+    const input=document.createElement('input');
+    Object.assign(input,{type:'range',name:key,min:0,max:count,step:1,value:index===0 ? 1 : 0});
+    label.append(output,input);
+    return label;
+  }));
+  splitError.hidden=true;
+  squadSelection.action='split';
+  closeSquadWheel();
+  updateSplit();
+  splitDialog.showModal();
+}
+
+function updateSplit() {
+  const inputs=[...splitCounts.querySelectorAll('input')];
+  const options=new Map(splitOptions(game,team,squadSelection?.unit.squad).map(({key,count})=>[key,count]));
+  const size=[...options.values()].reduce((sum,count)=>sum+count,0);
+  const pending=Boolean(squadSelection?.pending);
+  let total=inputs.reduce((sum,input)=>sum+Math.min(input.valueAsNumber,options.get(input.name)??0),0);
+  for (const input of inputs) {
+    const available=options.get(input.name)??0;
+    const chosen=Math.min(input.valueAsNumber,available);
+    const max=Math.max(0,Math.min(available,size-1-(total-chosen)));
+    input.disabled=pending;
+    if (input.max!==String(max)) input.max=max;
+    total+=input.valueAsNumber-chosen;
+    const count=`${input.value} / ${available}`;
+    const output=input.previousElementSibling;
+    if (output.value!==count) output.value=count;
+    if (input.getAttribute('aria-valuetext')!==count) input.setAttribute('aria-valuetext',count);
+  }
+  const valid=total>0 && total<size;
+  const summary=valid ? `${total} detached · ${size-total} remaining` : 'Leave at least one troop in each squad.';
+  if (splitSummary.textContent!==summary) splitSummary.textContent=summary;
+  splitConfirm.disabled=pending || !valid;
+  splitCancel.disabled=pending;
+  return valid && !pending
+    ? Object.fromEntries(inputs.filter(input=>input.valueAsNumber>0).map(input=>[input.name,input.valueAsNumber]))
+    : null;
+}
+
+splitForm.oninput=()=>{splitError.hidden=true;updateSplit();};
+splitForm.onsubmit=event=>{
+  event.preventDefault();
+  const counts=updateSplit();
+  if (!counts || !squadSelection) return;
+  splitError.hidden=true;
+  issue('split',{squad:squadSelection.unit.squad,counts},'Squad split.',squadSelection);
+  if (splitDialog.open) updateSplit();
+};
+splitCancel.onclick=cancelFieldOrder;
+splitDialog.oncancel=event=>{
+  event.preventDefault();
+  if (!squadSelection?.pending) cancelFieldOrder();
+};
 
 function rallyAt(e,checkpoint=false) {
   const point=pointAt(e);
@@ -1331,6 +1410,11 @@ function resizePreview(e) {
   const point=e && renderer.point(e);
   if (!point) return null;
   const {unit,turn}=gesture;
+  const squad=game.squads.find(group=>group.id===unit.squad);
+  if (squad?.formation==='circle') {
+    const distance=p=>Math.hypot(p.x-squad.x,p.z-squad.z);
+    return previewFormationResize(game,team,unit.squad,2*(distance(point)-distance(turn)),0);
+  }
   return previewFormationResize(game,team,unit.squad,point.x-turn.x,point.z-turn.z);
 }
 function finishGesture(e) {
@@ -1415,14 +1499,14 @@ function releaseCameraKey() {
 window.addEventListener('keyup',e=>{if (e.code==='Space') releaseCameraKey();});
 window.addEventListener('blur',()=>{releaseCameraKey();hoverPointer=null;endGesture();cancelFieldOrder();});
 document.addEventListener('pointerdown',e=>{
-  if (e.target!==board && !squadWheel.contains(e.target) && e.target!==rotateBarricade) cancelFieldOrder();
+  if (e.target!==board && !squadWheel.contains(e.target) && e.target!==rotateBarricade && !splitDialog.contains(e.target)) cancelFieldOrder();
 });
 board.onclick=e=>{
   if (homeRoot.hidden && (!suppressClick || e.detail===0)) fieldClick(e);
   suppressClick=false;
 };
 window.addEventListener('keydown',e=>{
-  if (settings.open) return;
+  if (settings.open || splitDialog.open) return;
   if (e.code==='Space' && canMoveCamera() && !e.altKey && !e.ctrlKey && !e.metaKey
     && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
     const focusedButton=e.target.closest?.('button:focus-visible');
@@ -1599,6 +1683,7 @@ function drawFrame(now) {
     noteUntil=0;
   }
   let squad=[], record;
+  if (splitDialog.open) updateSplit();
   if (squadSelection) {
     const id=squadSelection.unit.squad;
     record=game.squads.find(group=>group.team===team && group.id===id);

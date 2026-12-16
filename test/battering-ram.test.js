@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads,castleZ,create,deploy,linkSquads,movementSquads,rallySquads,redirect,snapshot,step,troopStats} from '../dist/game.js?v=battering-ram1';
+import {attackSquads,castleZ,create,deploy,linkSquads,movementSquads,rallySquads,redirect,snapshot,step,troopStats} from '../dist/game.js?v=squad-split2';
 import {hostOrders} from '../dist/duel-orders.js';
 import {ramCycle} from '../dist/siege.js?v=battering-ram1';
 import {createStateReceiver,createStateSender} from '../dist/state-sync.js';

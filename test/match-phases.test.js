@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canRecruit, canSee, create, deploy, deploymentPreview, previewStagedMove, snapshot, step, teamView
-} from '../dist/game.js?v=battering-ram1';
+} from '../dist/game.js?v=squad-split2';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
 import {createGuestPlayback} from '../dist/guest-playback.js';
 import {createOpponent} from '../dist/opponent.js';

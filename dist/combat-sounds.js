@@ -8,7 +8,8 @@ const layout={
   earth:[4,335], grass:[4,335], mud:[4,335], gravel:[4,335], snow:[4,335], water:[4,470],
   hoof:[6,145], pair:[6,186], splash:[4,320],
   groundHit:[3,1680], wheels:[3,1960], strain:[3,1000], rush:[3,1500],
-  marchHorn:[3,1460], attackHorn:[3,1290], drum:[3,350], drumAccent:[3,490]
+  marchHorn:[3,1460], attackHorn:[3,1290], drum:[3,350], drumAccent:[3,490],
+  villageStep:[4,300]
 };
 
 export function splitRecordings(bytes) {
@@ -26,7 +27,7 @@ export function splitRecordings(bytes) {
 }
 
 export async function loadRecordings() {
-  const response=await fetch(new URL('./battlefield.pcm?v=signals1',import.meta.url));
+  const response=await fetch(new URL('./battlefield.pcm?v=village-steps1',import.meta.url));
   if (!response.ok) throw new Error(`Battlefield audio HTTP ${response.status}`);
   return splitRecordings(await response.arrayBuffer());
 }

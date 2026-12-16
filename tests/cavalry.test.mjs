@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=battering-ram1';
+import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,reform,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=squad-split2';
 import {hostOrders} from '../dist/duel-orders.js';
 import {angleDifference,mountedStep,mountedHeadingTolerance} from '../dist/mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from '../dist/column-path.js?v=movement2';
@@ -204,6 +204,40 @@ test('mounted line turns around a fixed center and settles to the requested head
   assert.ok(Math.hypot(g.x-x,g.z-z)<.001);
   assert.ok(game.units.every(u=>Math.abs(angleDifference(u.heading,Math.PI/2))<=mountedHeadingTolerance));
 });
+
+for (const formation of ['line','column','skein']) {
+  test(`mounted riders finish a ${formation} reform only once their slots and headings agree`,()=>{
+    for (const team of [0,1]) {
+      const game=battle(),squad=deployLot(game,team,'cavalry',{count:8,x:14,z:38});
+      const heading=team ? -.6 : 2.5;
+      tick(game,42);
+      assert.ok(turnSquad(game,team,squad.id,heading).ok);
+      for (let i=0;i<200 && squad.reforming;i++) tick(game,1);
+      assert.ok(!squad.reforming);
+      assert.ok(reform(game,team,squad.id,formation).ok);
+      const aligned=()=>game.units.every(unit=>Math.abs(angleDifference(heading,unit.heading))<=mountedHeadingTolerance+1e-8);
+      let correctingHeading=false;
+      for (let i=0;i<240 && squad.reforming;i++) {
+        tick(game,1);
+        if (rankError(game,squad)<=.06 && !aligned()) {
+          assert.ok(squad.reforming,'Position alone completed the reform');
+          correctingHeading=true;
+        }
+      }
+      assert.ok(correctingHeading);
+      assert.ok(!squad.reforming && aligned());
+      assert.ok(rankError(game,squad)<=.06+1e-8);
+      const poses=()=>game.units.map(({x,z,heading})=>[x,z,heading]);
+      const finished=poses();
+      tick(game,40);
+      assert.deepEqual(poses(),finished);
+      assert.ok(reform(game,team,squad.id,'free').ok);
+      assert.equal(squad.slots,undefined);
+      assert.ok(!squad.reforming);
+      assert.deepEqual(poses(),finished);
+    }
+  });
+}
 
 for (const team of [0,1]) test('opposite mounted columns finish passing a dense friendly crowd, team '+team,()=>{
   const game=battle(), side=team ? -1 : 1;

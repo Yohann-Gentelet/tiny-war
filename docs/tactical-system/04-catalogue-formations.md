@@ -1,13 +1,14 @@
 # Catalogue des formations
 
-Les trois ordres du MVP sont Libre, Ligne et Bloc. Le chevron appartient aux expériences après la V1. Pour les silhouettes du MVP, `n` désigne l’effectif du lot déployé et le pas entre centres vaut `2 × rayon + 0,12` tuile. Le premier rang regarde le château adverse. Le dernier rang incomplet est centré.
+Les trois ordres du MVP sont Libre, Ligne et Bloc. Skein étend ce catalogue pour la cavalerie. Pour les silhouettes du MVP, `n` désigne l’effectif du lot déployé et le pas entre centres vaut `2 × rayon + 0,12` tuile. Le premier rang regarde le château adverse. Le dernier rang incomplet est centré.
 
 | Ordre | Soldats | Archers en marche ou tenus | Cavaliers | Exemple de rangs au niveau 1 |
 |---|---|---|---|---|
 | Libre | Oui | Oui | Oui | 20 soldats en 5 + 5 + 5 + 5, hors obstruction |
 | Ligne | Oui | Oui | Oui | 10 archers en 7 + 3, 5 cavaliers sur un rang |
 | Bloc | Oui | — | — | 20 soldats en 4 + 4 + 4 + 4 + 4 |
-| Chevron expérimental | — | — | À éprouver | 5 cavaliers en 1 + 2 + 2, bras décalés |
+| Circle | Oui | Oui | — | 18 soldats sur un anneau, 36 sur deux anneaux |
+| Skein (Wedge) | — | — | Oui | 5 cavaliers en 1 + 2 + 2, bras décalés |
 
 ## Ordre libre
 
@@ -37,10 +38,24 @@ Les trois ordres du MVP sont Libre, Ligne et Bloc. Le chevron appartient aux exp
 
 **Conditions et transition.** Sol suffisant pour tout le bloc au dépôt. La désorganisation et la reformation suspendent la protection. **MVP, complexité moyenne à élevée**, après la cohésion et la distinction des sources de dégâts.
 
+## Circle
+
+L’infanterie et les archers forment des anneaux rigides autour d’un centre libre. Chaque individu regarde vers l’extérieur hors combat. Le diamètre initial et le nombre d’anneaux dépendent de l’effectif. Dans [formations.js](../../dist/formations.js), `circleSlots` répartit les places à intervalles angulaires réguliers sur chaque anneau. La distance directe entre deux voisins respecte le pas de rang. Une unité isolée reste sur l’ancre.
+
+Maintenir Ctrl et glisser avec le bouton droit depuis un membre vers le centre pour réduire le diamètre ou vers l’extérieur pour l’augmenter. L’aperçu indique le diamètre et le nombre d’anneaux. Pour abriter une escouade alliée hors combat, lui donner un ordre de ralliement au centre du cercle à l’arrêt. Agrandir le cercle si l’escouade ne tient pas au centre.
+
+Une fois les alliés entièrement à l’intérieur et au repos, donner un ordre de déplacement au cercle suffit. Les escouades abritées conservent leur décalage par rapport au centre et le cercle adapte son allure à la plus lente. Aucun lien permanent n’est créé. Un ordre de sortie indépendant fait marquer une pause au cercle pendant le passage, puis la marche reprend. En préparation, déplacer le cercle déplace aussi les escouades modifiables entièrement à l’intérieur.
+
+Les porteurs de bouclier occupent en priorité l’anneau extérieur, puis les anneaux suivants vers le centre. Sur un anneau mixte, leurs intervalles diffèrent au plus d’une place. Les autres fantassins complètent les rangs. Hors combat, les boucliers restent orientés vers l’extérieur même pendant la marche.
+
+Circle utilise les règles ordinaires des rangs rigides, sans effet sur la vitesse, les dégâts ou la résistance. La protection des alliés repose sur les positions et les contacts physiques.
+
 ## Chevron de cavalerie
 
 **Inspiration et forme.** Les témoignages sur la pointe de cavalerie varient selon le lieu et l’époque. La silhouette d’essai comprend une tête et deux bras obliques. À cinq cavaliers, les deux paires se décalent d’un demi-pas latéralement par rang et d’un pas en profondeur. [Sources sur le *cuneus*](02-recherche-historique.md)
 
-**Hypothèse de jeu.** Pendant la marche cohérente, limiter l’acquisition des cibles éloignées sur les côtés à la moitié du rayon usuel. Une cible déjà en mêlée reçoit la réaction normale. Les cavaliers progressent plus fidèlement sur leur axe, mais la tête arrive seule et le groupe intercepte moins bien sur les côtés. Les caractéristiques individuelles et la préférence pour les archers demeurent applicables.
+**Patron actuel.** Dans [formations.js](../../dist/formations.js), `skeinSlots` emboîte les chevrons en décalant leurs pointes de deux pas. Le barycentre des places coïncide avec l’ancre. Le redimensionnement modifie la capacité de chaque chevron par paires. Un cavalier reste au centre et deux cavaliers se placent en file.
 
-**Conditions et priorité.** Appliquer les mêmes contraintes de place et de reformation hors combat que pour les autres ordres nommés. **Expérience après V1, complexité moyenne.** Comparer un objectif dans l’axe et des contacts décalés, face à Libre et Ligne. Conserver le chevron seulement si le joueur peut exploiter et reconnaître une différence reproductible.
+**Marche et pertes.** Dans [game.js](../../dist/game.js), `advanceAnchor` oriente la pointe vers le nouvel objectif avec le pivot monté commun. Un cap explicitement ordonné reste prioritaire. Les survivants conservent leurs places pendant le combat. Dès que la place et les conditions de reformation le permettent, `updateRegrouping` reconstitue le patron avec l’effectif restant sans annuler le trajet.
+
+**Combat.** L’hypothèse historique de réduction de l’acquisition latérale reste écartée. Skein conserve la vitesse, les statistiques et les règles de combat ordinaires de la cavalerie.

@@ -3,7 +3,7 @@ import {
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
   isPreparation, matchTime, recruitmentOpen, setPreparationReady
-} from './game.js?v=battering-ram1';
+} from './game.js?v=squad-split2';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];

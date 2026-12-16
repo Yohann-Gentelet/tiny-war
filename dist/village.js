@@ -1,4 +1,4 @@
-import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=battering-ram1';
+import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=squad-split2';
 import {SPECIALIZATIONS} from './specializations.js?v=battering-ram1';
 import {isSiege} from './siege.js?v=battering-ram1';
 

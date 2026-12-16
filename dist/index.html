@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=battering-ram1"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=squad-split2"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
 <main id="battle">
 <header class="match-hud">
   <div class="match-identity">
@@ -114,6 +114,15 @@
     <p><b>Routes.</b> Cyan moves, coral attacks, gold captures, green escorts, violet merges.</p>
   </details>
 </dialog>
+<dialog id="split-squad" aria-labelledby="split-title">
+  <h2 id="split-title">Split squad</h2>
+  <form id="split-form">
+    <div id="split-counts"></div>
+    <p id="split-summary" aria-live="polite"></p>
+    <p id="split-error" role="status" hidden></p>
+    <div class="split-actions"><button type="submit">Split</button><button type="button" id="cancel-split">Cancel</button></div>
+  </form>
+</dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
   <h2 id="settings-title">Settings</h2>
@@ -146,4 +155,4 @@
     <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
   </fieldset>
 </dialog>
-<script type="module" src="app.js?v=battering-ram1"></script></body></html>
+<script type="module" src="app.js?v=squad-split2"></script></body></html>

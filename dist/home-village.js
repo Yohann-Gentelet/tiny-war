@@ -1,6 +1,6 @@
-import {troopStats} from './game.js?v=battering-ram1';
+import {troopStats} from './game.js?v=squad-split2';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {AI_DIFFICULTIES} from './opponent.js?v=battering-ram1';
+import {AI_DIFFICULTIES} from './opponent.js?v=squad-split2';
 import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=forest-zones1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});

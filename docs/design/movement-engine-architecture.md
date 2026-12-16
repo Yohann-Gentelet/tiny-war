@@ -30,7 +30,15 @@ Ce document décrit les contrats du moteur de Tiny War issus du chantier de cons
 
 ### De la formation à la conduite
 
+L’ordre `splitSquad` valide les effectifs par type et spécialisation, puis les emprises des deux groupes. L’escouade mère garde son identifiant, ses ordres et son Link. Elle adopte Free si sa formation n’est plus compatible. Le détachement reçoit un identifiant indépendant et la formation Free. En bataille, les rangs et le ralliement font converger les unités depuis leur pose courante. En préparation, le placement réutilise les règles de la zone d’origine.
+
 Les places nominales sont relatives à l’ancre et sont associées aux membres par leur identifiant. `orderedSlot` résout leur position sur le terrain à partir du patron orienté ou de la trace de Colonne active. Le consommateur tient aussi compte des offsets de serpentin, des cibles de passage ou de récupération applicables et des limites du terrain. Le suivi d’un rang en rotation mesure le déplacement de sa place sur le pas lorsque l’affectation, le patron et la trace concordent. Les autres cas utilisent la vitesse d’ancre disponible. À la fin effective d’un ralliement, l’ancre peut avoir parcouru une distance pendant le pas tout en transmettant une vitesse terminale nulle. [`advanceAnchor`](../../dist/game.js) · [`orderedSlot`, `command`](../../dist/game.js)
+
+Pour Circle, [`circlePassages`](../../dist/allied-passage.js) utilise les cibles de passage pour écarter temporairement un arc de chaque anneau dans la direction du passage allié. Les places nominales restent affectées. La fin du passage, un combat, un changement d’ordre ou un blocage rendent la main au suivi normal des rangs. Dans [game.js](../../dist/game.js), `yieldToRanks` respecte le centre libre d’un cercle immobile et `updateSquads` oriente les membres hors combat selon leur position finale par rapport à l’ancre.
+
+Avant la recherche de passages, `followCircles` mémorise les positions relatives des alliés abrités hors combat. Le suivi emprunte les cibles de passage et le plafond d’allure commun. Les cibles sont calculées après l’avancée des ancres pour que l’ordre de déploiement n’influe pas sur la marche. Les unités conservent leur locomotion et leurs contraintes de contact. Un ordre indépendant reste prioritaire. Le suivi ne modifie pas les liens de bataillon et reste local à la simulation hôte.
+
+En bataille, une reformation montée se termine quand la place et le cap de formation de chaque cavalier sont atteints. Sur des rangs fixes, les cavaliers rejoignent d’abord leurs places puis utilisent le pivot monté commun. Une fois dans la tolérance angulaire, le cap reste stable. Passer en Libre libère les places et conserve les caps individuels. [Reformation et suivi des rangs](../../dist/game.js)
 
 ### De la conduite à la locomotion
 

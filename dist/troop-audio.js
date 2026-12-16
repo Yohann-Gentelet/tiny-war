@@ -1,5 +1,5 @@
-import {clipBuffer,combatSound,loadRecordings} from './combat-sounds.js?v=signals1';
-import {isSoldier} from './soldier-signals.js?v=battering-ram1';
+import {clipBuffer,combatSound,loadRecordings} from './combat-sounds.js?v=village-steps1';
+import {isSoldier} from './soldier-signals.js?v=squad-split2';
 import {stonePosition} from './catapult.js?v=catapult3';
 import {isSiege} from './siege.js?v=battering-ram1';
 import {footstepSound} from './footstep-sounds.js?v=field1';
@@ -11,7 +11,7 @@ const levels={
   wheels:.124, strain:.21, sling:.29, rush:.135, groundHit:.40,
   fight:.15, cry:.102, effort:.122, riders:.17,
   earth:.081, grass:.069, gravel:.078, snow:.072, mud:.084, water:.10,
-  hoof:.135, pair:.13, splash:.14
+  hoof:.135, pair:.13, splash:.14, villageStep:.048
 };
 const march=[[0,false]];
 const footStride=.9;
@@ -111,7 +111,7 @@ export function createTroopAudio(context,channels,bank) {
       horn=play({sound,gain:levels[sound],pan:0,delay:0},music);
       horn.started=now;
     },
-    update(state,listener,zoom,panAt,surfaceAt) {
+    update(state,listener,zoom,panAt,surfaceAt,village=false) {
       if (!bank) return;
       if (state.time===time && state.map?.seed===seed) return;
       const elapsed=state.time-time;
@@ -263,8 +263,8 @@ export function createTroopAudio(context,channels,bank) {
           if (travel<remaining) continue;
           // Spread contacts across the simulation tick so squads don't land all at once.
           const delay=Math.min(.075,elapsed/rate*remaining/travel);
-          const surface=surfaceAt?.(unit.x,unit.z)??'earth';
-          const sound=footstepSound(mounted,paired,surface);
+          const surface=village ? undefined : surfaceAt?.(unit.x,unit.z)??'earth';
+          const sound=village ? 'villageStep' : footstepSound(mounted,paired,surface);
           const cue=cueAt(sound,dx,dz,delay);
           if (cue) {
             const pace=speed/(mounted ? 3.8 : 1.9);

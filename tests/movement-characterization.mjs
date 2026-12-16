@@ -43,6 +43,24 @@ const fixtures={
   'rest-free':rest('free'),
   'rest-line':rest('line'),
   'rest-column':rest('column'),
+  'rest-skein':rest('skein'),
+  circle(engine,game) {
+    const ring=lot(engine,game,'soldier',{formation:'circle',count:18,x:0,z:32});
+    const archers=lot(engine,game,'archer',{count:10,x:0,z:47});
+    const inside=()=>game.units.filter(u=>u.squad===archers.id && Math.hypot(u.x-ring.x,u.z-ring.z)<3).length;
+    return {ticks:1150,actions:{
+      0:()=>assert.ok(engine.rallySquads(game,0,[archers.id],0,32)),
+      420:()=>{
+        assert.equal(inside(),10);
+        assert.ok(engine.rallySquads(game,0,[ring.id],8,20));
+      },
+      720:()=>{
+        assert.ok(Math.hypot(ring.x-8,ring.z-20)<.12 && ring.cohesive);
+        assert.equal(inside(),10);
+        assert.ok(engine.rallySquads(game,0,[archers.id],8,35));
+      }
+    },verify:()=>assert.ok(!inside() && ring.cohesive)};
+  },
   catapult:siegeRally('catapult'),
   batteringRam:siegeRally('batteringRam'),
   reopened(engine,game) {
@@ -236,7 +254,7 @@ async function characterize(engine,name,{trace=false}={}) {
   });
   const [plain,silent,observed]=lanes;
   const frames=[];
-  const observer=createObserver(observed.game.units.filter(u=>u.type==='cavalry' || siegeTypes.has(u.type))
+  const observer=createObserver(observed.game.units.filter(u=>name==='circle' || u.type==='cavalry' || siegeTypes.has(u.type))
     .map(u=>u.id),frame=>frames.push(frame));
   for (let i=0;i<observed.fixture.ticks;i++) {
     for (const lane of lanes) {

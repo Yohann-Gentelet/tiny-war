@@ -1,6 +1,6 @@
 import {makeAmbience,makeRiverAmbience,makeThunder,thunderVariantCount} from './weather-sounds.js?v=optimization1';
 import {windGustAt} from './weather-art.js?v=battering-ram1';
-import {createTroopAudio} from './troop-audio.js?v=battering-ram1';
+import {createTroopAudio} from './troop-audio.js?v=squad-split2';
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const treeRange=25;
@@ -244,8 +244,8 @@ export function createWeatherAudio(AudioContextClass=globalThis.AudioContext??gl
     orderSignal(sound) {
       if (active && context?.state==='running') troopAudio?.orderSignal(sound);
     },
-    updateBattleAudio(state,surfaceAt) {
-      if (active && context?.state==='running') troopAudio?.update(state,listener,listenerZoom,panAt,surfaceAt);
+    updateBattleAudio(state,surfaceAt,village=false) {
+      if (active && context?.state==='running') troopAudio?.update(state,listener,listenerZoom,panAt,surfaceAt,village);
     },
     thunder(position,age) {
       if (!active || !layers || context.state!=='running' || age>maxStrikeAge) return;
