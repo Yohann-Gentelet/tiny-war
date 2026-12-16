@@ -3,7 +3,7 @@ import {
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
   isPreparation, matchTime, recruitmentOpen, setPreparationReady
-} from './game.js?v=match-ready1';
+} from './game.js?v=battering-ram1';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
@@ -49,11 +49,11 @@ export const difficultyProfile = name => AI_DIFFICULTIES[name] ?? AI_DIFFICULTIE
 // archers outrange slow ranks), so the troop stats and the in-match ledger decide the actual mix.
 // Pikemen are read apart from other soldiers: they shut down riders but stand still for archers.
 const COUNTERS = {
-  soldier: {soldier: .3, pike: .2, archer: .2, cavalry: .6},
-  archer: {soldier: .5, pike: .7, archer: .3, cavalry: 0},
-  cavalry: {soldier: 0, pike: -.6, archer: .6, cavalry: .2}
+  soldier: {soldier: .3, pike: .2, archer: .2, cavalry: .6, batteringRam: .4},
+  archer: {soldier: .5, pike: .7, archer: .3, cavalry: 0, batteringRam: -.7},
+  cavalry: {soldier: 0, pike: -.6, archer: .6, cavalry: .2, batteringRam: .7}
 };
-const CATEGORIES = ['soldier', 'pike', 'archer', 'cavalry'];
+const CATEGORIES = ['soldier', 'pike', 'archer', 'cavalry', 'batteringRam'];
 const category = unit => unit.role === 'pikeman' ? 'pike' : unit.type === 'catapult' ? 'archer' : unit.type;
 
 // The thresholds below were tuned on the classic field. Generated maps are deeper and wider.
@@ -143,7 +143,8 @@ function survey(game, team, forward) {
   const deep = fieldDepth(game), central = 14*fieldWidth(game);
   const view = {
     threat: null, exposedArcher: null, enemyCavalry: false, centralAllies: 0, centralEnemies: 0,
-    enemy: {soldier: 0, pike: 0, archer: 0, cavalry: 0}, own: {soldier: 0, archer: 0, cavalry: 0, catapult: 0},
+    enemy: {soldier: 0, pike: 0, archer: 0, cavalry: 0, batteringRam: 0},
+    own: {soldier: 0, archer: 0, cavalry: 0, catapult: 0, batteringRam: 0},
     enemyTotal: 0, ownTotal: 0, enemyRiders: 0
   };
   for (const unit of game.units) {

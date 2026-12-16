@@ -7,6 +7,7 @@ import {createObserver,loadHistoricalEngine,loadProbeEngine} from './movement-ch
 const dt=.05, seed=42, epsilon=1e-8;
 const magnitude=p=>Math.hypot(p.x,p.z);
 const delta=(a,b)=>({x:a.x-b.x,z:a.z-b.z});
+const siegeTypes=new Set(['catapult','batteringRam']);
 
 function lot(engine,game,type,{x=14,z=31,formation='free',count=8,hold=true}={}) {
   game.villages[0][type].stock.push(count);
@@ -42,30 +43,8 @@ const fixtures={
   'rest-free':rest('free'),
   'rest-line':rest('line'),
   'rest-column':rest('column'),
-  catapult(engine,game) {
-    assert.ok(engine.deploy(game,0,14,34,'catapult',true));
-    const squad=game.squads.at(-1), [unit]=game.units;
-    const speed=engine.troopStats('catapult').speed;
-    assert.ok(engine.rallySquads(game,0,[squad.id],14,27));
-    return {ticks:340,actions:{
-      20:()=>{
-        assert.ok(Math.abs(unit.z-(34-speed))<epsilon);
-        assert.ok(Math.abs(Math.cos(unit.heading)+1)<epsilon);
-      },
-      160:()=>{
-        assert.equal(unit.order,'waiting');
-        assert.ok(Math.abs(unit.z-27-3.4)<epsilon);
-        assert.ok(engine.rallySquads(game,0,[squad.id],21,unit.z));
-      },
-      180:()=>{
-        assert.ok(Math.abs(unit.x-(14+speed))<epsilon);
-        assert.ok(Math.abs(unit.heading-Math.PI/2)<epsilon);
-      }
-    },verify:()=>{
-      assert.equal(unit.order,'waiting');
-      assert.ok(Math.abs(unit.x-21+3.4)<epsilon);
-    },measure:()=>({pose:{x:unit.x,z:unit.z,heading:unit.heading},order:unit.order})};
-  },
+  catapult:siegeRally('catapult'),
+  batteringRam:siegeRally('batteringRam'),
   reopened(engine,game) {
     const squad=lot(engine,game,'cavalry',{x:4,z:48,formation:'column'});
     game.barricades.push({id:++game.serial,team:0,x:0,z:34,halfWidth:89,halfDepth:.4,hp:100});
@@ -107,6 +86,33 @@ const fixtures={
     return {ticks:155,verify:()=>assert.ok(target.hp<100)};
   }
 };
+
+function siegeRally(type) {
+  return (engine,game)=>{
+    assert.ok(engine.deploy(game,0,14,34,type,true));
+    const squad=game.squads.at(-1), [unit]=game.units;
+    const speed=engine.troopStats(type).speed;
+    assert.ok(engine.rallySquads(game,0,[squad.id],14,27));
+    return {ticks:340,actions:{
+      20:()=>{
+        assert.ok(Math.abs(unit.z-(34-speed))<epsilon);
+        assert.ok(Math.abs(Math.cos(unit.heading)+1)<epsilon);
+      },
+      160:()=>{
+        assert.equal(unit.order,'waiting');
+        assert.ok(Math.abs(unit.z-27-3.4)<epsilon);
+        assert.ok(engine.rallySquads(game,0,[squad.id],21,unit.z));
+      },
+      180:()=>{
+        assert.ok(Math.abs(unit.x-(14+speed))<epsilon);
+        assert.ok(Math.abs(unit.heading-Math.PI/2)<epsilon);
+      }
+    },verify:()=>{
+      assert.equal(unit.order,'waiting');
+      assert.ok(Math.abs(unit.x-21+3.4)<epsilon);
+    },measure:()=>({pose:{x:unit.x,z:unit.z,heading:unit.heading},order:unit.order})};
+  };
+}
 
 function rest(formation) {
   return (engine,game)=>{
@@ -160,7 +166,7 @@ function sample(frames,name) {
       if (intent?.kind==='brake') motion.brakingTicks++;
       motion.largestCorrection=Math.max(motion.largestCorrection,magnitude(delta(final,row.accepted??start)));
       motion.largestArcLoss=Math.max(motion.largestArcLoss,(proposal?.travelled??0)-(retained?.travelled??0));
-    if (!retained?.travelled && (name!=='catapult' || !magnitude(row.acceptedDisplacement))) {
+    if (!retained?.travelled && (!siegeTypes.has(name) || !magnitude(row.acceptedDisplacement))) {
       motion.maxPhysicalWithoutPropulsion=Math.max(motion.maxPhysicalWithoutPropulsion,distance);
     }
       if (name.startsWith('rest-') && i>=520) {
@@ -230,7 +236,7 @@ async function characterize(engine,name,{trace=false}={}) {
   });
   const [plain,silent,observed]=lanes;
   const frames=[];
-  const observer=createObserver(observed.game.units.filter(u=>u.type==='cavalry' || u.type==='catapult')
+  const observer=createObserver(observed.game.units.filter(u=>u.type==='cavalry' || siegeTypes.has(u.type))
     .map(u=>u.id),frame=>frames.push(frame));
   for (let i=0;i<observed.fixture.ticks;i++) {
     for (const lane of lanes) {

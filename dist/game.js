@@ -1,6 +1,6 @@
 import {assignSlots, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
-  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
-import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=catapult3';
+  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=battering-ram1';
+import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=battering-ram1';
 import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldElevation,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=forest-zones1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
@@ -8,15 +8,16 @@ import {angleDifference, mountedHeadingError, mountedStep, mountedSubstep} from 
 import {advanceColumn,columnPath} from './column-path.js?v=movement2';
 import {ATTACK_REVEAL_TIME,enemySight,fogOfWar,teamView} from './visibility.js?v=match-ready1';
 import {launchStone,siegeCycle,stoneImpactDuration,stonePosition} from './catapult.js?v=forest-zones1';
+import {isSiege,ramCycle} from './siege.js?v=battering-ram1';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
   buildRoleIndex, escortSpeed, heavyChargeHit, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
   roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=catapult3';
+} from './specializations.js?v=battering-ram1';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=catapult3';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=battering-ram1';
 export {ATTACK_REVEAL_TIME, canSee, concealed, FOREST_SPOT_RANGE, fogOfWar, lineOfSight, SIGHT_INTERVAL, SIGHT_RANGE,
   sightRange, teamView, visibleEnemies} from './visibility.js?v=match-ready1';
 
@@ -40,7 +41,10 @@ export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, inter
 export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:38, size:14, growth:1.5, radius:.74};
 export const catapult = {category:'siege', hp:160, attack:26, speed:1.15, range:23, interval:5.2,
   dispersion:3.25, impactRadius:2.6, cost:65, size:1, growth:0, radius:1.75};
-export const troops = {soldier, archer, cavalry, catapult};
+export const batteringRam = {category:'siege', hp:245, attack:48, speed:1.05, range:2.28, interval:3.3,
+  cost:75, size:1, growth:0, radius:1.95};
+export const troops = {soldier, archer, cavalry, catapult, batteringRam};
+const maxSiegeRadius=Math.max(catapult.radius,batteringRam.radius);
 
 const castleHalfWidth = s => CASTLE_WIDTH*castleScale(s.map)/2;
 const castleHalfDepth = s => CASTLE_DEPTH*castleScale(s.map)/2;
@@ -122,7 +126,8 @@ const upgrades = {
   soldier: {attack:.1, resistance:.027},
   archer: {attack:.28, resistance:.018, range:.3},
   cavalry: {attack:.5, resistance:.024},
-  catapult: {attack:1.5, resistance:.018}
+  catapult: {attack:1.5, resistance:.018},
+  batteringRam: {attack:3, resistance:.018}
 };
 
 const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=>{
@@ -420,6 +425,7 @@ function createSquad(s,team,type,hold,formation,anchor,ids,slots) {
 }
 
 function giveOrder(unit,destination,rally=false) {
+  if (unit.type==='batteringRam' && unit.siegeAt!==undefined) cancelSiegeCycle(unit);
   crowdRoutes.delete(unit);
   cliffRoutes.delete(unit);
   movementDetours.delete(unit);
@@ -471,6 +477,8 @@ export function rallyGoal(s,team,x,z,target) {
   if (insideCastle(s,x,z,1.8)) {
     return {destination:side===team ? 'point' : 'castle',x:0,z:castleZ(s,side)};
   }
+  const barricade=s.barricades.find(wall=>wall.team!==team && wall.hp>0 && insideObstacle(x,z,0,wall));
+  if (barricade) return {destination:'point',x:barricade.x,z:barricade.z,barricade:barricade.id};
   if (terrainBlocked(s,x,z,0)) return null;
   return {destination:'point',x,z};
 }
@@ -553,11 +561,13 @@ export function redirect(s,team,unitId,x,z,squad,wave,waypoints=[],target,reposi
     ?? {id:unitId,team,squad:Number.isSafeInteger(squad) ? squad : undefined,militia:Number.isFinite(wave),wave};
   const linked=movementSquads(s,team,picked.squad);
   const route=[...steps,goal];
+  if (route.some(leg=>leg.target) && s.squads.find(group=>group.id===picked.squad)?.type==='batteringRam'
+    && !s.squads.some(group=>linked.includes(group.id) && group.type!=='batteringRam')) return false;
   if (linked.length && (reposition || route.some(leg=>leg.target) || goal.destination!=='castle')) {
     const squads=ownedSquads(s,team,linked);
     if (!squads) return false;
     const leader=squads.find(group=>group.id===picked.squad);
-    if (reposition && (goal.destination==='castle' || route.some(leg=>leg.target))) return false;
+    if (reposition && (goal.destination==='castle' || goal.barricade!==undefined || route.some(leg=>leg.target))) return false;
     const moving=reposition ? [leader] : squads;
     const layout=reposition ? layoutFor(s,squads,leader) : null;
     const plan=planLinkedMove(s,moving,leader,route);
@@ -751,7 +761,7 @@ function planLinkedMove(s,squads,leader,goals,{occupied,ranks}={}) {
   }
   const legs=[], {halfWidth,halfDepth}=movementBounds(s.map);
   for (const goal of goals) {
-    if (goal.target || goal.destination==='castle') {
+    if (goal.target || goal.destination==='castle' || goal.barricade!==undefined) {
       legs.push(goal.target ? {objective:linkedAttackObjective(s,leader.team,goal.target)} : goal);
       continue;
     }
@@ -778,7 +788,7 @@ function startLinkedLeg(s,plan,squads,unitsBySquad) {
     startLinkedAttack(s,plan,destinations.objective,squads,unitsBySquad);
     return;
   }
-  if (destinations.destination==='castle') {
+  if (destinations.destination==='castle' || destinations.barricade!==undefined) {
     for (const squad of squads) applyRedirect(s,destinations,unitsBySquad.get(squad.id)??[],[squad]);
     return;
   }
@@ -894,8 +904,8 @@ export function rallySquads(s,team,ids,x,z) {
       for (const member of members) used.add(member.id);
       orders.push({group,members});
     }
-    if (orders.length===1) {
-      orders[0].point=goal;
+    if (orders.length===1 || goal.barricade!==undefined) {
+      for (const entry of orders) entry.point=goal;
     } else {
       // Each battalion occupies one lane. Its full footprint sets its space in that lane.
       const center=centroid(selected), heading=Math.atan2(goal.x-center.x,goal.z-center.z);
@@ -931,7 +941,7 @@ export function rallySquads(s,team,ids,x,z) {
       if (members.length>1) {
         entry.plan=planLinkedMove(s,members,group,[point]);
         if (!entry.plan) return false;
-      } else if (!clearTerrain(s,point,troops[group.type].radius)) return false;
+      } else if (point.barricade===undefined && !clearTerrain(s,point,troops[group.type].radius)) return false;
     }
     for (const {group,members,point,plan} of orders) {
       if (plan) startLinkedLeg(s,plan,members,squads);
@@ -948,10 +958,12 @@ export function attackSquads(s,team,ids,targetId) {
   const selected=ownedSquads(s,team,ids);
   const target=s.units.find(unit=>unit.id===targetId && unit.team!==team && unit.hp>0);
   if (!selected || !target) return false;
+  const canAttackUnits=squad=>squad.type!=='batteringRam';
+  if (!selected.some(canAttackUnits)) return false;
   const {squads}=buildRoleIndex(s.units);
   const ordered=new Set();
   for (const group of selected) {
-    if (ordered.has(group.id)) continue;
+    if (ordered.has(group.id) || !canAttackUnits(group)) continue;
     const linked=movementSquads(s,team,group.id);
     if (linked.length) {
       const members=ownedSquads(s,team,linked);
@@ -1170,6 +1182,7 @@ function updateLinkedAttacks(s,groups,rallyTargets,unitsBySquad,neighbors) {
   }
   for (const [attack,members] of attacks) {
     const {objective}=attack;
+    const fighters=members.filter(group=>group.squad.type!=='batteringRam');
     const targets=new Map();
     for (const {squad,center,members,focusTarget} of groups) {
       if (squad.team!==objective.team || !(objective.ids.has(squad.id)
@@ -1184,7 +1197,7 @@ function updateLinkedAttacks(s,groups,rallyTargets,unitsBySquad,neighbors) {
     if (wave) {
       targets.set(objective.key,{center:wave.point,type:'soldier',radius:soldier.radius,focus:{ids:wave.ids,point:wave.point}});
     }
-    if (!targets.size) {
+    if (!targets.size || !fighters.length) {
       recoverLinkedAttack(s,attack,members,unitsBySquad,neighbors);
       continue;
     }
@@ -1192,8 +1205,8 @@ function updateLinkedAttacks(s,groups,rallyTargets,unitsBySquad,neighbors) {
       for (const group of members) group.linkWaiting=true;
       continue;
     }
-    if (members.some(group=>!targets.has(attack.assignments.get(group.squad.id)))) {
-      assignLinkedTargets(s,attack,members,targets);
+    if (fighters.some(group=>!targets.has(attack.assignments.get(group.squad.id)))) {
+      assignLinkedTargets(s,attack,fighters,targets);
     }
     if (!attack.engaging) {
       const arrived=members.some(group=>{
@@ -1208,7 +1221,8 @@ function updateLinkedAttacks(s,groups,rallyTargets,unitsBySquad,neighbors) {
       }
     }
     for (const group of members) {
-      group.battalionFocus={...targets.get(attack.assignments.get(group.squad.id)).focus,battalion:true,pursuit:true,range:0};
+      if (group.squad.type==='batteringRam') group.linkWaiting=attack.engaging;
+      else group.battalionFocus={...targets.get(attack.assignments.get(group.squad.id)).focus,battalion:true,pursuit:true,range:0};
       if (!attack.engaging) group.linkApproach=attack.approach;
     }
   }
@@ -1849,6 +1863,11 @@ function hasTargets(s,squad,members,nearby=()=>s.units,squads=buildRoleIndex(s.u
     const search=roleSearchRange(unit,hold ? range : Math.max(6,range),true);
     const bowman=unit.type==='archer';
     const anchor=orderPosition(s,unit), escort=roleTarget(unit,squads);
+    if (unit.type==='batteringRam') {
+      const objective=anchor??castleTarget(s,unit);
+      if (ramTarget(s,unit,objective,range) || (objective.castle!==undefined && ramCanHit(s,unit,objective,range))) return true;
+      continue;
+    }
     const local=isLocal(squad) ? {range,following:state.contactSince.has(unit.id)} : null;
     const foe=enemyNearby(s,unit,search,nearby(unit,search+(bowman ? elevationReachLimit(s,unit) : 0)),anchor,escort,local);
     const objective=escort??anchor??castleTarget(s,unit);
@@ -2315,7 +2334,8 @@ function separationCell(grid,key) {
 function separateUnits(s,membership) {
   const {units}=s;
   const {halfWidth,halfDepth}=movementBounds(s.map);
-  const cellSize=units.some(unit=>unit.type==='catapult') ? 2*catapult.radius : 3;
+  let cellSize=3;
+  for (const unit of units) if (isSiege(unit.type)) cellSize=Math.max(cellSize,2*radiusOf(unit));
   const columns=Math.ceil(2*halfWidth/cellSize)+1;
   const cellX=x=>Math.floor((x+halfWidth)/cellSize);
   const cellZ=z=>Math.floor((z+halfDepth)/cellSize);
@@ -2373,7 +2393,8 @@ function separateUnits(s,membership) {
         const allies=entry.team===neighbor.team && entry.squad!==neighbor.squad;
         const group=allies && groupOf(entry);
         const otherGroup=allies && groupOf(neighbor);
-        const rigid=group?.rigid===true, otherRigid=otherGroup?.rigid===true;
+        const rigid=group?.rigid===true || (allies && unit.type==='batteringRam');
+        const otherRigid=otherGroup?.rigid===true || (allies && other.type==='batteringRam');
         const weaving=group?.crossings?.has(neighbor.squad) && otherGroup
           && !rigid && !otherRigid && !group.fighting && !otherGroup.fighting && !group.hurt && !otherGroup.hurt;
         const ownGroup=entry.squad!==undefined && entry.squad===neighbor.squad && entry.team===neighbor.team
@@ -2853,6 +2874,11 @@ function castleTarget(s,u) {
   return {x:clamp(u.x,-castleHalfWidth(s),castleHalfWidth(s)),z:clamp(u.z,center-castleHalfDepth(s),center+castleHalfDepth(s)),castle:enemy};
 }
 
+function wallTarget(u,wall) {
+  return {x:clamp(u.x,wall.x-wall.halfWidth,wall.x+wall.halfWidth),
+    z:clamp(u.z,wall.z-wall.halfDepth,wall.z+wall.halfDepth),wall,id:wall.id};
+}
+
 function blockingWall(u,target,barricades) {
   let nearest=null, closest=Infinity;
   for (const wall of barricades) {
@@ -2860,11 +2886,32 @@ function blockingWall(u,target,barricades) {
     const radius=radiusOf(u)-.02;
     const halfWidth=wall.halfWidth+radius, halfDepth=wall.halfDepth+radius;
     if (!crossesRectangle(u.x,u.z,target.x,target.z,wall.x-halfWidth,wall.x+halfWidth,wall.z-halfDepth,wall.z+halfDepth)) continue;
-    const x=clamp(u.x,wall.x-wall.halfWidth,wall.x+wall.halfWidth);
-    const z=clamp(u.z,wall.z-wall.halfDepth,wall.z+wall.halfDepth);
-    const distance=(u.x-x)**2+(u.z-z)**2;
+    const contact=wallTarget(u,wall);
+    const distance=(u.x-contact.x)**2+(u.z-contact.z)**2;
     if (distance<closest) {
-      nearest={x,z,wall,id:wall.id};
+      nearest=contact;
+      closest=distance;
+    }
+  }
+  return nearest;
+}
+
+function ramCanHit(s,unit,target,range) {
+  if (!withinRadius(unit.x,unit.z,target,range+timeTolerance) || !elevationPace(s.map,unit,target)) return false;
+  return !s.barricades.some(wall=>wall.id!==target.id
+    && segmentCrossesBox(unit.x,unit.z,target.x,target.z,wall.x,wall.z,wall.halfWidth,wall.halfDepth));
+}
+
+function ramTarget(s,unit,objective,range) {
+  const blocking=blockingWall(unit,objective,s.barricades);
+  if (blocking) return blocking;
+  let nearest=null, closest=Infinity;
+  for (const wall of s.barricades) {
+    if (wall.team===unit.team || wall.hp<=0) continue;
+    const target=wallTarget(unit,wall);
+    const distance=Math.hypot(unit.x-target.x,unit.z-target.z);
+    if (distance<closest && ramCanHit(s,unit,target,range)) {
+      nearest=target;
       closest=distance;
     }
   }
@@ -3151,7 +3198,7 @@ function sweepMountedContacts(units,dt,paths,moves,neighbors,membership,blockedR
   for (const unit of units) {
     if (unit.type!=='cavalry') continue;
     // Both bodies may travel during dt. Five tiles/s bounds the current role speeds.
-    const clearance=Math.max(2,cavalry.radius+catapult.radius);
+    const clearance=Math.max(2,cavalry.radius+maxSiegeRadius);
     for (const other of neighbors(unit,Math.min(W+H,10*dt+clearance))) {
       if (other===unit || (other.type==='cavalry' && other.id<unit.id)) continue;
       if (other.team===unit.team) {
@@ -3262,20 +3309,48 @@ function opposingFormation(group,bySquad,neighbors) {
   return null;
 }
 
-const siegeAims=new WeakMap();
+const siegeAttacks=new WeakMap();
 
-function advanceSiegeCycle(s,unit,stats,passive) {
-  const release=unit.siegeAt+siegeCycle.release;
-  const aim=siegeAims.get(unit);
-  if (!passive && aim && s.time+timeTolerance>=release) {
-    const stone=launchStone(s.map,unit,aim,stats,release);
-    (s.stones??=[]).push({...stone,id:++s.serial,team:unit.team,source:unit.id,sourceSquad:unit.squad,
-      damage:stats.attack,impactRadius:stats.impactRadius});
-    siegeAims.delete(unit);
-  }
-  if (!passive && s.time+timeTolerance<unit.siegeAt+siegeCycle.end) return true;
-  siegeAims.delete(unit);
+function cancelSiegeCycle(unit) {
+  siegeAttacks.delete(unit);
   delete unit.siegeAt;
+}
+
+function startSiegeCycle(s,unit,target) {
+  unit.siegeAt=s.time;
+  const {x,z,id}=target;
+  siegeAttacks.set(unit,{x,z,id});
+}
+
+function advanceSiegeCycle(s,unit,stats,passive,strike,sound) {
+  const ram=unit.type==='batteringRam';
+  const attack=siegeAttacks.get(unit), enemy=1-unit.team;
+  if (!passive && unit.hp>0 && attack) {
+    let target;
+    if (ram && !attack.fired) {
+      const wall=attack.id===undefined ? null : s.barricades.find(wall=>wall.id===attack.id && wall.team===enemy && wall.hp>0);
+      target=wall ? wallTarget(unit,wall) : attack.id===undefined && s.hp[enemy]>0 ? castleTarget(s,unit) : null;
+      const aligned=target && Math.abs(angleDifference(Math.atan2(target.x-unit.x,target.z-unit.z),unit.heading))<.2;
+      if (!aligned || !ramCanHit(s,unit,target,stats.range)) {
+        cancelSiegeCycle(unit);
+        return false;
+      }
+    }
+    const contact=unit.siegeAt+(ram ? ramCycle.impact : siegeCycle.release);
+    if (!attack.fired && s.time+timeTolerance>=contact) {
+      attack.fired=true;
+      if (ram) {
+        strike(target.id??null,enemy,stats.attack,true,true);
+        sound('melee',target.x,target.z,target.wall ? 'wood' : 'stone');
+      } else {
+        const stone=launchStone(s.map,unit,attack,stats,contact);
+        (s.stones??=[]).push({...stone,id:++s.serial,team:unit.team,source:unit.id,sourceSquad:unit.squad,
+          damage:stats.attack,impactRadius:stats.impactRadius});
+      }
+    }
+    if (s.time+timeTolerance<unit.siegeAt+(ram ? ramCycle.end : siegeCycle.end)) return true;
+  }
+  cancelSiegeCycle(unit);
   return false;
 }
 
@@ -3356,7 +3431,7 @@ function fight(s,dt) {
         finishCharge(s,squad,state);
       }
     }
-    const retaliation=passive ? null : targetGroup(state.retaliation,bySquad,unitsById,squads,s.units);
+    const retaliation=passive || squad.type==='batteringRam' ? null : targetGroup(state.retaliation,bySquad,unitsById,squads,s.units);
     if (!manual) state.attack=undefined;
     if (!retaliation) state.retaliation=undefined;
     const previousContact=state.engagement;
@@ -3453,7 +3528,8 @@ function fight(s,dt) {
   function command(u) {
     const base=troopStats(u.type??'soldier',u.level);
     const member=membership.get(u.id), group=member?.group, squad=group?.squad;
-    if (u.siegeAt!==undefined && advanceSiegeCycle(s,u,base,passive)) {
+    const ram=u.type==='batteringRam';
+    if (u.siegeAt!==undefined && advanceSiegeCycle(s,u,base,passive,strike,sound)) {
       u.hit=Math.max(0,u.hit-dt);
       if (group) group.fighting=true;
       return;
@@ -3463,7 +3539,7 @@ function fight(s,dt) {
       settleOrder(s,u,false,freeMembers);
     }
     const rallyFocus=u.order==='focus' ? rallyTargets.get(u.destination) : undefined;
-    if (u.order==='focus' && (passive || rallyFocus===null)) return;
+    if ((u.order==='focus' && (passive || ram || rallyFocus===null)) || (ram && group?.pursuit)) return;
     const pursuit=rallyFocus??group?.pursuit, focus=rallyFocus??group?.focus, join=group?.join;
     const holding=holdingArcher(u) && !pursuit && !join;
     const search=roleSearchRange(u,holding ? base.holdRange : Math.max(6,base.range));
@@ -3471,13 +3547,13 @@ function fight(s,dt) {
     const nearby=neighbors(u,Math.max(6,search+(u.type==='archer' ? elevationReachLimit(s,u) : 0),focus?.range??0));
     const local=squad && isLocal(squad)
       ? {range:specializedTroopStats(u,base).range,following:group.state.contactSince.has(u.id)} : null;
-    const foe=passive ? null : enemyNearby(s,u,search,nearby,anchor,escort,local,focus);
+    const foe=passive || ram ? null : enemyNearby(s,u,search,nearby,anchor,escort,local,focus);
     const rigidAttack=focus?.battalion && formations[squad.formation].rigid;
     const waypoint=pursuit?.point??join?.center??group?.linkPoint??group?.linkTarget;
     const objective=group?.merging && !pursuit
       ? {x:u.x+(waypoint ? waypoint.x-group.center.x : 0),z:u.z+(waypoint ? waypoint.z-group.center.z : 0),reach:0}
       : waypoint ? {...waypoint,reach:0} : escort??anchor??castleTarget(s,u);
-    const wall=passive ? null : blockingWall(u,foe??objective,s.barricades);
+    const wall=passive ? null : ram ? ramTarget(s,u,objective,base.range) : blockingWall(u,foe??objective,s.barricades);
     const target=wall??foe??objective;
     const hostileTarget=Boolean(wall || foe || target.castle!==undefined);
     const combat=!passive && hostileTarget;
@@ -3490,7 +3566,8 @@ function fight(s,dt) {
     const reach=hostileTarget ? (foe && !wall ? Math.max(range,stats.radius+radiusOf(foe)+.08) : range)
       : objective.reach+(freeMembers && u.order==='waiting' ? FREE_RALLY_MARGIN : 0);
     const indirect=u.type==='archer' || u.type==='catapult';
-    const inReach=distance<=reach+1e-7 && (combat && indirect || elevationPace(s.map,u,target)>0);
+    const inReach=combat && ram ? ramCanHit(s,u,target,reach)
+      : distance<=reach+1e-7 && (combat && indirect || elevationPace(s.map,u,target)>0);
     if (rigidAttack ? combat && distance<=reach+timeTolerance : foe && local) group.state.contacts.add(u.id);
     const canMove=!holding && !group?.linkWaiting && (!u.hold || pursuit || join || escort) && !roleStops(u);
     const troopSpeed=escortSpeed(u,stats.speed,escorts)*(squad ? formations[squad.formation].speed : 1);
@@ -3607,9 +3684,8 @@ function fight(s,dt) {
       else if (u.hit===0 && roleCanAttack(u)) {
         u.hit=stats.interval;
         if (foe && !wall && fogOfWar(s)) u.revealedUntil=s.time+ATTACK_REVEAL_TIME;
-        if (u.type==='catapult') {
-          u.siegeAt=s.time;
-          siegeAims.set(u,{x:target.x,z:target.z});
+        if (isSiege(u.type)) {
+          startSiegeCycle(s,u,target);
         } else if (u.type==='archer') {
           const falloff=foe?.type==='cavalry' && !wall ? archerAccuracy.cavalryFalloffPerTile : archerAccuracy.falloffPerTile;
           const missChance=(distance-lift-archerAccuracy.guaranteedRange-(stats.accuracyRangeBonus??0))*falloff;
@@ -3693,6 +3769,11 @@ function fight(s,dt) {
   s.arrows=s.arrows.filter(arrow=>{
     if (s.time+timeTolerance<arrow.end) return true;
     let material='earth';
+    // Castle volleys have no troop source. A field archer's shot keeps its source after death.
+    if (!arrow.missed && arrow.source!==undefined && unitsById.get(arrow.target)?.type==='batteringRam') {
+      sound('arrowLanding',arrow.toX,arrow.toZ,'metal');
+      return false;
+    }
     if (!arrow.missed) {
       const unit=unitsById.get(arrow.target);
       const defender=unit && shieldTarget(arrow,unit,escorts);

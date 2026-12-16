@@ -2,9 +2,9 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, isPreparation, linkSquads, mergeSelectedSquads, mergeSquads,
   moveStagedSquads, orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
   recruitmentOpen, resizeSquad, setPikes, setPreparationReady, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=match-ready1';
+} from './game.js?v=battering-ram1';
 
-export const RULES_VERSION = 54;
+export const RULES_VERSION = 55;
 
 const preparationActions=new Set(['preparation-ready','deploy','upgrade','specialize','stage-move','reform','resize','turn','merge','group','ungroup','link','unlink']);
 

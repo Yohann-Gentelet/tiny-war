@@ -1,3 +1,5 @@
+import {isSiege} from './siege.js?v=battering-ram1';
+
 export const formations = {
   free: {label:'Free', description:'Loose spacing. Troops find their own way around obstacles and stay together.', speed:1},
   line: {label:'Line', description:'Covers a wider front. Needs more room to deploy.', speed:1},
@@ -10,7 +12,7 @@ export const formations = {
 export function supportsFormation(type, formation, hasShields=false) {
   switch (formation) {
     case 'free': return true;
-    case 'line': return type!=='catapult';
+    case 'line': return !isSiege(type);
     case 'block': return type==='soldier';
     case 'column': return type==='cavalry';
     case 'shield-wall': return type==='soldier' && hasShields;

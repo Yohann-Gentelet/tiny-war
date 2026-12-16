@@ -1,6 +1,7 @@
 import {clipBuffer,combatSound,loadRecordings} from './combat-sounds.js?v=signals1';
-import {isSoldier} from './soldier-signals.js?v=match-ready1';
+import {isSoldier} from './soldier-signals.js?v=battering-ram1';
 import {stonePosition} from './catapult.js?v=catapult3';
+import {isSiege} from './siege.js?v=battering-ram1';
 import {footstepSound} from './footstep-sounds.js?v=field1';
 
 const groundSoundRange=48;
@@ -212,7 +213,7 @@ export function createTroopAudio(context,channels,bank) {
         const dx=unit.x-focusX, dz=unit.z-focusZ, groundDistanceSq=dx*dx+dz*dz;
         // Orders may address soldiers beyond the audible range of their steps.
         if (groundDistanceSq>=rangeSq && !isSoldier(unit)) continue;
-        if (unit.type==='catapult' && unit.siegeAt>combatAfter && unit.siegeAt<=time) {
+        if (unit.siegeAt>combatAfter && unit.siegeAt<=time) {
           const cue=cueAt('strain',dx,dz);
           if (cue) siege.push(cue);
         }
@@ -242,7 +243,7 @@ export function createTroopAudio(context,channels,bank) {
         }
         if (groundDistanceSq>=rangeSq || travel<=.28*elapsed) continue;
         const speed=travel/elapsed;
-        if (unit.type==='catapult') {
+        if (isSiege(unit.type)) {
           const cue=cueAt('wheels',dx,dz);
           if (cue) wheels.push({...cue,id:unit.id,speed});
           continue;

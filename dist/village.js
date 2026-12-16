@@ -1,8 +1,9 @@
-import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=match-ready1';
-import {SPECIALIZATIONS} from './specializations.js?v=catapult3';
+import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=battering-ram1';
+import {SPECIALIZATIONS} from './specializations.js?v=battering-ram1';
+import {isSiege} from './siege.js?v=battering-ram1';
 
-export const squadKeys = {soldier:'1',archer:'2',cavalry:'3',catapult:'4'};
-export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry',catapult:'Catapult'};
+export const squadKeys = {soldier:'1',archer:'2',cavalry:'3',catapult:'4',batteringRam:'5'};
+export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry',catapult:'Catapult',batteringRam:'Battering Ram'};
 const formatStat = value => Number(value.toFixed(2));
 
 export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize}) {
@@ -121,7 +122,7 @@ export function updateVillage(views,game,team,selected,playing) {
     const specialization=SPECIALIZATIONS[v.type][house.specialization];
     const label=v.title+' · '+v.price.textContent+(locked ? ' · Locked' : !recruiting ? ' · Deploy during preparation' : !affordable ? ' · Saving points' : '');
     v.card.setAttribute('aria-label',label);
-    const category=v.type==='catapult' ? ' · Siege' : '';
+    const category=isSiege(v.type) ? ' · Siege' : '';
     v.card.title=label+category+' · '+count+' per squad'+(specialization ? ' · '+specialization.name : '')+' · '+squadKeys[v.type];
 
     const maxed=house.level>=MAX_LEVEL;
@@ -134,7 +135,8 @@ export function updateVillage(views,game,team,selected,playing) {
     const previewLevel=maxed ? house.level : house.level+1;
     const preview=troopStats(v.type,previewLevel);
     const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)'
-      : v.type==='catapult' ? ' · '+formatStat(preview.range)+' range · '+formatStat(preview.impactRadius)+' blast radius' : '';
+      : v.type==='catapult' ? ' · '+formatStat(preview.range)+' range · '+formatStat(preview.impactRadius)+' blast radius'
+      : v.type==='batteringRam' ? ' · Building damage · Immune to field archers' : '';
     v.upgrade.title=(maxed ? 'Max level ' : locked ? 'Unlock at level ' : 'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '
       +formatStat(preview.attack)+' attack · '+formatStat(preview.resistance*100)+'% resistance'+range;
 

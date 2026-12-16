@@ -102,7 +102,7 @@ intent before changing that rule.
 
 | Task | Start with |
 | --- | --- |
-| Economy, combat, recruitment | `game.js` (`troops`, `troopStats`, `squadCost`, `deploy`, `step`), `specializations.js`, [catapult design](docs/design/catapult.md) |
+| Economy, combat, recruitment | `game.js` (`troops`, `troopStats`, `squadCost`, `deploy`, `step`), `specializations.js`, [catapult design](docs/design/catapult.md), [battering ram design](docs/design/battering-ram.md) |
 | Formations and orders | `formations.js`, `game.js`, [tactical decisions](docs/tactical-system/09-risques-et-decisions.md) for historical intent |
 | Map, sight, seasons | `terrain.js`, `visibility.js`, `test/visibility.test.js`, [weather guide](docs/weather.md) |
 | Solo opponent and balance | `opponent.js`, examples in `tests/ai-balance.mjs` |

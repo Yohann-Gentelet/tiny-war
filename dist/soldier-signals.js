@@ -1,4 +1,4 @@
-import {movementSquads,rallyGoal} from './game.js?v=match-ready1';
+import {movementSquads,rallyGoal} from './game.js?v=battering-ram1';
 
 export function isSoldier(unit) {
   return unit.type==='soldier' && !unit.militia && unit.squad!==undefined;

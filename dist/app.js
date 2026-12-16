@@ -2,21 +2,21 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
   previewFormationResize, previewStagedMove, elevationReachLimit, isPreparation, matchTime, recruitmentOpen,
-  squadEditable, squadSize, teamView} from './game.js?v=match-ready1';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=catapult3';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=catapult3';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=match-ready1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=match-ready1';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=match-ready1';
-import {soldierSignal} from './soldier-signals.js?v=match-ready1';
+  squadEditable, squadSize, teamView} from './game.js?v=battering-ram1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=battering-ram1';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=battering-ram1';
+import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=battering-ram1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=battering-ram1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=battering-ram1';
+import {soldierSignal} from './soldier-signals.js?v=battering-ram1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=troop-selection1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=battering-ram1';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=match-ready1';
-import {createGuestPlayback} from './guest-playback.js?v=match-ready1';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=battering-ram1';
+import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=match-ready1';
+import {createHomeVillage} from './home-village.js?v=battering-ram1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -213,10 +213,15 @@ function deploymentHint(preview) {
       : 'Right-click to add a waypoint. Release left click to order the squad.';
   }
   if (preview.enemy) return 'Release to attack this squad.';
+  if (preview.goal?.barricade!==undefined) return 'Release to attack this barricade.';
   if (preview.goal) return preview.goal.destination==='point' ? 'Release to rally here.' : 'Release to order troops to '+destinationName(preview.goal.destination)+'.';
   if (managingSquads || selectedSquads.length) {
     if (isPreparation(game)) return 'Drag new squads to place them. Shift-click or box-select to select several.';
-    return selectedAllies().length ? 'Click ground to rally, or click an enemy to attack.'
+    const allies=selectedAllies();
+    if (allies.length && allies.every(id=>game.squads.find(squad=>squad.id===id)?.type==='batteringRam')) {
+      return 'Click ground to rally, or click the enemy castle or barricade to attack.';
+    }
+    return allies.length ? 'Click ground to rally, or click an enemy to attack.'
       : 'Click a squad or drag a box around your squads.';
   }
   if (!recruitmentOpen(game)) return 'Drag a friendly squad to give an order.';
@@ -771,7 +776,7 @@ function rallyAt(e,checkpoint=false) {
 function moveSquad(unit,e,waypoints,reposition) {
   const {goal,point}=rallyAt(e);
   if (!goal) return note(commandFailures.redirect);
-  if (reposition && (goal.target || goal.destination==='castle' || waypoints.some(point=>point.target))) {
+  if (reposition && (goal.target || goal.destination==='castle' || goal.barricade!==undefined || waypoints.some(point=>point.target))) {
     return note('Choose ground to reposition a linked squad.');
   }
   issue('redirect',{unit:unit.id,squad:unit.squad,wave:unit.wave,x:point.x,z:point.z,waypoints,target:goal.target,reposition},
@@ -1092,7 +1097,7 @@ function updateSquadTooltip() {
   }
 
   const members=view.units.filter(unit=>unit.hp>0 && sameTroopGroup(hovered,unit));
-  const type=hovered.type??'soldier', isArcher=type==='archer', showsRange=isArcher || type==='catapult';
+  const type=hovered.type??'soldier', isArcher=type==='archer', showsRange=isArcher || type==='catapult' || type==='batteringRam';
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
