@@ -1,8 +1,11 @@
-import {canRecruit, MAX_LEVEL, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=field1';
-import {SPECIALIZATIONS} from './specializations.js?v=catapult3';
+import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=horse-archer1';
+import {SPECIALIZATIONS} from './specializations.js?v=horse-archer1';
+import {isSiege} from './siege.js?v=battering-ram1';
+import {hasBow} from './troop-types.js?v=horse-archer1';
 
-export const squadKeys = {soldier:'1',archer:'2',cavalry:'3',catapult:'4'};
-export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry',catapult:'Catapult'};
+export const squadKeys = {soldier:'1',archer:'2',cavalry:'3',catapult:'4',batteringRam:'5',horseArcher:'6'};
+export const squadNames = {soldier:'Knights',archer:'Archers',cavalry:'Cavalry',catapult:'Catapult',
+  batteringRam:'Battering Ram',horseArcher:'Horse Archer'};
 const formatStat = value => Number(value.toFixed(2));
 
 export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize}) {
@@ -17,12 +20,8 @@ export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize
       <div class="house-controls">
         <button class="upgrade" type="button"></button>
         <details class="house-action" hidden>
-          <summary aria-label="Choose specialization">Role</summary>
-          <div class="house-popover">
-            <div class="role-options"></div>
-            <p class="role-preview"></p>
-            <button type="button" class="commit-role" aria-label="Choose this role for the match" disabled>Choose</button>
-          </div>
+          <summary aria-label="Choose a role for this match">Role</summary>
+          <div class="house-popover role-options"></div>
         </details>
       </div>`;
     container.append(house);
@@ -70,24 +69,20 @@ export function village(container,{onSelect,onDrop,onDrag,onUpgrade,onSpecialize
         if (other!==specialize) other.open=false;
       }
     };
-    const rolePreview=house.querySelector('.role-preview'), commitRole=house.querySelector('.commit-role');
-    const view={type,title,house,card,price:card.querySelector('.troop-cost'),upgrade,
-      specialize,rolePreview,roleOptions,selectedRole:null,commitRole,key:''};
     for (const [id,role] of Object.entries(SPECIALIZATIONS[type])) {
+      const entry=document.createElement('div');
       const option=document.createElement('button');
+      const description=document.createElement('p');
       option.type='button';
       option.textContent=role.name;
-      option.setAttribute('aria-pressed','false');
-      roleOptions.append(option);
-      option.onclick=()=>{
-        view.selectedRole=id;
-        rolePreview.textContent=role.description;
-        commitRole.disabled=false;
-        for (const button of roleOptions.children) button.setAttribute('aria-pressed',String(button===option));
-      };
+      description.id=`role-${type}-${id}`;
+      description.textContent=role.description;
+      option.setAttribute('aria-describedby',description.id);
+      option.onclick=()=>onSpecialize(type,id);
+      entry.append(option,description);
+      roleOptions.append(entry);
     }
-    commitRole.onclick=()=>onSpecialize(type,view.selectedRole);
-    views.push(view);
+    views.push({type,title,house,card,price:card.querySelector('.troop-cost'),upgrade,specialize,roleOptions,key:''});
   }
   return views;
 }
@@ -96,6 +91,7 @@ export function updateVillage(views,game,team,selected,playing) {
   const points=document.getElementById('recruit-points');
   const balance=String(Math.floor(game.recruitPoints[team]+1e-8));
   if (points.textContent!==balance) points.textContent=balance;
+  const recruiting=recruitmentOpen(game);
 
   const budget=upgradesRemaining(game,team);
   const {ready,cost,progress}=upgradeProgress(game.upgradeCharge[team],budget);
@@ -116,19 +112,19 @@ export function updateVillage(views,game,team,selected,playing) {
     const isSelected=!locked && selected===v.type;
     const price=squadCost(v.type,house);
     const count=house.stock.length ? squadCount(house.stock[0]) : troopStats(v.type,house.level||1).size;
-    const key=[house.level,house.specialization,affordable,price,count,ready>0,playing,isSelected].join('|');
+    const key=[house.level,house.specialization,recruiting,affordable,price,count,ready>0,playing,isSelected].join('|');
     if (key===v.key) continue;
     v.key=key;
     v.house.classList.toggle('locked',locked);
     v.house.classList.toggle('selected',isSelected);
     v.house.classList.toggle('affordable',playing && affordable);
-    v.card.disabled=locked || !playing;
+    v.card.disabled=locked || !playing || !recruiting;
     v.card.setAttribute('aria-pressed',String(isSelected));
     v.price.textContent=price===0 ? 'Reserve' : price+' pts';
     const specialization=SPECIALIZATIONS[v.type][house.specialization];
-    const label=v.title+' · '+v.price.textContent+(locked ? ' · Locked' : !affordable ? ' · Saving points' : '');
+    const label=v.title+' · '+v.price.textContent+(locked ? ' · Locked' : !recruiting ? ' · Deploy during preparation' : !affordable ? ' · Saving points' : '');
     v.card.setAttribute('aria-label',label);
-    const category=v.type==='catapult' ? ' · Siege' : '';
+    const category=isSiege(v.type) ? ' · Siege' : '';
     v.card.title=label+category+' · '+count+' per squad'+(specialization ? ' · '+specialization.name : '')+' · '+squadKeys[v.type];
 
     const maxed=house.level>=MAX_LEVEL;
@@ -140,18 +136,13 @@ export function updateVillage(views,game,team,selected,playing) {
     v.upgrade.setAttribute('aria-label',maxed ? v.title+' at max level' : action+' '+v.title);
     const previewLevel=maxed ? house.level : house.level+1;
     const preview=troopStats(v.type,previewLevel);
-    const range=v.type==='archer' ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)'
-      : v.type==='catapult' ? ' · '+formatStat(preview.range)+' range · '+formatStat(preview.impactRadius)+' blast radius' : '';
+    const range=hasBow(v.type) ? ' · '+formatStat(preview.range)+' range ('+formatStat(preview.holdRange)+' holding)'
+      : v.type==='catapult' ? ' · '+formatStat(preview.range)+' range · '+formatStat(preview.impactRadius)+' blast radius'
+      : v.type==='batteringRam' ? ' · Building damage · Immune to field archers' : '';
     v.upgrade.title=(maxed ? 'Max level ' : locked ? 'Unlock at level ' : 'Upgrade to level ')+previewLevel+' · '+preview.size+' per squad · '
       +formatStat(preview.attack)+' attack · '+formatStat(preview.resistance*100)+'% resistance'+range;
 
     v.specialize.hidden=!playing || house.level<3 || Boolean(specialization) || !v.roleOptions.childElementCount;
-    if (v.specialize.hidden) {
-      v.specialize.open=false;
-      v.selectedRole=null;
-      v.commitRole.disabled=true;
-      v.rolePreview.textContent='';
-      for (const option of v.roleOptions.children) option.setAttribute('aria-pressed','false');
-    }
+    if (v.specialize.hidden) v.specialize.open=false;
   }
 }

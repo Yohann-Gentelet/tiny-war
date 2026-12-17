@@ -1,6 +1,11 @@
 export const PIKE_SETUP = 1.25;
+import {isMounted} from './troop-types.js?v=horse-archer1';
+
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
+const ARBALETE_RANGE = 6;
+const ARBALETE_DAMAGE_BONUS = 17;
+const ARBALETE_INTERVAL = 5;
 const HEAVY_RECRUIT_COST = 1.25;
 const BARRICADE_HP = 115;
 const BARRICADE_REACH = 7;
@@ -21,6 +26,9 @@ export const SPECIALIZATIONS = {
     },
     longbow: {
       name:'Longbow crews', description:'Gain four tiles of range after 1.4 s of setup. March more slowly.'
+    },
+    arbalete: {
+      name:'Arbalète', description:`Crossbows deal ${ARBALETE_DAMAGE_BONUS} extra damage per bolt and reach ${ARBALETE_RANGE} tiles farther. Reloads take ${ARBALETE_INTERVAL} s.`
     }
   },
   cavalry: {
@@ -31,7 +39,9 @@ export const SPECIALIZATIONS = {
       name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 25% more.'
     }
   },
-  catapult: {}
+  horseArcher: {},
+  catapult: {},
+  batteringRam: {}
 };
 
 const canOrder = (state,team) => state.winner===null && (team===0 || team===1);
@@ -60,6 +70,8 @@ export function specializedTroopStats(unit,base) {
       const gain=unit.setup>=LONGBOW_SETUP ? LONGBOW_RANGE : 0;
       return {...base,range:base.range+gain,holdRange:base.holdRange+gain,speed:base.speed*.86};
     }
+    case 'arbalete': return {...base,attack:base.attack+ARBALETE_DAMAGE_BONUS,interval:ARBALETE_INTERVAL,
+      range:base.range+ARBALETE_RANGE,holdRange:base.holdRange+ARBALETE_RANGE,accuracyRangeBonus:ARBALETE_RANGE};
     case 'scout': return {...base,attack:base.attack*.78,speed:base.speed*1.16};
     case 'heavy': return {...base,attack:base.attack+1,speed:base.speed*.88};
     default: return base;
@@ -184,8 +196,10 @@ export function escortSpeed(unit,speed,escorts) {
   return shields?.some(shield=>distanceSquared(unit,shield)<9**2) ? Math.min(speed,1.4) : speed;
 }
 
-export function roleSearchRange(unit,range) {
-  return unit.role==='longbow' ? range+LONGBOW_RANGE : range;
+export function roleSearchRange(unit,range,alreadySpecialized=false) {
+  if (unit.role==='longbow') return range+LONGBOW_RANGE;
+  if (unit.role==='arbalete' && !alreadySpecialized) return range+ARBALETE_RANGE;
+  return range;
 }
 
 export function prepareRole(unit,dt,foe,inPosition=false) {
@@ -207,15 +221,15 @@ export function roleStops(unit) {
   return unit.stagger>0 || unit.planting===true || (unit.role==='longbow' && unit.setup>0 && unit.setup<LONGBOW_SETUP);
 }
 
-export function roleMoveTarget(unit,foe,range) {
-  if (unit.role!=='skirmisher' || unit.hold || !foe || unit.hit<=.2) return null;
-  const distance=Math.hypot(unit.x-foe.x,unit.z-foe.z), spacing=range*.7;
+export function roleMoveTarget(unit,foe,range,skirmishSpacing) {
+  if (unit.hold || !foe || (skirmishSpacing===undefined && (unit.role!=='skirmisher' || unit.hit<=.2))) return null;
+  const distance=Math.hypot(unit.x-foe.x,unit.z-foe.z), spacing=range*(skirmishSpacing??.7);
   if (distance<.001 || distance>=spacing) return null;
   return {x:foe.x+(unit.x-foe.x)*spacing/distance,z:foe.z+(unit.z-foe.z)*spacing/distance,reach:0};
 }
 
 export function roleHit(state,unit,foe,nearby,strike) {
-  if (unit.role==='pikeman' && unit.planted && foe?.type==='cavalry') {
+  if (unit.role==='pikeman' && unit.planted && isMounted(foe?.type)) {
     foe.stagger=Math.max(foe.stagger??0,1.2);
     strike(foe.id,foe.team,5);
   }

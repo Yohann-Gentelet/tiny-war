@@ -74,7 +74,7 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible,select:focus-vis
 .home-pin[aria-pressed="true"]{z-index:1;background:var(--wine);border-color:var(--gilt)}
 .home-pin:focus-visible,.home-pin:hover{z-index:2}
 .home-place-pin:not([aria-pressed="true"]){background:#262a21}
-.home-pin-icon{width:20px;height:20px;image-rendering:pixelated}
+.home-pin-icon{width:24px;height:24px;image-rendering:pixelated}
 .home-pin-label{
   display:none;position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);
   padding:3px 7px;border:1px solid var(--gold);background:var(--iron);color:var(--cream);white-space:nowrap;font-size:14px;pointer-events:none
@@ -85,7 +85,7 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible,select:focus-vis
   position:static;width:auto;height:auto;display:flex;flex-wrap:wrap;gap:8px;
   margin:0;padding:95px var(--home-edge) 12px;
 }
-.home-map-unavailable .home-pin{position:relative;display:flex;width:auto;gap:6px;padding:4px 8px;transform:none}
+.home-map-unavailable .home-pin{position:relative;display:flex;width:auto;height:auto;gap:6px;padding:4px 8px;transform:none}
 .home-map-unavailable .home-pin-label{display:block;position:static;transform:none;padding:0;border:0;background:none}
 #home-map-status{width:fit-content;margin:0 var(--home-edge);padding:6px 9px}
 #home-building-details{
@@ -209,6 +209,11 @@ dialog,#home-building-details{
 .clock{border-left:1px solid var(--gold);padding-left:9px;color:var(--gilt);font-size:17px;font-weight:600}
 .match-hud button,.map-buttons button,.tactical-button{min-height:36px;padding:4px 9px;font-size:14px}
 .match-hud button{justify-self:end;display:grid;place-items:center;width:40px;padding:0;pointer-events:auto}
+.match-phase{display:grid;justify-items:center;gap:6px}
+#preparation-ready{justify-self:center;display:flex;gap:8px;width:auto;min-height:32px;padding:4px 10px}
+#preparation-ready[aria-pressed="true"]{background:#374c30;border-color:#a8bb76}
+#preparation-ready:disabled{opacity:.62;cursor:default}
+#preparation-ready-count{color:var(--muted)}
 .menu-icon{width:14px;height:2px;background:var(--gilt);box-shadow:0 -5px var(--gilt),0 5px var(--gilt)}
 .map-controls,#tactics{position:absolute;z-index:3;top:64px}
 .map-controls{right:var(--edge);display:grid;justify-items:end;gap:5px;pointer-events:none}
@@ -232,15 +237,14 @@ dialog,#home-building-details{
 .tactical-controls p:empty{display:none}
 #squad-orders{min-width:0;padding:8px;pointer-events:auto}
 #merge-all{margin-top:4px}
-#archer-stance{display:flex;gap:4px}
 #squad-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-top:5px}
 
-#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
+#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(780px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
 .reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px}
 .reserve-actions:not(:has(> button:not([hidden]))){position:absolute}
 #hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .reserve-actions button{pointer-events:auto;border-color:var(--gilt);min-height:36px}
-#houses{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#houses{width:100%;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .house{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;pointer-events:auto}
 .house.selected{background:var(--wine);border-color:var(--gilt)}
 .troop-card{min-height:46px;display:grid;align-content:center;justify-items:start;gap:1px;min-width:0;padding:4px 7px;background:none;border:0;text-align:left;touch-action:none;cursor:grab}
@@ -265,8 +269,8 @@ dialog,#home-building-details{
 .house-popover{position:absolute;bottom:calc(100% + 6px);left:0;width:min(224px,84vw);max-height:calc(100dvh - 180px);overflow:auto;padding:10px}
 .house:nth-child(2) .house-popover{left:50%;transform:translateX(-50%)}
 .house:last-child .house-popover{left:auto;right:0}
-.house-action p{margin:6px 0;color:var(--cream);font-size:14px;line-height:1.35}
-.role-options{display:flex;flex-wrap:wrap;gap:4px}
+.role-options{display:grid;gap:8px}
+.role-options p{margin:4px 0 0;color:var(--cream);font-size:14px;line-height:1.35}
 .drag-squad{position:fixed;pointer-events:none;z-index:10;padding:5px 10px;color:var(--gilt);transform:translate(8px,-110%);font-size:14px}
 
 .troop-stats{position:absolute;z-index:2;pointer-events:none;width:min(208px,100%);padding:8px 10px;border-top:2px solid #86c8d9;font-size:14px;line-height:1.3}
@@ -324,11 +328,11 @@ dialog{padding:21px;width:min(380px,92vw);max-height:calc(100dvh - 26px);font-si
 dialog::backdrop{background:#211915a6}
 dialog h2{margin:0 35px 12px 0;font:2.33rem/1 var(--blackletter)}
 dialog p{margin:0 0 12px;line-height:1.35;overflow-wrap:anywhere}
-.close,#actions button,#actions a{
+.close,#actions button,#actions a,.split-actions button{
   min-height:36px;padding:5px 10px;border:1px solid #775436;background:#f6dfaf;color:var(--ink);
   box-shadow:inset 0 0 0 2px #c09961,0 2px 0 #71502e;
 }
-#actions button:first-of-type,.close{
+#actions button:first-of-type,.split-actions button[type=submit],.close{
   border-color:#49231b;background:var(--wine);color:var(--cream);
   box-shadow:inset 0 0 0 2px #9c6240,0 2px 0 #49231b;
 }
@@ -337,6 +341,9 @@ dialog :focus-visible{outline-color:var(--wine)}
 #actions{display:grid;gap:8px}
 #actions a{text-decoration:none;text-align:center;color:inherit}
 #actions input{width:100%;padding:8px;background:#f9e8bf;border:1px solid #92714d}
+#split-counts{display:grid;gap:8px;margin-bottom:12px}
+.split-actions{display:flex;gap:8px}
+.split-actions button{flex:1}
 .controls-guide{margin-top:14px;border-top:1px solid #987046;padding-top:8px;font-size:14px}
 .controls-guide summary{cursor:pointer;font-size:15px}
 .controls-guide p{margin:8px 0 0}
@@ -361,6 +368,7 @@ dialog :focus-visible{outline-color:var(--wine)}
   .battle-time{gap:5px;padding-inline:7px}
   .clock{padding-left:5px}
   .map-controls,#tactics{top:56px}
+  #battle:has(#preparation-ready:not([hidden])) :is(.map-controls,#tactics){top:94px}
   .map-buttons button,.tactical-button{min-height:36px}
   .map-buttons button:not(.tactical-button){width:32px}
   #houses{gap:4px}
@@ -371,6 +379,6 @@ dialog :focus-visible{outline-color:var(--wine)}
 @media(max-height:500px){
   #village{bottom:6px;gap:3px}
 }
-@media(max-width:375px){
-  #houses{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:560px){
+  #houses{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
