@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {create,deploy,linkSquads,mergeSelectedSquads,snapshot,splitOptions,splitSquad,step} from '../dist/game.js?v=squad-split2';
-import {executeOrder,hostOrders} from '../dist/duel-orders.js?v=squad-split2';
+import {create,deploy,linkSquads,mergeSelectedSquads,snapshot,splitOptions,splitSquad,step} from '../dist/game.js?v=horse-archer1';
+import {executeOrder,hostOrders} from '../dist/duel-orders.js?v=player-placement1';
 
 function field(options) {
   const game=create(options);

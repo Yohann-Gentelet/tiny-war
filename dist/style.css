@@ -237,15 +237,14 @@ dialog,#home-building-details{
 .tactical-controls p:empty{display:none}
 #squad-orders{min-width:0;padding:8px;pointer-events:auto}
 #merge-all{margin-top:4px}
-#archer-stance{display:flex;gap:4px}
 #squad-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-top:5px}
 
-#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
+#village{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(780px,calc(100% - 2 * var(--edge)));display:grid;justify-items:center;gap:4px;pointer-events:none}
 .reserve-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px}
 .reserve-actions:not(:has(> button:not([hidden]))){position:absolute}
 #hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .reserve-actions button{pointer-events:auto;border-color:var(--gilt);min-height:36px}
-#houses{width:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#houses{width:100%;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .house{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;pointer-events:auto}
 .house.selected{background:var(--wine);border-color:var(--gilt)}
 .troop-card{min-height:46px;display:grid;align-content:center;justify-items:start;gap:1px;min-width:0;padding:4px 7px;background:none;border:0;text-align:left;touch-action:none;cursor:grab}
@@ -380,6 +379,6 @@ dialog :focus-visible{outline-color:var(--wine)}
 @media(max-height:500px){
   #village{bottom:6px;gap:3px}
 }
-@media(max-width:470px){
+@media(max-width:560px){
   #houses{grid-template-columns:repeat(3,minmax(0,1fr))}
 }

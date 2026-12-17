@@ -1,7 +1,8 @@
 import {clipBuffer,combatSound,loadRecordings} from './combat-sounds.js?v=village-steps1';
-import {isSoldier} from './soldier-signals.js?v=squad-split2';
+import {isSoldier} from './soldier-signals.js?v=horse-archer1';
 import {stonePosition} from './catapult.js?v=catapult3';
 import {isSiege} from './siege.js?v=battering-ram1';
+import {isMounted} from './troop-types.js?v=horse-archer1';
 import {footstepSound} from './footstep-sounds.js?v=field1';
 
 const groundSoundRange=48;
@@ -217,7 +218,7 @@ export function createTroopAudio(context,channels,bank) {
           const cue=cueAt('strain',dx,dz);
           if (cue) siege.push(cue);
         }
-        const mounted=unit.type==='cavalry';
+        const mounted=isMounted(unit.type);
         const stride=mounted ? 2 : footStride;
         const previous=footing.get(unit.id);
         if (!previous) {

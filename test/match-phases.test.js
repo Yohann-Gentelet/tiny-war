@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  canRecruit, canSee, create, deploy, deploymentPreview, previewStagedMove, snapshot, step, teamView
-} from '../dist/game.js?v=squad-split2';
-import {executeOrder, hostOrders} from '../dist/duel-orders.js';
+  canRecruit, canSee, create, deploy, deploymentPreview, orderTrajectories, previewStagedMove, snapshot, step, teamView, troops
+} from '../dist/game.js?v=horse-archer1';
+import {executeOrder, hostOrders, previewPlayerDeployment} from '../dist/duel-orders.js';
 import {createGuestPlayback} from '../dist/guest-playback.js';
 import {createOpponent} from '../dist/opponent.js';
 import {createStateReceiver, createStateSender} from '../dist/state-sync.js';
@@ -11,6 +11,28 @@ import {createStateReceiver, createStateSender} from '../dist/state-sync.js';
 const createMatch = () => create({phased:true});
 const soldierOrder = {action:'deploy',troop:'soldier',x:0,z:-28};
 const near = (actual,expected) => assert.ok(Math.abs(actual-expected)<1e-8,`${actual} ≈ ${expected}`);
+
+for (const troop of Object.keys(troops)) test(`player deployment leaves ${troop} in place until ordered`,()=>{
+  for (const team of [0,1]) {
+    const game=createMatch();
+    const order={action:'deploy',troop,x:team ? -32 : 0,z:team ? -32 : 32};
+    // Even an old guest asking to advance cannot assign a route at deployment.
+    if (team) Object.assign(order,{id:1,round:0,hold:false,destination:'west',rally:true});
+    const preview=previewPlayerDeployment(game,team,order);
+    assert.equal(preview.route.length,1);
+    const result=team ? hostOrders(team,0)(game,order) : executeOrder(game,team,order);
+    assert.ok(result.ok,result.reason);
+    const poses=()=>game.units.map(({x,z})=>[x,z]);
+    const start=poses();
+    assert.deepEqual(start,preview.positions.map(({x,z})=>[x,z]));
+    assert.equal(game.squads[0].hold,true);
+    assert.ok(game.units.every(unit=>unit.hold && unit.order===undefined));
+    step(game,game.phaseEndsAt);
+    for (let i=0;i<20;i++) step(game,.05);
+    assert.deepEqual(orderTrajectories(game,team),[]);
+    assert.deepEqual(poses(),start);
+  }
+});
 
 test('preparation freezes the field and the loop uses only the allotted battle time', () => {
   const game=createMatch();
@@ -107,7 +129,7 @@ test('the duel sends staged squads only to their owners until battle opens', () 
   };
   receive();
   assert.ok(deploy(game,0,0,28,'archer',true));
-  const red={...soldierOrder,id:1,round:0,hold:true};
+  const red={...soldierOrder,id:1,round:0};
   const accepted=orders(game,red);
   assert.equal(accepted.ok,true);
   assert.deepEqual(orders(game,red),accepted);
@@ -231,7 +253,7 @@ test('a guest can place, reform, link and merge staged squads without spending a
   const orders=hostOrders(1,0);
   let serial=0;
   const order=(action,args)=>orders(game,{action,...args,id:++serial,round:0,phaseEndsAt:60});
-  const deployAt=x=>order('deploy',{x,z:-28,troop:'soldier',hold:true});
+  const deployAt=x=>order('deploy',{x,z:-28,troop:'soldier'});
   assert.ok(deployAt(-16).ok);
   assert.ok(deployAt(0).ok);
   assert.ok(deployAt(22).ok);
@@ -300,7 +322,7 @@ test('upgrading a house updates troops of that type placed in the current prepar
 test('staged cavalry starts battle from its placed ranks, arrives, and takes a new order', () => {
   const game=createMatch();
   const order=(action,args)=>executeOrder(game,1,{action,...args});
-  assert.ok(order('deploy',{troop:'cavalry',x:8,z:-31,hold:true}).ok);
+  assert.ok(order('deploy',{troop:'cavalry',x:8,z:-31}).ok);
   const [squad]=game.squads;
   assert.ok(order('reform',{squad:squad.id,formation:'line'}).ok);
   assert.ok(order('stage-move',{squads:[squad.id],dx:5,dz:-4}).ok);

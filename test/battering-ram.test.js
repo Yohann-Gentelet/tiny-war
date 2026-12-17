@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads,castleZ,create,deploy,linkSquads,movementSquads,rallySquads,redirect,snapshot,step,troopStats} from '../dist/game.js?v=squad-split2';
+import {attackSquads,castleZ,create,deploy,linkSquads,movementSquads,rallySquads,redirect,snapshot,step,troopStats} from '../dist/game.js?v=horse-archer1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {ramCycle} from '../dist/siege.js?v=battering-ram1';
 import {createStateReceiver,createStateSender} from '../dist/state-sync.js';
@@ -34,8 +34,8 @@ test('a guest recruits and links a ram as one siege body with a shared march pac
   const accept=hostOrders(0,7);
   const send=(id,action,fields)=>accept(game,JSON.parse(JSON.stringify({id,round:7,action,...fields})));
   game.villages[0][type].level=4;
-  assert.equal(send(1,'deploy',{troop:type,x:3,z:33,hold:true,formation:'line'}).ok,false);
-  assert.ok(send(2,'deploy',{troop:type,x:3,z:33,hold:true,formation:'free'}).ok);
+  assert.equal(send(1,'deploy',{troop:type,x:3,z:33,formation:'line'}).ok,false);
+  assert.ok(send(2,'deploy',{troop:type,x:3,z:33,formation:'free'}).ok);
   const [ram]=game.units;
   assert.equal(game.units.length,1);
   assert.deepEqual(game.squads[0].ids,[ram.id]);

@@ -1,6 +1,6 @@
 import {assignSlots, circleDimensions, formations, formationColumns, formationSlots, formationSpacing, freeSpacing, isCrowdFormation,
-  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=battering-ram1';
-import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=battering-ram1';
+  rankStep, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
+import {updateAlliedPassages, WEAVE_CONTACT} from './allied-passage.js?v=horse-archer1';
 import {W,H,CASTLE_WIDTH,CASTLE_DEPTH,TOWER_RADIUS,TOWER_SPAWN_RADIUS,battlefieldElevation,movementBounds,movementMargin,battlefieldBounds,battlefieldDetour,battlefieldSegmentFits,castleScale,clampToBattlefield,elevationPace,findCliffPath,CLIFF_PATH_CELLS,generateMap,onBattlefield,towerScale} from './terrain.js?v=forest-zones1';
 import {advanceWeather,createWeather} from './weather.js?v=storm-forecast1';
 import {chooseSeason} from './seasons.js?v=seasons4';
@@ -9,15 +9,16 @@ import {advanceColumn,columnPath} from './column-path.js?v=movement2';
 import {ATTACK_REVEAL_TIME,enemySight,fogOfWar,teamView} from './visibility.js?v=match-ready1';
 import {launchStone,siegeCycle,stoneImpactDuration,stonePosition} from './catapult.js?v=forest-zones1';
 import {isSiege,ramCycle} from './siege.js?v=battering-ram1';
+import {hasBow,isMounted,mountedBowDrawTime} from './troop-types.js?v=horse-archer1';
 
 import {
   barricadePreview as previewBarricade, placeBarricade as buildBarricade,
   buildRoleIndex, escortSpeed, heavyChargeHit, prepareRole, roleCanAttack, roleHit, roleMoveTarget,
   roleSearchRange, roleStops, roleTarget, shieldTarget, specializedRecruitCost,
   specializedTroopStats, towerCaptureRate
-} from './specializations.js?v=battering-ram1';
+} from './specializations.js?v=horse-archer1';
 
-export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=battering-ram1';
+export {chooseSpecialization, orderEscort, setPikes} from './specializations.js?v=horse-archer1';
 export {ATTACK_REVEAL_TIME, canSee, concealed, FOREST_SPOT_RANGE, fogOfWar, lineOfSight, SIGHT_INTERVAL, SIGHT_RANGE,
   sightRange, teamView, visibleEnemies} from './visibility.js?v=match-ready1';
 
@@ -39,11 +40,13 @@ export const MAX_RALLY_WAYPOINTS = 12;
 export const soldier = {hp:60, attack:4, speed:1.9, range:1.05, interval:.85, cost:30, size:18, growth:2, radius:.52};
 export const archer = {hp:36, attack:3, speed:1.7, range:10, holdRange:16, interval:1.2, cost:40, size:10, radius:.50};
 export const cavalry = {hp:78, attack:4, archerBonus:2, speed:3.8, range:1.35, interval:.9, cost:38, size:14, growth:1.5, radius:.74};
+export const horseArcher = {hp:48, attack:2.5, speed:4.15, range:9.5, holdRange:11, interval:1.5,
+  cost:53, size:8, radius:cavalry.radius, movingMissChance:.12, skirmishSpacing:.70, arrowHeight:1.35};
 export const catapult = {category:'siege', hp:160, attack:26, speed:1.15, range:23, interval:5.2,
   dispersion:3.25, impactRadius:2.6, cost:65, size:1, growth:0, radius:1.75};
 export const batteringRam = {category:'siege', hp:245, attack:48, speed:1.05, range:2.28, interval:3.3,
   cost:75, size:1, growth:0, radius:1.95};
-export const troops = {soldier, archer, cavalry, catapult, batteringRam};
+export const troops = {soldier, archer, cavalry, catapult, batteringRam, horseArcher};
 const maxSiegeRadius=Math.max(catapult.radius,batteringRam.radius);
 
 const castleHalfWidth = s => CASTLE_WIDTH*castleScale(s.map)/2;
@@ -112,7 +115,8 @@ export function elevationReachLimit(s,from) {
 // Effective reach of an archer standing at `shooter` against a point. `shooter` can be a unit or any
 // `{x,z}` with optional `level`, `role` and `hold` fields, so the AI can value candidate positions.
 export function archerReach(s,shooter,target,hold=shooter.hold===true || shooter.order==='waiting' || shooter.order==='guard') {
-  const stats=specializedTroopStats(shooter,troopStats('archer',shooter.level??1));
+  const type=hasBow(shooter.type) ? shooter.type : 'archer';
+  const stats=specializedTroopStats(shooter,troopStats(type,shooter.level??1));
   return (hold ? stats.holdRange : stats.range)+elevationRangeBonus(s,shooter,target);
 }
 export const CASTLE_HP = 1000;
@@ -126,6 +130,7 @@ const upgrades = {
   soldier: {attack:.1, resistance:.027},
   archer: {attack:.28, resistance:.018, range:.3},
   cavalry: {attack:.5, resistance:.024},
+  horseArcher: {attack:.24, resistance:.015, range:.22},
   catapult: {attack:1.5, resistance:.018},
   batteringRam: {attack:3, resistance:.018}
 };
@@ -140,7 +145,7 @@ const troopLevels = Object.fromEntries(Object.entries(troops).map(([type,base])=
       attack:base.attack+rank*gain.attack,
       resistance:rank*gain.resistance,
       range:base.range+rangeGain,
-      holdRange:type==='archer'?base.holdRange+rangeGain:undefined
+      holdRange:hasBow(type)?base.holdRange+rangeGain:undefined
     };
   })];
 }));
@@ -870,7 +875,7 @@ function linkCrowdRadius(count,radius) {
 }
 
 function finalMountedRally(group,plan) {
-  return group.squad.type==='cavalry' && !group.looseArea && plan && plan.index===plan.legs.length-1;
+  return isMounted(group.squad.type) && !group.looseArea && plan && plan.index===plan.legs.length-1;
 }
 
 function finishLinkedLegs(s,movements) {
@@ -879,7 +884,7 @@ function finishLinkedLegs(s,movements) {
     if (!attached.length || !attached.every(group=>{
       const {squad,linkTarget,members,fighting,hurt}=group;
       if (fighting || hurt) return false;
-      const tolerance=squad.type==='cavalry' && !squad.slots ? .05 : LINK_ALIGNMENT_TOLERANCE;
+      const tolerance=isMounted(squad.type) && !squad.slots ? .05 : LINK_ALIGNMENT_TOLERANCE;
       if (!withinRadius(squad.x,squad.z,linkTarget,tolerance)) return false;
       if (squad.slots) return squad.ids.length===members.length
         && members.every((unit,i)=>unit?.hp>0 && unit.id===squad.ids[i] && rankErrorSquared(squad,i,unit)<=RANK_SETTLED**2);
@@ -1411,7 +1416,7 @@ function rankHeading(squad) {
 }
 
 function orderedSlot(squad,i) {
-  const state=squad.type==='cavalry' ? squadRuntime.get(squad) : undefined;
+  const state=isMounted(squad.type) ? squadRuntime.get(squad) : undefined;
   if (state?.columnTrace?.slots===squad.slots && state?.columnTargets?.[i]) return state.columnTargets[i];
   const [dx,dz]=rotateSlot(squad.slots[i],state?.physicalAngle??squad.angle);
   return [squad.x+dx,squad.z+dz];
@@ -1488,7 +1493,7 @@ function passageIntent(s,group,roles,escorts) {
   const tolerance=circle ? timeTolerance : squad.slots && lead.escort===undefined ? .12 : order?.reach??0;
   if (!crossingCircle && order && withinRadius(squad.x,squad.z,order,tolerance)) {
     // Keep an active crossing open while the mounted rear ranks are still passing.
-    if (squad.type!=='cavalry' || !squad.slots || members.every((unit,i)=>!unit || inRank(squad,i,unit))) return;
+    if (!isMounted(squad.type) || !squad.slots || members.every((unit,i)=>!unit || inRank(squad,i,unit))) return;
   }
   group.goal=goal;
   group.speed=escortSpeed(lead,specializedTroopStats(lead,troopStats(lead.type,lead.level)).speed,escorts)
@@ -1695,9 +1700,9 @@ function advanceAnchor(s,squad,members,state,dt,group) {
     const shouldTurn=skein ? goalDistance-reach>RANK_SETTLED && Math.abs(turn)>1e-7
       : goalDistance-reach>Math.max(6,2*outerRadius) && Math.abs(turn)>Math.PI/4;
     if (shouldTurn && members.every(Boolean) && rankFitsWaypoint(s,rotated,{x,z},stats.radius)) {
-      if (squad.type==='cavalry' && (!skein || state.physicalAngle===undefined)) state.physicalAngle=angle;
+      if (isMounted(squad.type) && (!skein || state.physicalAngle===undefined)) state.physicalAngle=angle;
       squad.angle=rotated.angle;
-      if (squad.type!=='cavalry') reorderRanks(squad,members,assignSlots(members,squad.slots.map(slot=>rotateSlot(slot,squad.angle)),squad));
+      if (!isMounted(squad.type)) reorderRanks(squad,members,assignSlots(members,squad.slots.map(slot=>rotateSlot(slot,squad.angle)),squad));
     }
   }
   const {halfWidth,halfDepth}=movementBounds(s.map);
@@ -1724,7 +1729,7 @@ function advanceAnchor(s,squad,members,state,dt,group) {
     for (const [i,unit] of members.entries()) {
       if (unit && !state.contactSince.has(unit.id) && !roleStops(unit)) {
         // A rider following its planned lane is still keeping pace with its rank.
-        const offset=unit.type==='cavalry' ? group.weaveOffsets?.get(unit.id) : undefined;
+        const offset=isMounted(unit.type) ? group.weaveOffsets?.get(unit.id) : undefined;
         error=Math.max(error,rankErrorSquared(squad,i,unit,offset));
       }
       if (error>saturated) break;
@@ -1767,7 +1772,7 @@ function advanceAnchor(s,squad,members,state,dt,group) {
   group.atGoal=Boolean(order && !pursuit && !join && arrived);
   const finalRally=group.atGoal && !group.linkTarget && !remainingRallyRoute(s,lead);
   if (finalRally) state.manualMove=false;
-  if (squad.type==='cavalry') {
+  if (isMounted(squad.type)) {
     group.anchorSpeed=finalRally && distanceToGoal<=timeTolerance ? 0
       : Math.hypot(squad.x-group.previousAnchor.x,squad.z-group.previousAnchor.z)/dt;
   }
@@ -1903,7 +1908,7 @@ function updateSquads(s,groups,dt) {
     }
     if (squad.reforming && !squad.engaged && state.physicalAngle===undefined && maximumError<=RANK_SETTLED**2) {
       const heading=rankHeading(squad);
-      const mounted=squad.type==='cavalry';
+      const mounted=isMounted(squad.type);
       if (!mounted || alive.every(unit=>mountedHeadingError(heading,unit.heading)===0
         && (anchorSpeed>0 || (mountedSpeed.get(unit)??0)<=timeTolerance))) {
         if (!mounted && state.turning==='stationary') {
@@ -1946,7 +1951,7 @@ function hasTargets(s,squad,members,nearby=()=>s.units,squads=buildRoleIndex(s.u
     const stats=specializedTroopStats(unit,troopStats(unit.type,unit.level)), hold=holdingArcher(unit);
     const range=hold ? stats.holdRange : stats.range;
     const search=roleSearchRange(unit,hold ? range : Math.max(6,range),true);
-    const bowman=unit.type==='archer';
+    const bowman=hasBow(unit.type);
     const anchor=orderPosition(s,unit), escort=roleTarget(unit,squads);
     if (unit.type==='batteringRam') {
       const objective=anchor??castleTarget(s,unit);
@@ -1974,7 +1979,7 @@ function compatible(first,second) {
 }
 
 function sameStance(type,first,second) {
-  if (type!=='archer') return true;
+  if (!hasBow(type)) return true;
   const holding=holdingArcher(first[0]);
   return first.every(unit=>holdingArcher(unit)===holding) && second.every(unit=>holdingArcher(unit)===holding);
 }
@@ -2478,7 +2483,7 @@ function beginFormation(s,squad,formation,angle,turning,columns) {
   }
   squad.formation=formation;
   setRanks(squad,members,slots);
-  if (squad.type==='cavalry' && turning && columns===undefined && Math.abs(angleDifference(angle,oldAngle))>1e-7) {
+  if (isMounted(squad.type) && turning && columns===undefined && Math.abs(angleDifference(angle,oldAngle))>1e-7) {
     state.physicalAngle=oldAngle;
     squad.ids=assignFormationRanks(squad,members,slots.map(slot=>rotateSlot(slot,oldAngle)));
   }
@@ -2981,7 +2986,7 @@ function enemyNearby(s,unit,range,nearby,anchor,escort,local,focus) {
   let preferred=null, preferredDistance=focus ? Math.max(range,focus.range)**2 : 0;
   // An archer compares targets by effective distance: the ground distance less its elevation bonus,
   // squared with its sign so that targets brought inside zero still sort nearest first.
-  const height=unit.type==='archer' && s.map?.relief ? groundHeight(s,unit) : null;
+  const height=hasBow(unit.type) && s.map?.relief ? groundHeight(s,unit) : null;
   const seen=enemySight(s,unit.team);
   for (const enemy of nearby) {
     if (unit.team===enemy.team) continue;
@@ -3014,7 +3019,7 @@ function enemyNearby(s,unit,range,nearby,anchor,escort,local,focus) {
     }
   }
   // A rider can pursue a bowman until another enemy engages it in melee.
-  if (focus?.battalion && preferred && foe && unit.type!=='archer'
+  if (focus?.battalion && preferred && foe && !hasBow(unit.type)
     && best<=(radiusOf(unit)+radiusOf(foe)+.15)**2
     && preferredDistance>Math.max(troopStats(unit.type,unit.level).range,radiusOf(unit)+radiusOf(preferred)+.08)**2) {
     return foe;
@@ -3023,7 +3028,7 @@ function enemyNearby(s,unit,range,nearby,anchor,escort,local,focus) {
 }
 
 function withinOrder(unit,enemy,anchor,distance) {
-  if (distance<=2**2) return true;
+  if (distance<=2**2 || unit.type==='horseArcher') return true;
   if (unit.order==='guard' || unit.order==='waiting') {
     return unit.type==='archer' || unit.type==='catapult'
       || (enemy.x-anchor.x)**2+(enemy.z-anchor.z)**2<=(anchor.reach+.65)**2;
@@ -3136,13 +3141,13 @@ function crowdSteering(unit,group,nearby,waypoint,travelX,travelZ) {
   let x=0, z=0, sidestep=0, nearest=Infinity;
   for (const mate of nearby) {
     const crossing=group.crossings?.get(mate.squad);
-    if (crossing && (crossing.local || unit.type==='cavalry')) {
+    if (crossing && (crossing.local || isMounted(unit.type))) {
       const {axis:route,direction}=crossing;
       const dx=unit.x-mate.x, dz=unit.z-mate.z;
       const along=-(dx*route.dx+dz*route.dz)*direction, across=dx*route.dz-dz*route.dx;
       const clearance=radiusOf(unit)+radiusOf(mate)+.16;
       if (along<-.65 || along>3 || Math.abs(across)>=clearance) continue;
-      const mounted=unit.type==='cavalry';
+      const mounted=isMounted(unit.type);
       // Smooth the side change and the trailing edge of mounted avoidance.
       const side=mounted ? clamp(across/.18,-1,1) : Math.abs(across)>.18 ? Math.sign(across) : direction;
       const rearFade=mounted ? clamp((along+.65)/.65,0,1) : 1;
@@ -3258,7 +3263,7 @@ function yieldToRanks(s,unit,group,neighborGroups,target,reach) {
 const crowdRoutes=new WeakMap();
 
 function faceTroop(unit,heading,moves) {
-  if (unit.type!=='cavalry') unit.heading=heading;
+  if (!isMounted(unit.type)) unit.heading=heading;
   else if (mountedHeadingError(heading,unit.heading)!==0) {
     moves.set(unit,{remaining:0,heading,budget:0});
   }
@@ -3353,7 +3358,7 @@ function moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,keepTogethe
     if (!pace) return;
     const bearing=Math.atan2(vx,vz);
     const heading=target.heading??(move ? bearing : u.heading);
-    if (u.type==='cavalry') {
+    if (isMounted(u.type)) {
       const length=Math.hypot(vx,vz)*pace;
       // Inside the goal area crowd steering can still request a local separation step.
       const stop={x,z,reach:waypoint ? 0 : reach};
@@ -3398,11 +3403,11 @@ function sweepMountedContacts(units,dt,paths,moves,neighbors,membership,blockedR
     return bodies.get(unit);
   }
   for (const unit of units) {
-    if (unit.type!=='cavalry') continue;
+    if (!isMounted(unit.type)) continue;
     // Both bodies may travel during dt. Five tiles/s bounds the current role speeds.
-    const clearance=Math.max(2,cavalry.radius+maxSiegeRadius);
+    const clearance=Math.max(2,radiusOf(unit)+Math.max(maxSiegeRadius,cavalry.radius,horseArcher.radius));
     for (const other of neighbors(unit,Math.min(W+H,10*dt+clearance))) {
-      if (other===unit || (other.type==='cavalry' && other.id<unit.id)) continue;
+      if (other===unit || (isMounted(other.type) && other.id<unit.id)) continue;
       if (other.team===unit.team) {
         if (other.squad===unit.squad) continue;
         const ally=membership.get(other.id)?.group, own=membership.get(unit.id)?.group;
@@ -3481,7 +3486,7 @@ function stopBlockedRanks(moves,neighbors,membership,dt) {
 }
 
 function holdingArcher(u) {
-  return u.type==='archer' && (u.hold===true || u.order==='waiting' || u.order==='guard');
+  return hasBow(u.type) && (u.hold===true || u.order==='waiting' || u.order==='guard');
 }
 
 function targetGroup(reference,groups,unitsById,roleGroups,units) {
@@ -3681,7 +3686,7 @@ function fight(s,dt) {
   }
   for (const group of groups) {
     const {squad,state,members}=group;
-    if (squad.type==='cavalry') group.manualMoveAtStart=state.manualMove;
+    if (isMounted(squad.type)) group.manualMoveAtStart=state.manualMove;
     if (state.physicalAngle!==undefined && !group.interrupted && !group.passageTargets) {
       if (!group.crossings) {
         group.previousRanks={trace:state.columnTrace,slots:squad.slots,ids:squad.ids,
@@ -3697,18 +3702,18 @@ function fight(s,dt) {
       if (Math.abs(turn-delta)<1e-8) delete state.physicalAngle;
     } else delete state.rotationShare;
     if (squad.slots && !group.converging && !group.passageTargets && (!group.rallyFocus || group.pursuit)) {
-      if (group.rigid || squad.type==='cavalry') group.previousAnchor={x:squad.x,z:squad.z};
+      if (group.rigid || isMounted(squad.type)) group.previousAnchor={x:squad.x,z:squad.z};
       group.atCastle=advanceAnchor(s,squad,members,state,dt,group);
     } else if (state.columnTrace && (group.converging || group.passageTargets)) {
       delete state.columnTrace;
       delete state.columnTargets;
     }
     group.formingCrowd=squad.reforming && !group.interrupted && !group.fighting;
-    group.aligningRanks=squad.type==='cavalry' && squad.reforming && state.physicalAngle===undefined
+    group.aligningRanks=isMounted(squad.type) && squad.reforming && state.physicalAngle===undefined
       && !group.anchorSpeed && !group.crossings && (state.turning==='stationary'
         || members.every((unit,i)=>!unit || rankErrorSquared(squad,i,unit)<=RANK_SETTLED**2));
     // Let late riders reach their slots even when a Column finishes at the board edge.
-    group.settlingRanks=squad.type==='cavalry' && group.atGoal && state.columnTrace?.done && !group.crossings
+    group.settlingRanks=isMounted(squad.type) && group.atGoal && state.columnTrace?.done && !group.crossings
       && members.some((unit,i)=>unit && rankErrorSquared(squad,i,unit)>MOUNTED_RANK_REST**2);
     if (group.formingCrowd && state.physicalAngle===undefined) rebalanceRanks(s,squad,members,state,troops[squad.type].radius);
     if (squad.formation==='loose' && !squad.slots) group.looseArea=looseBounds(squad);
@@ -3739,12 +3744,42 @@ function fight(s,dt) {
       impact.sourceDamage=amount;
     }
   }
+  function shootBow(u,target,stats,lift,speed=0) {
+    const distance=Math.hypot(target.x-u.x,target.z-u.z);
+    const falloff=isMounted(target.type) ? archerAccuracy.cavalryFalloffPerTile : archerAccuracy.falloffPerTile;
+    const excess=distance-lift-archerAccuracy.guaranteedRange-(stats.accuracyRangeBonus??0);
+    const penalty=distance>timeTolerance ? (stats.movingMissChance??0)*Math.min(1,speed/stats.speed) : 0;
+    const missChance=Math.max(0,excess*falloff)+penalty;
+    u.hit=stats.interval;
+    if (target.hp>0 && fogOfWar(s)) u.revealedUntil=s.time+ATTACK_REVEAL_TIME;
+    fireArrow(s,u.team,target.id??null,u.x,u.z,target.x,target.z,stats.attack,{
+      height:stats.arrowHeight,missed:missChance>0 && Math.random()<missChance,qualified:!u.militia,source:u
+    });
+  }
+
+  function aimMountedBow(u,target,stats,range) {
+    const lift=target ? elevationRangeBonus(s,u,target) : 0;
+    if (u.hit>mountedBowDrawTime+timeTolerance || roleStops(u) || !target
+      || !withinRadius(u.x,u.z,target,Math.max(0,range+lift)+timeTolerance)) {
+      delete u.bowDrawAt;
+      return;
+    }
+    u.bowAim=Math.atan2(target.x-u.x,target.z-u.z);
+    u.bowDrawAt??=s.time;
+    if (u.hit<=timeTolerance && s.time+timeTolerance>=u.bowDrawAt+mountedBowDrawTime) {
+      shootBow(u,target,stats,lift,mountedSpeed.get(u)??0);
+      u.bowShotAt=s.time;
+      delete u.bowDrawAt;
+    }
+  }
+
   // The order of one unit. Kept as its own function so the engine compiles the per-unit
   // work once instead of recompiling the loop inside this long function on every tick.
   function command(u) {
     const base=troopStats(u.type??'soldier',u.level);
     const member=membership.get(u.id), group=member?.group, squad=group?.squad;
     const ram=u.type==='batteringRam';
+    const mountedBow=u.type==='horseArcher', bowman=hasBow(u.type);
     if (u.siegeAt!==undefined && advanceSiegeCycle(s,u,base,passive,strike,sound)) {
       u.hit=Math.max(0,u.hit-dt);
       if (group) group.fighting=true;
@@ -3755,15 +3790,22 @@ function fight(s,dt) {
       settleOrder(s,u,false,freeMembers);
     }
     const rallyFocus=u.order==='focus' ? rallyTargets.get(u.destination) : undefined;
-    if ((u.order==='focus' && (passive || ram || rallyFocus===null)) || (ram && group?.pursuit)) return;
+    if ((u.order==='focus' && (passive || ram || rallyFocus===null)) || (ram && group?.pursuit)) {
+      if (mountedBow) delete u.bowDrawAt;
+      return;
+    }
     const pursuit=rallyFocus??group?.pursuit, focus=rallyFocus??group?.focus, join=group?.join;
     const holding=holdingArcher(u) && !pursuit && !join;
     const search=roleSearchRange(u,holding ? base.holdRange : Math.max(6,base.range));
     const anchor=orderPosition(s,u,freeMembers), escort=roleTarget(u,squads);
-    const nearby=neighbors(u,Math.max(6,search+(u.type==='archer' ? elevationReachLimit(s,u) : 0),focus?.range??0));
+    const nearby=neighbors(u,Math.max(6,search+(bowman ? elevationReachLimit(s,u) : 0),focus?.range??0));
     const local=squad && isLocal(squad)
       ? {range:specializedTroopStats(u,base).range,following:group.state.contactSince.has(u.id)} : null;
-    const foe=passive || ram ? null : enemyNearby(s,u,search,nearby,anchor,escort,local,focus);
+    const acquired=passive || ram ? null : enemyNearby(s,u,search,nearby,anchor,escort,local,focus);
+    // On a movement order the rider can use its bow without leaving its lane or rank.
+    const followingOrder=mountedBow && !pursuit && (group?.linkTarget || group?.passageTargets
+      || squad?.reforming || group?.state.manualMove || join || (anchor && !holding));
+    const foe=followingOrder ? null : acquired;
     const rigidAttack=focus?.battalion && formations[squad.formation].rigid;
     const waypoint=pursuit?.point??join?.center??group?.linkPoint??group?.linkTarget;
     const objective=group?.merging && !pursuit
@@ -3775,13 +3817,14 @@ function fight(s,dt) {
     const combat=!passive && hostileTarget;
     const distance=Math.hypot(target.x-u.x,target.z-u.z);
     // Height above the target lengthens an archer's reach and its accurate range alike.
-    const lift=u.type==='archer' && hostileTarget ? elevationRangeBonus(s,u,target) : 0;
+    const lift=bowman && hostileTarget ? elevationRangeBonus(s,u,target) : 0;
     prepareRole(u,dt,combat && distance<=search+lift ? target : null,holding);
     const stats=specializedTroopStats(u,base);
-    const range=(holding ? stats.holdRange : stats.range)+lift;
+    const bowRange=holding ? stats.holdRange : stats.range;
+    const range=bowRange+lift;
     const reach=hostileTarget ? (foe && !wall ? Math.max(range,stats.radius+radiusOf(foe)+.08) : range)
       : objective.reach+(freeMembers && u.order==='waiting' ? FREE_RALLY_MARGIN : 0);
-    const indirect=u.type==='archer' || u.type==='catapult';
+    const indirect=bowman || u.type==='catapult';
     const inReach=combat && ram ? ramCanHit(s,u,target,reach)
       : distance<=reach+1e-7 && (combat && indirect || elevationPace(s.map,u,target)>0);
     if (rigidAttack ? combat && distance<=reach+timeTolerance : foe && local) group.state.contacts.add(u.id);
@@ -3791,6 +3834,10 @@ function fight(s,dt) {
     const distanceLimit=dt*Math.min(troopSpeed,linked ? group.linkLimit : Infinity);
     const waiting=u.order==='waiting' || u.order==='guard';
     u.hit=Math.max(0,u.hit-dt);
+    if (mountedBow) {
+      const aim=passive ? null : wall??acquired??(combat ? target : null);
+      aimMountedBow(u,aim,stats,bowRange);
+    }
     if (group && (foe || wall || (combat && inReach))) group.fighting=true;
     const passageTarget=group?.passageTargets?.get(u.id);
     if (passageTarget && !foe && !wall && !(combat && inReach)) {
@@ -3864,9 +3911,9 @@ function fight(s,dt) {
         const [x,z]=orderedSlot(squad,member.i);
         const offset=group.weaveOffsets?.get(u.id);
         const slot=clampToBattlefield(s.map,x+(offset?.x??0),z+(offset?.z??0),movementMargin(s.map,stats.radius));
-        const steering=group.localCrossing || (u.type==='cavalry' && group.crossings && !inRank(squad,member.i,u))
+        const steering=group.localCrossing || (isMounted(u.type) && group.crossings && !inRank(squad,member.i,u))
           || (group.formingCrowd && !withinRadius(u.x,u.z,slot,.18));
-        if (u.type==='cavalry') {
+        if (isMounted(u.type)) {
           const restingReform=group.aligningRanks;
           const settledColumn=group.atGoal && group.state.columnTrace?.done && !group.crossings;
           if ((restingReform || settledColumn) && withinRadius(u.x,u.z,slot,restingReform ? RANK_SETTLED : MOUNTED_RANK_REST)) {
@@ -3881,7 +3928,7 @@ function fight(s,dt) {
         const slotSpeed=lastSlot ? Math.hypot(x-lastSlot[0],z-lastSlot[1])/dt : group.anchorSpeed??0;
         const restingRank=waiting && !group.manualMoveAtStart && (!group.previousAnchor
           || withinRadius(squad.x,squad.z,group.previousAnchor,timeTolerance));
-        const staticRank=u.type==='cavalry' && (squad.formation==='line' || squad.formation==='skein') && slotSpeed===0
+        const staticRank=isMounted(u.type) && (squad.formation==='line' || squad.formation==='skein') && slotSpeed===0
           && (squad.reforming || restingRank) && !steering && !group.crossings && !linked
           && !pursuit && !join && !group.fighting && !remainingRallyRoute(s,u);
         // A settled rank keeping its ordered heading uses the same tolerance as the completed pivot.
@@ -3889,34 +3936,37 @@ function fight(s,dt) {
         const rankReach=staticRank ? (squad.reforming ? RANK_SETTLED-timeTolerance
           : keepTurn ? RANK_SETTLED : MOUNTED_RANK_REST) : 0;
         moveTroop(s,u,slot,rankReach,distanceLimit,moves,steering ? group : undefined,nearby);
-        if (u.type==='cavalry' && moves.has(u)) moves.get(u).targetSpeed=slotSpeed;
+        if (isMounted(u.type) && moves.has(u)) moves.get(u).targetSpeed=slotSpeed;
         return;
       }
     }
     if (combat && inReach) {
+      if (mountedBow) {
+        const evade=canMove && (!waiting || pursuit) && !wall ? roleMoveTarget(u,foe,range,stats.skirmishSpacing) : null;
+        if (evade) {
+          const point=clampToBattlefield(s.map,evade.x,evade.z,movementMargin(s.map,stats.radius));
+          moveTroop(s,u,point,0,distanceLimit,moves);
+        }
+        return;
+      }
       if (distance>timeTolerance) {
         faceTroop(u,Math.atan2(target.x-u.x,target.z-u.z),moves);
       }
       const maneuver=canMove && !waiting && !wall && !rigidAttack ? roleMoveTarget(u,foe,range) : null;
       if (maneuver) moveTroop(s,u,maneuver,maneuver.reach,distanceLimit,moves);
+      else if (bowman && u.hit===0 && roleCanAttack(u)) shootBow(u,target,stats,lift);
       else if (u.hit===0 && roleCanAttack(u)) {
         u.hit=stats.interval;
         if (foe && !wall && fogOfWar(s)) u.revealedUntil=s.time+ATTACK_REVEAL_TIME;
         if (isSiege(u.type)) {
           startSiegeCycle(s,u,target);
-        } else if (u.type==='archer') {
-          const falloff=foe?.type==='cavalry' && !wall ? archerAccuracy.cavalryFalloffPerTile : archerAccuracy.falloffPerTile;
-          const missChance=(distance-lift-archerAccuracy.guaranteedRange-(stats.accuracyRangeBonus??0))*falloff;
-          fireArrow(s,u.team,target.id??null,u.x,u.z,target.x,target.z,stats.attack,{
-            missed:missChance>0 && Math.random()<missChance,qualified:!u.militia,source:u
-          });
         } else {
           const bonus=u.type==='cavalry' && foe?.type==='archer' && !wall ? stats.archerBonus : 0;
           strike(target.id??null,1-u.team,stats.attack+bonus,!u.militia,true);
           sound(u.type==='cavalry' ? 'mounted' : 'melee',target.x,target.z,wall ? 'wood' : foe ? armorSound(foe) : 'stone');
           if (foe && !wall) {
             roleHit(s,u,foe,nearby,(id,enemy,amount)=>strike(id,enemy,amount,!u.militia,true));
-            if (u.role==='pikeman' && u.planted && foe.type==='cavalry') piked.add(foe);
+            if (u.role==='pikeman' && u.planted && isMounted(foe.type)) piked.add(foe);
             const action=group?.state.charge, rider=action?.riders.get(u.id);
             if (rider?.armed && !rider.spent && rallySquadKey(foe)===action.key
               && Math.cos(angleDifference(Math.atan2(foe.x-u.x,foe.z-u.z),u.heading))>.65)
@@ -3945,11 +3995,12 @@ function fight(s,dt) {
     if (u.role==='heavy') heavyChargeHit(foe,nearby,(id,enemy,amount)=>strike(id,enemy,amount,true,true));
   }
   for (const unit of piked) {
+    if (unit.type==='horseArcher') delete unit.bowDrawAt;
     const rider=membership.get(unit.id)?.group.state.charge?.riders.get(unit.id);
     if (rider) { rider.spent=true; rider.armed=false; }
   }
-  const paths=5*dt>cavalry.radius ? new Map() : undefined;
-  for (const u of s.units) if (u.type==='cavalry') {
+  const paths=5*dt>Math.min(cavalry.radius,horseArcher.radius) ? new Map() : undefined;
+  for (const u of s.units) if (isMounted(u.type)) {
     if (roleStops(u)) {
       interruptMomentum(u,membership);
       moves.delete(u);
@@ -3960,7 +4011,7 @@ function fight(s,dt) {
     const goal=intent??{bearing:u.heading,remaining:speed*speed/20,budget:0};
     const path=paths && [];
     if (path) paths.set(u,path);
-    const fits=(from,to)=>passageFits(s,from,to,cavalry.radius);
+    const fits=(from,to)=>passageFits(s,from,to,radiusOf(u));
     moves.set(u,mountedStep(u,speed,goal,dt,fits,path));
   }
   const blockedRanks=stopBlockedRanks(moves,neighbors,membership,dt);
@@ -3968,7 +4019,7 @@ function fight(s,dt) {
   if (paths) sweepMountedContacts(s.units,dt,paths,moves,neighbors,membership,blockedRanks);
   for (const [unit,position] of moves) {
     const accepted=!(unit.stagger>0) && !blockedRanks.has(membership.get(unit.id)?.group);
-    if (unit.type==='cavalry') {
+    if (isMounted(unit.type)) {
       position.accepted=accepted;
       position.dx=accepted ? position.x-unit.x : 0;
       position.dz=accepted ? position.z-unit.z : 0;
@@ -3978,7 +4029,7 @@ function fight(s,dt) {
     if (accepted) {
       unit.x=position.x;
       unit.z=position.z;
-      if (unit.type!=='cavalry') unit.heading=position.heading;
+      if (!isMounted(unit.type)) unit.heading=position.heading;
     }
   }
   for (let index=firstNewArrow;index<s.arrows.length;index++) {
@@ -4074,7 +4125,7 @@ function fight(s,dt) {
   separateUnits(s,membership);
   for (const unit of s.units) {
     const member=membership.get(unit.id);
-    if (unit.type==='cavalry') {
+    if (isMounted(unit.type)) {
       const move=moves.get(unit);
       if (move?.accepted) {
         // Project only the correction opposing the accepted chord onto its arc.

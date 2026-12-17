@@ -1,4 +1,6 @@
 export const PIKE_SETUP = 1.25;
+import {isMounted} from './troop-types.js?v=horse-archer1';
+
 const LONGBOW_SETUP = 1.4;
 const LONGBOW_RANGE = 4;
 const ARBALETE_RANGE = 6;
@@ -37,6 +39,7 @@ export const SPECIALIZATIONS = {
       name:'Heavy riders', description:'A commanded charge disrupts clustered militia. Hit harder, ride more slowly and cost 25% more.'
     }
   },
+  horseArcher: {},
   catapult: {},
   batteringRam: {}
 };
@@ -218,15 +221,15 @@ export function roleStops(unit) {
   return unit.stagger>0 || unit.planting===true || (unit.role==='longbow' && unit.setup>0 && unit.setup<LONGBOW_SETUP);
 }
 
-export function roleMoveTarget(unit,foe,range) {
-  if (unit.role!=='skirmisher' || unit.hold || !foe || unit.hit<=.2) return null;
-  const distance=Math.hypot(unit.x-foe.x,unit.z-foe.z), spacing=range*.7;
+export function roleMoveTarget(unit,foe,range,skirmishSpacing) {
+  if (unit.hold || !foe || (skirmishSpacing===undefined && (unit.role!=='skirmisher' || unit.hit<=.2))) return null;
+  const distance=Math.hypot(unit.x-foe.x,unit.z-foe.z), spacing=range*(skirmishSpacing??.7);
   if (distance<.001 || distance>=spacing) return null;
   return {x:foe.x+(unit.x-foe.x)*spacing/distance,z:foe.z+(unit.z-foe.z)*spacing/distance,reach:0};
 }
 
 export function roleHit(state,unit,foe,nearby,strike) {
-  if (unit.role==='pikeman' && unit.planted && foe?.type==='cavalry') {
+  if (unit.role==='pikeman' && unit.planted && isMounted(foe?.type)) {
     foe.stagger=Math.max(foe.stagger??0,1.2);
     strike(foe.id,foe.team,5);
   }

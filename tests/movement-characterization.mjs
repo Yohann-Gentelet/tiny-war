@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import * as original from '../dist/game.js';
 import {angleDifference,mountedStep} from '../dist/mounted-motion.js';
+import {isMounted} from '../dist/troop-types.js?v=horse-archer1';
 import {createObserver,loadHistoricalEngine,loadProbeEngine} from './movement-characterization-probe.mjs';
 
 const dt=.05, seed=42, epsilon=1e-8;
@@ -44,6 +45,16 @@ const fixtures={
   'rest-line':rest('line'),
   'rest-column':rest('column'),
   'rest-skein':rest('skein'),
+  'horse-archer'(engine,game) {
+    const squad=lot(engine,game,'horseArcher',{count:4,x:14,z:38,formation:'column'});
+    const reached=(x,z)=>game.units.every(unit=>unit.order==='waiting')
+      && Math.hypot(squad.x-x,squad.z-z)<.15 && squad.cohesive;
+    assert.ok(engine.rallySquads(game,0,[squad.id],14,25));
+    return {ticks:580,actions:{280:()=>{
+      assert.ok(reached(14,25));
+      assert.ok(engine.rallySquads(game,0,[squad.id],22,19));
+    }},verify:()=>assert.ok(reached(22,19))};
+  },
   circle(engine,game) {
     const ring=lot(engine,game,'soldier',{formation:'circle',count:18,x:0,z:32});
     const archers=lot(engine,game,'archer',{count:10,x:0,z:47});
@@ -254,7 +265,7 @@ async function characterize(engine,name,{trace=false}={}) {
   });
   const [plain,silent,observed]=lanes;
   const frames=[];
-  const observer=createObserver(observed.game.units.filter(u=>name==='circle' || u.type==='cavalry' || siegeTypes.has(u.type))
+  const observer=createObserver(observed.game.units.filter(u=>name==='circle' || isMounted(u.type) || siegeTypes.has(u.type))
     .map(u=>u.id),frame=>frames.push(frame));
   for (let i=0;i<observed.fixture.ticks;i++) {
     for (const lane of lanes) {

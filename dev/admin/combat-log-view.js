@@ -1,4 +1,4 @@
-const names={soldier:'Soldat',archer:'Archer',cavalry:'Cavalier',castle:'Château',barricade:'Barricade'};
+const names={soldier:'Soldat',archer:'Archer',cavalry:'Cavalier',horseArcher:'Archer monté',castle:'Château',barricade:'Barricade'};
 const reasons={level:'Niveau',heavy:'Cavalerie lourde',scout:'Éclaireur',cavalryAgainstArchers:'Cavalerie contre archer',
   plantedPikes:'Piques plantées contre cavalier',charge:'Impact de charge',heavyCharge:'Charge lourde contre la milice'};
 const format=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});

@@ -1,4 +1,5 @@
 import {isSiege} from './siege.js?v=battering-ram1';
+import {isMounted} from './troop-types.js?v=horse-archer1';
 
 export const formations = {
   free: {label:'Free', description:'Loose spacing. Troops find their own way around obstacles and stay together.', speed:1},
@@ -18,7 +19,7 @@ export function supportsFormation(type, formation, hasShields=false) {
     case 'block': return type==='soldier';
     case 'circle': return type==='soldier' || type==='archer';
     case 'skein':
-    case 'column': return type==='cavalry';
+    case 'column': return isMounted(type);
     case 'shield-wall': return type==='soldier' && hasShields;
     case 'loose': return type==='archer';
     default: return false;

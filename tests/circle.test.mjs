@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,deploy,linkSquads,previewFormationResize,previewStagedMove,rallySquads,reform,resizeSquad,snapshot,step,troops,turnSquad} from '../dist/game.js?v=squad-split2';
+import {create,deploy,linkSquads,previewFormationResize,previewStagedMove,rallySquads,reform,resizeSquad,snapshot,step,troops,turnSquad} from '../dist/game.js?v=horse-archer1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {formationColumns,formationSlots,formations,rankStep,supportsFormation} from '../dist/formations.js';
 

@@ -1,10 +1,21 @@
 import {
-  attackSquads, chargeSquad, chooseSpecialization, deploy, groupSquads, isPreparation, linkSquads, mergeSelectedSquads, mergeSquads,
-  moveStagedSquads, orderEscort, placeBarricade, previewDeploy, rallySquads, redirect, reform,
+  attackSquads, chargeSquad, chooseSpecialization, deploy, deploymentPreview, groupSquads, isPreparation, linkSquads,
+  mergeSelectedSquads, mergeSquads, moveStagedSquads, orderEscort, placeBarricade, rallySquads, redirect, reform,
   recruitmentOpen, resizeSquad, setPikes, setPreparationReady, splitSquad, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=squad-split2';
+} from './game.js?v=horse-archer1';
 
-export const RULES_VERSION = 61;
+export const RULES_VERSION = 63;
+export const DEPLOYMENT_FAILURE = 'The formation is blocked or the squad is unavailable.';
+
+// A player places a squad. Only a separate field order can send it marching.
+// Keep the AI's deployment options out of both the preview and incoming orders.
+function playerDeploymentArgs(game,team,{x,z,troop,formation,spawn,engineer}) {
+  return [game,team,x,z,troop,true,{formation,spawn,engineer}];
+}
+
+export function previewPlayerDeployment(game,team,order) {
+  return deploymentPreview(...playerDeploymentArgs(game,team,order));
+}
 
 const preparationActions=new Set(['preparation-ready','deploy','upgrade','specialize','stage-move','reform','resize','turn','merge','split','group','ungroup','link','unlink']);
 
@@ -38,10 +49,8 @@ export function executeOrder(game,team,order) {
       return moveStagedSquads(game,team,order.squads,order.dx,order.dz);
     case 'deploy': {
       if (!recruitmentOpen(game)) return {ok:false,reason:'Recruitment opens during preparation.'};
-      const {x,z,troop,hold,formation,spawn,engineer}=order;
-      const options={spawn,engineer};
-      if (deploy(game,team,x,z,troop,hold,{...options,formation})) return {ok:true};
-      return previewDeploy(game,team,x,z,troop,formation,hold,options);
+      const ok=deploy(...playerDeploymentArgs(game,team,order));
+      return ok ? {ok} : {ok,reason:DEPLOYMENT_FAILURE};
     }
     case 'upgrade': {
       const ok=upgrade(game,team,order.troop);

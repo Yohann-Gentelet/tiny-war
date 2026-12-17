@@ -301,7 +301,7 @@ test('a blocked tower cannot spend recruit points or start its deployment cooldo
   assert.ok(tower.readyAt > game.time);
 });
 
-test('home drop lanes choose the same physical objectives for both players', () => {
+test('automatic AI deployment uses the same physical lanes for both teams', () => {
   const game = create();
   for (const team of [0, 1]) {
     const side = team ? -1 : 1;
@@ -399,7 +399,7 @@ test('Arbalète deploys as an archer role and fires heavier bolts farther apart'
       assert.equal(guestOrder(game,{...specialize,id:2}).ok,true);
       assert.equal(guestOrder(game,specialize).ok,false);
     }
-    assert.equal(guestOrder(game,{round:1,id:3,action:'deploy',troop:'archer',x:14,z:-30,hold:true}).ok,true);
+    assert.equal(guestOrder(game,{round:1,id:3,action:'deploy',troop:'archer',x:14,z:-30}).ok,true);
     reserve(game,0,'soldier',1);
     assert.ok(deploy(game,0,14,30,'soldier',true));
     const [shooter,target] = game.units;

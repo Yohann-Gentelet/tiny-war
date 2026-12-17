@@ -3,8 +3,9 @@ import {
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
   isPreparation, matchTime, recruitmentOpen, setPreparationReady
-} from './game.js?v=squad-split2';
+} from './game.js?v=horse-archer1';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
+import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
 
 const DEFAULT_ORDER = ['soldier', 'archer', 'cavalry'];
 const TOWER_ORDER = ['cavalry', 'soldier', 'archer'];
@@ -54,7 +55,8 @@ const COUNTERS = {
   cavalry: {soldier: 0, pike: -.6, archer: .6, cavalry: .2, batteringRam: .7}
 };
 const CATEGORIES = ['soldier', 'pike', 'archer', 'cavalry', 'batteringRam'];
-const category = unit => unit.role === 'pikeman' ? 'pike' : unit.type === 'catapult' ? 'archer' : unit.type;
+const category = unit => unit.role === 'pikeman' ? 'pike'
+  : isMounted(unit.type) ? 'cavalry' : unit.type === 'catapult' ? 'archer' : unit.type;
 
 // The thresholds below were tuned on the classic field. Generated maps are deeper and wider.
 const fieldDepth = game => Math.abs(castleZ(game))/CASTLE_Z;
@@ -66,7 +68,7 @@ function formationFor(game,team,forward,type) {
   const fronts=new Map();
   for (const unit of game.units) {
     if (unit.team===team || unit.militia || unit.z*forward>=12*fieldDepth(game)) continue;
-    const front=fronts.get(unit.squad)??{x:0,count:0,melee:unit.type!=='archer'};
+    const front=fronts.get(unit.squad)??{x:0,count:0,melee:!hasBow(unit.type)};
     front.x+=unit.x;
     front.count++;
     fronts.set(unit.squad,front);
@@ -113,7 +115,7 @@ function deployAtHome(game, team, forward, type, destination, threat, rally = fa
 
 function commandSpecialists(game, sight, team, forward) {
   const allies = game.units.filter(unit => unit.team === team && unit.squad !== undefined);
-  const riders = sight.units.filter(unit => unit.team !== team && unit.type === 'cavalry');
+  const riders = sight.units.filter(unit => unit.team !== team && isMounted(unit.type));
   const issued = new Set();
   // One shield squad per archer squad. Escorting shields move as a rigid rank, and two ranks
   // closing on the same archers stop each other for good.
@@ -144,7 +146,7 @@ function survey(game, team, forward) {
   const view = {
     threat: null, exposedArcher: null, enemyCavalry: false, centralAllies: 0, centralEnemies: 0,
     enemy: {soldier: 0, pike: 0, archer: 0, cavalry: 0, batteringRam: 0},
-    own: {soldier: 0, archer: 0, cavalry: 0, catapult: 0, batteringRam: 0},
+    own: Object.fromEntries(Object.keys(troops).map(type=>[type,0])),
     enemyTotal: 0, ownTotal: 0, enemyRiders: 0
   };
   for (const unit of game.units) {
@@ -161,7 +163,7 @@ function survey(game, team, forward) {
     if (Math.abs(unit.x) < central && depth < 15*deep) view.centralEnemies++;
     if (depth < 0 && (!view.threat || depth < view.threat.z * forward)) view.threat = unit;
     if (unit.type === 'archer' && depth < 3*deep) view.exposedArcher ??= unit;
-    if (unit.type === 'cavalry') {
+    if (isMounted(unit.type)) {
       view.enemyCavalry = true;
       view.enemyRiders++;
     }
@@ -181,7 +183,7 @@ function createLedger(team) {
   let health = new Map(), castle = null;
   const reach = unit => {
     const stats = troopStats(unit.type, unit.level ?? 1);
-    return (unit.type === 'archer' ? stats.holdRange + 4 : stats.range) + 1.5;
+    return (hasBow(unit.type) ? stats.holdRange + 4 : stats.range) + 1.5;
   };
   function observe(game) {
     // Militia are candidates too, so a blow they most likely struck is not credited to trained troops.

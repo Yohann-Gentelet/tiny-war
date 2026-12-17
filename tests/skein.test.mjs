@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {create,deploy,mergeSelectedSquads,previewFormationResize,rallySquads,reform,resizeSquad,
-  snapshot,step,troops,turnSquad} from '../dist/game.js?v=squad-split2';
+  snapshot,step,troops,turnSquad} from '../dist/game.js?v=horse-archer1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {formationColumns,formationSlots,rankStep,supportsFormation} from '../dist/formations.js';
 
@@ -25,7 +25,9 @@ function tick(game,n=60) {
 }
 
 test('Skein fits one to a hundred riders, mirrored, centered and clear at each width',()=>{
-  for (const type of Object.keys(troops)) assert.equal(supportsFormation(type,'skein'),type==='cavalry');
+  for (const type of Object.keys(troops)) {
+    assert.equal(supportsFormation(type,'skein'),type==='cavalry' || type==='horseArcher');
+  }
   assert.deepEqual(pattern(2),[[0,-pitch/2],[0,pitch/2]]);
   assert.deepEqual(pattern(5).map(([x])=>x),[0,-.8,.8,-1.6,1.6]);
   for (let n=1;n<=100;n++) {

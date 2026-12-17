@@ -1,6 +1,6 @@
 import {makeAmbience,makeRiverAmbience,makeThunder,thunderVariantCount} from './weather-sounds.js?v=optimization1';
-import {windGustAt} from './weather-art.js?v=battering-ram1';
-import {createTroopAudio} from './troop-audio.js?v=squad-split2';
+import {windGustAt} from './weather-art.js?v=horse-archer1';
+import {createTroopAudio} from './troop-audio.js?v=horse-archer1';
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const treeRange=25;

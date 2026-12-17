@@ -14,7 +14,8 @@ import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
 import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS} from '../../dist/village-profile.js?v=village1';
 
-const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte',batteringRam:'Bélier'};
+const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte',
+  batteringRam:'Bélier',horseArcher:'Archers montés'};
 const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:'Orage',snow:'Neige'};
 const seasonNames={spring:'Printemps',summer:'Été',fall:'Automne',winter:'Hiver'};
 const temperatureFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
@@ -131,7 +132,6 @@ panel.innerHTML=`
           <label>Z<input id="dev-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="${DEPLOY_LINE+5}"></label>
         </div>
         <label>Formation<select id="dev-formation"></select></label>
-        <label class="dev-check" id="dev-hold-row" hidden><input id="dev-hold" type="checkbox"> Tenir la position</label>
         <label class="dev-check" id="dev-engineer-row"><input id="dev-engineer" type="checkbox"> Déployer des ingénieurs</label>
         <div class="dev-row">
           <button type="button" data-action="spawn">Générer et déployer un lot</button>
@@ -346,7 +346,6 @@ function loadHouse(game) {
   const type=choice('troop'), house=game.villages[team()][type];
   field('level').value=house.level;
   options('role',[['','Aucune'],...Object.entries(SPECIALIZATIONS[type]).map(([role,info])=>[role,info.name])],house.specialization??'');
-  field('hold-row').hidden=type!=='archer';
   field('engineer-row').hidden=type!=='soldier';
 }
 
@@ -449,7 +448,7 @@ function deployment(generate) {
   const troop=choice('troop');
   return deploySquad(developmentSession().game,team(),{
     troop, spawn:choice('spawn'), formation:value('formation'),
-    x:number('x'), z:number('z'), hold:troop==='archer' && field('hold').checked,
+    x:number('x'), z:number('z'),
     engineer:troop==='soldier' && field('engineer').checked
   },generate);
 }

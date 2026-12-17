@@ -1,22 +1,23 @@
-import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost, deploymentPreview,
+import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, canRecruit, squadCost,
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
   previewFormationResize, previewStagedMove, elevationReachLimit, isPreparation, matchTime, recruitmentOpen,
-  splitOptions, squadEditable, squadSize, teamView} from './game.js?v=squad-split2';
-import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=battering-ram1';
-import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=battering-ram1';
-import {executeOrder, hostOrders, RULES_VERSION} from './duel-orders.js?v=squad-split2';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=squad-split2';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=squad-split2';
-import {soldierSignal} from './soldier-signals.js?v=squad-split2';
+  splitOptions, squadEditable, squadSize, teamView} from './game.js?v=horse-archer1';
+import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=horse-archer1';
+import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
+import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=player-placement1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=player-placement1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=horse-archer1';
+import {soldierSignal} from './soldier-signals.js?v=horse-archer1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=squad-split2';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=horse-archer1';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=squad-split2';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=horse-archer1';
 import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=squad-split2';
+import {createHomeVillage} from './home-village.js?v=horse-archer1';
+import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 
 const el = id => document.getElementById(id);
@@ -100,9 +101,9 @@ let noteUntil = 0;
 let soundUntil=Infinity;
 let selected = null;
 let squadSelection = null, dragPointer = null;
-let aim=null, touchAim=false, boardPointerType='', holdArchers=true;
+let aim=null, touchAim=false, boardPointerType='';
 let managingSquads=false, selectedSquads=[], squadOrdersKey='';
-const archerStance=el('archer-stance'), confirmDeploy=el('confirm-deploy');
+const confirmDeploy=el('confirm-deploy');
 const squadList=el('squad-list');
 const mergeChoice=el('merge-choice');
 const selectionBox=el('selection-box'), mergeAll=el('merge-all'), mergeField=el('merge-field');
@@ -118,7 +119,7 @@ const playing = () => Boolean(opponent || ready);
 const canDeploy = () => playing() && !mapLoading && !menu.open && game.winner===null;
 const canPlace = () => canDeploy() && recruitmentOpen(game);
 const commandFailures = {
-  deploy:'The formation is blocked or the squad is unavailable.',
+  deploy:DEPLOYMENT_FAILURE,
   upgrade:'That upgrade is unavailable.',
   specialize:'That specialization is unavailable.',
   redirect:'Choose a rally point on clear ground, a tower, or a castle.',
@@ -235,8 +236,7 @@ function deploymentHint(preview) {
   if (!selected) return 'Select or drag a troop card to deploy.';
   if (!canRecruit(game,team,selected)) return squadNames[selected]+' need '+squadCost(selected,game.villages[team][selected])+' recruit points.';
   if (touchAim) return preview.reason ?? 'Tap Deploy squad to confirm the marked positions.';
-  if (preview.holding) return isPreparation(game) ? 'Deploy here. This squad will hold position.' : 'Deploy here. Drag the squad to set a rally point.';
-  if (preview.destination) return 'Deploy toward '+destinationName(preview.destination)+'.';
+  if (preview.positions) return isPreparation(game) ? 'Deploy here. This squad will hold position.' : 'Deploy here. Drag the squad to set a rally point.';
   return 'Choose home ground or an owned tower.';
 }
 function destinationName(destination) {
@@ -312,7 +312,6 @@ function resetControls() {
   clearAim();
   managingSquads=false;
   selectedSquads=[];
-  setArcherStance(true);
   pendingOrders.clear();
   orderSerial=0;
   processGuestOrder=hostOrders(1,round);
@@ -653,23 +652,20 @@ function deploymentAt(point) {
   const tower=game.towers.find(tower=>Math.hypot(point.x-tower.x,point.z-tower.z)<=tower.spawnRadius);
   return tower ? {x:tower.x,z:tower.z,spawn:tower.id} : {x:point.x,z:point.z,spawn:'home'};
 }
-function holdOnDeployment(type) {
-  return type!=='archer' || holdArchers;
-}
-function previewAt(point,type,hold=holdOnDeployment(type)) {
+function previewAt(point,type) {
   const {x,z,spawn}=point;
   const house=game.villages[team][type];
   const tower=game.towers.find(tower=>tower.id===spawn);
   const ready=tower && towersUnlocked(game) && tower.readyAt<=matchTime(game)+1e-8;
   const key=[game.time,game.phase,game.serial,game.units.length,game.recruitPoints[team],house.stock.length,
-    house.level,house.specialization,ready,x,z,type,spawn,hold].join('|');
+    house.level,house.specialization,ready,x,z,type,spawn].join('|');
   if (key!==previewKey) {
     previewKey=key;
-    previewValue=deploymentPreview(game,team,x,z,type,hold,{spawn});
+    previewValue=previewPlayerDeployment(game,team,{x,z,spawn,troop:type});
   }
   return previewValue;
 }
-function deployAt(e,type=selected,tower,hold=holdOnDeployment(type)) {
+function deployAt(e,type=selected,tower) {
   if (!canPlace() || managingSquads) return;
   if (!type) return note('Select a troop to deploy.');
   const point=tower ?? pointAt(e);
@@ -685,11 +681,8 @@ function deployAt(e,type=selected,tower,hold=holdOnDeployment(type)) {
     if (station.contested) return note('Clear the contested tower to deploy here.');
     if (station.readyAt>matchTime(game)+1e-8) return note('This tower is on cooldown.');
   }
-  const preview=previewAt(placement,type,hold);
-  if (!preview) return note(commandFailures.deploy);
-  const success=preview.holding ? 'Squad holding position.'
-    : 'Squad deployed toward '+destinationName(preview.destination)+'.';
-  issue('deploy',{...placement,troop:type,hold},success);
+  if (!previewAt(placement,type)) return note(commandFailures.deploy);
+  issue('deploy',{...placement,troop:type},'Squad holding position.');
 }
 function pickTroop(e,troops=view.units,padding=0) {
   const bounds=board.getBoundingClientRect();
@@ -999,11 +992,10 @@ function fieldPreview() {
   const readyToDeploy=selected && canRecruit(game,team,selected);
   if (managingSquads || !readyToDeploy) return {hoveredSquad};
   const point=aim??hoverPoint??(document.activeElement===board ? defaultAim() : null);
-  const lanes=!holdOnDeployment(selected);
-  if (!point) return {hoveredSquad,lanes};
+  if (!point) return {hoveredSquad};
   const formation=previewAt(deploymentAt(point),selected);
-  return formation ? {...formation,hoveredSquad,lanes}
-    : {blocked:point,hoveredSquad,lanes,reason:commandFailures.deploy};
+  return formation ? {...formation,hoveredSquad}
+    : {blocked:point,hoveredSquad,reason:commandFailures.deploy};
 }
 for (const [id,button] of Object.entries(towerButtons)) {
   button.onclick=e=>{
@@ -1016,17 +1008,9 @@ for (const [id,button] of Object.entries(towerButtons)) {
 }
 function updateDeployment(preview) {
   const visible=Boolean(selected && canPlace() && !managingSquads && !squadSelection);
-  setHidden(archerStance,!visible || selected!=='archer');
   setHidden(confirmDeploy,!(visible && touchAim));
   confirmDeploy.disabled=!preview.positions;
 }
-function setArcherStance(hold) {
-  holdArchers=hold;
-  el('advance-archers').setAttribute('aria-pressed',String(!hold));
-  el('hold-archers').setAttribute('aria-pressed',String(hold));
-}
-el('advance-archers').onclick=()=>setArcherStance(false);
-el('hold-archers').onclick=()=>setArcherStance(true);
 confirmDeploy.onclick=()=>deployAt(null,selected,aim);
 
 function squadLabel(squad) {
@@ -1115,7 +1099,7 @@ function updateFieldSquadActions(selection) {
   }
   const ids=new Set(selection.map(squad=>squad.id));
   const points=view.units.filter(unit=>ids.has(unit.squad))
-    .map(unit=>renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8)).filter(Boolean);
+    .map(unit=>renderer.project(unit.x,unit.z,isMounted(unit.type) ? .95 : .8)).filter(Boolean);
   if (!points.length) {
     setHidden(fieldSquadActions,true);
     return;
@@ -1176,7 +1160,7 @@ function updateSquadTooltip() {
   }
 
   const members=view.units.filter(unit=>unit.hp>0 && sameTroopGroup(hovered,unit));
-  const type=hovered.type??'soldier', isArcher=type==='archer', showsRange=isArcher || type==='catapult' || type==='batteringRam';
+  const type=hovered.type??'soldier', isArcher=hasBow(type), showsRange=isArcher || type==='catapult' || type==='batteringRam';
   const squad=view.squads.find(squad=>squad.id===hovered.squad);
   const formation=formations[squad?.formation];
   const composition=new Map();
@@ -1381,7 +1365,7 @@ function selectInBox(e) {
   const ids=new Set(e.shiftKey ? selectedAllies() : []);
   for (const unit of view.units) {
     if (unit.team!==team || unit.squad===undefined || ids.has(unit.squad) || (isPreparation(game) && !unit.staged)) continue;
-    const point=renderer.project(unit.x,unit.z,unit.type==='cavalry' ? .95 : .8);
+    const point=renderer.project(unit.x,unit.z,isMounted(unit.type) ? .95 : .8);
     if (point && point.x>=left && point.x<=right && point.y>=top && point.y<=bottom) ids.add(unit.squad);
   }
   if (ids.size) {
@@ -1487,9 +1471,6 @@ board.oncontextmenu=e=>{
   const unit=friendlySquadAt(e,squadHoverPadding);
   if (unit) openSquadWheel(unit);
   else if (squadSelection) cancelFieldOrder();
-  else if (e.button===2 && !managingSquads && selected==='archer' && !renderer.troopAt(e,board.getBoundingClientRect(),view.units)) {
-    deployAt(e,selected,undefined,true);
-  }
 };
 function releaseCameraKey() {
   spaceHeld=false;

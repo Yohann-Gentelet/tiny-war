@@ -26,6 +26,11 @@ Node 24 is the test reference.
   the original result without applying it twice. A rematch needs both
   votes and fresh match and synchronization state.
 
+- Player deployment places a stationary squad for every troop type.
+  Use `previewPlayerDeployment` and the `deploy` order in `duel-orders.js`
+  for player controls. Keep the AI's automatic routes separate. Verify
+  placement through the start of battle and targeting with a field order.
+
 - Use `teamView` for local display, targeting controls and AI perception.
   Filter guest state with `snapshot(game, 1)` before computing deltas.
   Preserve fog filtering of troops, squads and routes through
@@ -86,6 +91,10 @@ same change. Justify and test changes to architectural contracts.
   Avoid duplicating them in documentation.
 - Preserve historical decisions and identify superseded ones.
 - Verify affected references and remove obsolete guidance.
+- When a feature is declared obsolete, remove its implementation, controls,
+  shortcuts and unused callers in the same change. Check development tools
+  and tests too. Preserve shared behavior still in use, and add regression
+  coverage at the public entry point.
 
 Implementation changes that preserve documented contracts, behavior
 and workflows need no documentation update.

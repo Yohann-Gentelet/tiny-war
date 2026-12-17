@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attackSquads,create,deploy,movementSquads,rallySquads,snapshot,step,troopStats} from '../dist/game.js?v=squad-split2';
+import {attackSquads,create,deploy,movementSquads,rallySquads,snapshot,step,troopStats} from '../dist/game.js?v=horse-archer1';
 import {launchStone,siegeCycle,stonePosition,stoneRadius} from '../dist/catapult.js?v=forest-zones1';
 import {battlefieldElevation,generateMap} from '../dist/terrain.js?v=forest-zones1';
 import {hostOrders} from '../dist/duel-orders.js';
@@ -25,7 +25,7 @@ test('a guest deploys one siege unit and rallies it with infantry through Link',
   game.villages[1].catapult.level=4;
   const accept=hostOrders(1,7);
   const send=(id,action,fields)=>accept(game,JSON.parse(JSON.stringify({id,round:7,action,...fields})));
-  assert.ok(send(1,'deploy',{troop:'catapult',x:3,z:-33,hold:true,formation:'free'}).ok);
+  assert.ok(send(1,'deploy',{troop:'catapult',x:3,z:-33,formation:'free'}).ok);
   const [engine]=game.units;
   const infantry=recruit(game,1,'soldier',10,-33);
   const stats=troopStats('catapult',4);

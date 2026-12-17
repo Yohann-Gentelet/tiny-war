@@ -3,7 +3,7 @@ import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, orderTrajectories, previewDeploy, previewFormationResize, resizeSquad,
   rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
-import {step as stepHostGame} from '../dist/game.js?v=squad-split2';
+import {step as stepHostGame} from '../dist/game.js?v=horse-archer1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
 
 function create() {
@@ -1853,5 +1853,7 @@ for (const team of [0,1]) {
     assert.equal(shared.towers[team].owner,team);
     assert.equal(shared.squads.at(-1).formation,'line');
     assert.equal(shared.squads.at(-1).ids.length,5);
+    assert.ok(shared.squads.at(-1).hold);
+    assert.ok(shared.units.filter(unit=>unit.squad===shared.squads.at(-1).id).every(unit=>unit.hold && unit.order===undefined));
   });
 }
