@@ -73,6 +73,77 @@ test('public guest charge survives PeerJS encoding, deduplication and a new roun
   assert.deepEqual(rematch.squads,[]);
 });
 
+test('public guest posture commands preserve ownership, phase, replay and state visibility', async () => {
+  const game=create({phased:true});
+  assert.ok(deploy(game,1,-16,-28,'soldier',true));
+  assert.ok(deploy(game,1,0,-28,'soldier',true));
+  assert.ok(deploy(game,0,0,28,'soldier',true));
+  const [first,second,enemy]=game.squads;
+  const {pack,unpack}=window.peerjs.util;
+  const round=3, accept=hostOrders(1,round);
+  const send=async order=>accept(game,unpack(await pack({type:'order',round,phaseEndsAt:60,...order})));
+  const ids=[first.id,second.id], request={id:1,action:'posture',squads:ids,posture:'engage'};
+
+  const sender=createStateSender(), receiver=createStateReceiver();
+  const sync=async()=>receiver.update(unpack(await pack(sender.update(round,snapshot(game,1)))));
+  const initial=await sync();
+  assert.deepEqual(initial.squads.map(squad=>squad.posture),['hold','hold']);
+  const accepted=await send(request);
+  assert.equal(accepted.ok,true,accepted.reason);
+  const update=await sync();
+  assert.deepEqual(update.squads.map(squad=>squad.posture),['engage','engage']);
+  assert.ok(update.squads.every(squad=>Number.isFinite(squad.defendX) && Number.isFinite(squad.defendZ)));
+  assert.ok(update.squads.every(squad=>squad.activeOrder==='hold'));
+  assert.deepEqual(initial.squads.map(squad=>squad.posture),['hold','hold']);
+  assert.equal(snapshot(game,0).squads.some(squad=>ids.includes(squad.id)),false);
+
+  const original=JSON.stringify(snapshot(game));
+  for (const [id,args] of [[2,{squads:[first.id,enemy.id]}],[3,{squads:[first.id,first.id]}],
+    [4,{posture:'invalid'}],[5,{squads:null}],[6,{phaseEndsAt:61}]]) {
+    assert.equal((await send({...request,id,...args})).ok,false);
+    assert.equal(JSON.stringify(snapshot(game)),original);
+  }
+  assert.equal(await send({...request,round:2,id:7}),null);
+  assert.equal((await send({...request,id:8,posture:'assault',squads:[first.id]})).ok,true);
+  assert.deepEqual(await send(request),accepted);
+  assert.equal(first.posture,'assault');
+  assert.equal(second.posture,'engage');
+  assert.equal(enemy.posture,'hold');
+
+  step(game,60);
+  assert.equal((await send({...request,id:9})).ok,false);
+  assert.equal((await send({...request,id:10,phaseEndsAt:game.phaseEndsAt,posture:'hold'})).ok,true);
+  const battleView=await sync();
+  assert.deepEqual(battleView.squads.filter(squad=>squad.team===1).map(squad=>squad.posture),['hold','hold']);
+  const enemyView=battleView.squads.find(squad=>squad.id===enemy.id);
+  assert.ok(enemyView);
+  for (const field of ['posture','defendX','defendZ','activeOrder']) assert.equal(Object.hasOwn(enemyView,field),false);
+});
+
+test('public guest mixed merges require a posture even after binary encoding', async () => {
+  const game=create({phased:true});
+  for (const x of [-16,0,22]) assert.ok(deploy(game,1,x,-28,'soldier',true));
+  const [first,second,third]=game.squads;
+  const {pack,unpack}=window.peerjs.util;
+  const accept=hostOrders(1,0);
+  const send=async order=>accept(game,unpack(await pack({type:'order',round:0,phaseEndsAt:60,...order})));
+  const set={id:1,action:'posture',squads:[third.id],posture:'engage'};
+  assert.equal((await send(set)).ok,true);
+
+  const same=await send({id:2,action:'merge',first:first.id,second:second.id});
+  assert.ok(same.ok,same.reason);
+  const merged=game.squads.find(squad=>squad.id===same.squadId);
+  assert.equal(merged.posture,'hold');
+  const request={id:3,action:'merge',squads:[merged.id,third.id]};
+  assert.equal((await send(request)).ok,false);
+  assert.equal(game.squads.length,2);
+  const mixed=await send({...request,id:4,posture:'assault'});
+  assert.ok(mixed.ok,mixed.reason);
+  assert.deepEqual(await send({...request,id:4,posture:'hold'}),mixed);
+  assert.equal(game.squads.length,1);
+  assert.equal(game.squads[0].posture,'assault');
+});
+
 function hostRoom(t) {
   t.mock.timers.enable({apis:['setTimeout']});
   const peer = new EventEmitter();

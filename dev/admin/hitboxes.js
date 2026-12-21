@@ -1,20 +1,46 @@
-import {troops} from '../../dist/game.js';
+import {reliefMarkers, troops} from '../../dist/game.js';
 import {cavalryDebugVisible, drawCavalryDebug} from './cavalry-debug.js';
 
-let showUnits=false, showSquads=false;
+let showUnits=false, showSquads=false, showRelief=false;
 
-export function setHitboxVisibility(units,squads) {
+export function setHitboxVisibility(units,squads,relief=false) {
   showUnits=units;
   showSquads=squads;
+  showRelief=relief;
 }
 
-function drawHitboxes(context,overlay,canvas,view,game) {
+function drawRelief(context,view,game,side,showAll,scale) {
+  let members;
+  context.save();
+  context.setTransform(scale,0,0,scale,0,0);
+  for (const gap of reliefMarkers(game.squads??[],side,showAll)) {
+    const point=view.project(gap.x,gap.z);
+    if (!point) continue;
+    context.beginPath();
+    context.arc(point.x,point.y,5,0,2*Math.PI);
+    stroke(context,scale,'#ff7388');
+    if (gap.reserve===undefined) continue;
+    members??=new Map(game.units.map(unit=>[unit.id,unit]));
+    const unit=members.get(gap.reserve);
+    const from=unit && view.project(unit.x,unit.z);
+    if (!from) continue;
+    context.beginPath();
+    context.moveTo(from.x,from.y);
+    context.lineTo(point.x,point.y);
+    stroke(context,scale,'#91ff97');
+  }
+  context.restore();
+}
+
+function drawHitboxes(context,overlay,canvas,view,game,side,preview) {
   const scale=window.devicePixelRatio || 1;
   const width=Math.round(canvas.clientWidth*scale), height=Math.round(canvas.clientHeight*scale);
   if (overlay.width!==width) overlay.width=width;
   if (overlay.height!==height) overlay.height=height;
   context.resetTransform();
   context.clearRect(0,0,width,height);
+  if (showRelief) drawRelief(context,view,game,side,preview?.showAllTroops,scale);
+  if (!showUnits && !showSquads && !cavalryDebugVisible()) return;
 
   // The battlefield camera is orthographic. Three projected points map the ground plane.
   const origin=view.project(0,0,0,false);
@@ -64,7 +90,7 @@ export function withHitboxes(canvas,view) {
   let overlay, context;
   return {...view,draw(game,...args) {
     view.draw(game,...args);
-    const visible=showUnits || showSquads || cavalryDebugVisible();
+    const visible=showUnits || showSquads || showRelief || cavalryDebugVisible();
     if (visible && !overlay) {
       overlay=document.createElement('canvas');
       overlay.className='tiny-dev-hitboxes';
@@ -73,6 +99,6 @@ export function withHitboxes(canvas,view) {
       if (context) canvas.after(overlay);
     }
     if (overlay) overlay.hidden=!visible;
-    if (visible && context) drawHitboxes(context,overlay,canvas,view,game);
+    if (visible && context) drawHitboxes(context,overlay,canvas,view,game,args[0],args[1]);
   }};
 }

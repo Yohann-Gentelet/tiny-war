@@ -389,7 +389,7 @@ test('large squads cap overlapping footsteps and mute clears scheduled steps',()
 });
 
 test('the simulation records melee at contact and each arrow at launch and landing',()=>{
-  const fighter=(id,team,type,x,hit)=>({id,team,type,x,z:0,heading:0,level:1,hold:true,order:'waiting',hp:50,hit});
+  const fighter=(id,team,type,x,hit)=>({id,team,type,x,z:0,heading:team ? -Math.PI/2 : Math.PI/2,level:1,hold:true,order:'waiting',hp:50,hit});
   const melee=create();
   melee.units=[fighter(100,0,'soldier',0,0),fighter(101,1,'soldier',1,5)];
   step(melee,.05);

@@ -1,4 +1,5 @@
 export const PIKE_SETUP = 1.25;
+export const PIKE_STAGGER = 1.2;
 import {isMounted} from './troop-types.js?v=horse-archer1';
 
 const LONGBOW_SETUP = 1.4;
@@ -17,7 +18,14 @@ export const SPECIALIZATIONS = {
       name:'Shieldbearers', description:'Escort a friendly squad and intercept arrows from the front. Both squads march more slowly together.'
     },
     pikeman: {
-      name:'Pikemen', description:'Plant pikes in 1.25 s to stop cavalry. Pikes cannot move while planted or setting up.'
+      name:'Pikemen',
+      // planting stays true after setup. The narrower arc only applies once planted.
+      orientation:{planting:{turnRate:Math.PI/2},planted:{meleeArc:Math.PI/2}},
+      get description() {
+        const arc=this.orientation?.planted?.meleeArc;
+        const width=arc===undefined ? '' : `${arc*180/Math.PI}° `;
+        return `Plant pikes in ${PIKE_SETUP} s to stop cavalry in a ${width}frontal arc. While setting up or planted, pikemen pivot slowly and cannot march.`;
+      }
     }
   },
   archer: {
@@ -62,6 +70,20 @@ export function specializedRecruitCost(type,role,points) {
 }
 
 export function specializedTroopStats(unit,base) {
+  if (!unit.role) return base;
+  const stats=roleStats(unit,base);
+  const orientation=SPECIALIZATIONS[unit.type]?.[unit.role]?.orientation;
+  if (!orientation) return stats;
+  const planting=unit.planting ? orientation.planting : undefined;
+  const planted=unit.planted ? orientation.planted : undefined;
+  // Only modify a private result, never the level table shared by the whole army.
+  const result=stats===base ? {...base} : stats;
+  result.turnRate=planted?.turnRate??planting?.turnRate??orientation.turnRate??base.turnRate;
+  result.meleeArc=planted?.meleeArc??planting?.meleeArc??orientation.meleeArc??base.meleeArc;
+  return result;
+}
+
+function roleStats(unit,base) {
   switch (unit.role) {
     case 'shieldbearer': return {...base,speed:base.speed*.73};
     case 'pikeman': return {...base,range:base.range+(unit.planted?1.65:0),speed:unit.planting?0:base.speed};
@@ -105,11 +127,20 @@ export function orderEscort(state,team,squadId,targetSquadId) {
   return true;
 }
 
+// A local reaction must not permanently turn a planted front away from
+// the direction it was guarding. Only the host needs this reference.
+const pikeGuards=new WeakMap();
+export function pikeGuardHeading(unit) {
+  return pikeGuards.get(unit);
+}
+
 export function setPikes(state,team,squadId,plant) {
   if (!canOrder(state,team) || !Number.isSafeInteger(squadId) || typeof plant!=='boolean') return false;
   const pikes=state.units.filter(unit=>unit.squad===squadId && unit.team===team && unit.role==='pikeman' && isAlive(unit));
   for (const pike of pikes) {
     if (Boolean(pike.planting)===plant) continue;
+    if (plant) pikeGuards.set(pike,pike.heading);
+    else pikeGuards.delete(pike);
     pike.planting=plant;
     pike.planted=false;
     pike.setup=0;
@@ -228,11 +259,10 @@ export function roleMoveTarget(unit,foe,range,skirmishSpacing) {
   return {x:foe.x+(unit.x-foe.x)*spacing/distance,z:foe.z+(unit.z-foe.z)*spacing/distance,reach:0};
 }
 
-export function roleHit(state,unit,foe,nearby,strike) {
-  if (unit.role==='pikeman' && unit.planted && isMounted(foe?.type)) {
-    foe.stagger=Math.max(foe.stagger??0,1.2);
-    strike(foe.id,foe.team,5);
-  }
+export function pikeHit(unit,foe,strike) {
+  if (unit.role!=='pikeman' || !unit.planted || !isMounted(foe.type)) return false;
+  strike(foe.id,foe.team,5);
+  return true;
 }
 
 export function heavyChargeHit(foe,nearby,strike) {

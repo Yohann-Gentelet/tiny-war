@@ -108,6 +108,256 @@ test('Circle keeps ranks and headings in motion, after turning, reforming and lo
   closed(game,squad);
 });
 
+function circleOccupant(ring,rank) {
+  const index=ring.slots.findIndex(([x,z])=>x===rank.slot[0] && z===rank.slot[1]);
+  return ring.ids[index];
+}
+
+function circleRanks(game,ring) {
+  const units=members(game,ring);
+  return ring.slots.map((slot,i)=>({
+    slot,unit:units[i],x:ring.x+slot[0],z:ring.z+slot[1]
+  }));
+}
+
+function tickUnderFire(game,ring,unit) {
+  game.arrows.push({target:unit.id,team:1-ring.team,end:game.time,damage:.01,toX:unit.x,toZ:unit.z});
+  tick(game,1);
+  assert.ok(ring.engaged);
+}
+
+function circleRanksStay(ring,ranks) {
+  for (const rank of ranks) {
+    assert.equal(circleOccupant(ring,rank),rank.unit.id);
+    assert.ok(distance(rank.unit,rank)<=.061,'An unaffected ring place moved');
+  }
+}
+
+function awaitCircleRelief(game,ring,breach,reserves,unaffected) {
+  let openSteps=0;
+  const anchor={x:ring.x,z:ring.z,angle:ring.angle};
+  for (let i=0;i<100;i++) {
+    const previous=reserves.map(({unit})=>({x:unit.x,z:unit.z}));
+    tickUnderFire(game,ring,unaffected[0].unit);
+    assert.ok(!ring.reforming,'The Circle must not rebuild while under fire');
+    assert.deepEqual({x:ring.x,z:ring.z,angle:ring.angle},anchor);
+    circleRanksStay(ring,unaffected);
+    reserves.forEach(({unit},j)=>assert.ok(distance(unit,previous[j])<=troops.soldier.speed*.05+1e-6,
+      'A reserve must walk to the breach'));
+    assert.ok(reserves.filter(rank=>distance(rank.unit,rank)>.061).length<=1);
+    const occupant=circleOccupant(ring,breach);
+    if (occupant!==undefined) {
+      const reserve=reserves.find(rank=>rank.unit.id===occupant);
+      assert.ok(reserve,'A nearby inner reserve must replace the fallen guard');
+      assert.ok(distance(reserve.unit,breach)<=.061);
+      assert.equal(circleOccupant(ring,reserve),undefined);
+      circleRanksStay(ring,reserves.filter(rank=>rank!==reserve));
+      assert.ok(openSteps>1,'The outer place must stay vacant during the journey');
+      return reserve;
+    }
+    openSteps++;
+  }
+  assert.fail('The available inner reserve did not reach the breach');
+}
+
+test('a Circle on Hold fills a casualty from its inner ring, then an adjacent sector, without moving the other guards',()=>{
+  const game=field(), ring=place(game,'soldier',36,32);
+  const ranks=circleRanks(game,ring);
+  const [breach,firstReserve,nextReserve]=[ranks[1],ranks[21],ranks[22]];
+  assert.ok(distance(breach,ring)>distance(firstReserve,ring));
+  assert.ok(distance(breach,firstReserve)<distance(breach,nextReserve));
+  const unchanged=ranks.filter(rank=>![breach,firstReserve,nextReserve].includes(rank));
+  breach.unit.hp=0;
+  awaitCircleRelief(game,ring,breach,[firstReserve],[...unchanged,nextReserve]);
+  firstReserve.unit.hp=0;
+  awaitCircleRelief(game,ring,breach,[nextReserve],unchanged);
+  assert.equal(circleOccupant(ring,firstReserve),undefined);
+
+  // When the fighting ends, the smaller Circle still rebuilds its regular rings.
+  tick(game,300);
+  assert.deepEqual(ring.slots,formationSlots('circle',34,troops.soldier.radius,0));
+  closed(game,ring);
+});
+
+function compactCircle() {
+  const game=field(), ring=place(game,'soldier',44,32);
+  tick(game,50);
+  assert.ok(resizeSquad(game,0,ring.id,7).ok);
+  tick(game,400);
+  closed(game,ring);
+  return {game,ring,ranks:circleRanks(game,ring)};
+}
+
+test('a compact Circle relieves its outer and middle rings in sequence, starting with the next inner ring',()=>{
+  const {game,ring,ranks}=compactCircle();
+  const breach=ranks[0], reserves=[ranks[21],ranks[34]], deeper=ranks[35];
+  assert.ok(distance(deeper,ring)<distance(reserves[0],ring));
+  assert.equal(deeper.x,breach.x);
+  assert.equal(ring.posture,'hold');
+  breach.unit.hp=0;
+  const first=awaitCircleRelief(game,ring,breach,reserves,ranks.filter(rank=>rank!==breach && !reserves.includes(rank)));
+  const outerGuard={...breach,unit:first.unit};
+  const unchanged=[outerGuard,...ranks.filter(rank=>![breach,first,deeper].includes(rank))];
+  awaitCircleRelief(game,ring,first,[deeper],unchanged);
+  const middleGuard={...first,unit:deeper.unit};
+  for (let i=0;i<40;i++) {
+    tickUnderFire(game,ring,outerGuard.unit);
+    assert.ok(!ring.reforming);
+    circleRanksStay(ring,[...unchanged,middleGuard]);
+    assert.equal(circleOccupant(ring,deeper),undefined);
+  }
+});
+
+test('one-sided volleys on a three-ring Circle draw on all 23 reserves before the outer ring stays open',()=>{
+  const {game,ring,ranks}=compactCircle();
+  const breach=ranks[0], guards=ranks.slice(1,21), middle=ranks.slice(21,35);
+  const occupant=()=>game.units.find(unit=>unit.id===circleOccupant(ring,breach));
+  const byId=new Map(ranks.map(r=>[r.unit.id,r]));
+  const used=new Set();
+  for (let loss=1;loss<=24;loss++) {
+    const victim=occupant();
+    game.arrows.push({target:victim.id,team:1,end:game.time,damage:1000,toX:victim.x,toZ:victim.z});
+    tickUnderFire(game,ring,guards[0].unit);
+    assert.equal(occupant(),undefined);
+    for (let i=0;i<200 && !occupant();i++) tickUnderFire(game,ring,guards[0].unit);
+    if (loss===24) {
+      assert.equal(occupant(),undefined);
+      assert.equal(used.size,23);
+      break;
+    }
+    const reserve=occupant();
+    assert.ok(reserve,'Outer place still empty after loss '+loss);
+    assert.ok(distance(reserve,breach)<=.061);
+    assert.ok(distance(byId.get(reserve.id),ring)<distance(breach,ring));
+    used.add(reserve.id);
+    // Let the next ring replenish the one that supplied this replacement.
+    for (let i=0;i<100;i++) tickUnderFire(game,ring,guards[0].unit);
+    circleRanksStay(ring,guards);
+    assert.equal(middle.filter(r=>circleOccupant(ring,r)!==undefined).length,Math.min(14,23-loss));
+  }
+  circleRanksStay(ring,guards);
+});
+
+for (const width of [1,5]) test('successive volleys leave room for both rings to move across '+width+' outer gaps',()=>{
+  const {game,ring,ranks}=compactCircle();
+  const sector=ranks.slice(0,width), guards=ranks.slice(width,21);
+  for (let wave=0;wave<4;wave++) {
+    for (const rank of sector) {
+      const target=circleOccupant(ring,rank);
+      game.arrows.push({target,team:1,end:game.time,damage:1000,toX:rank.x,toZ:rank.z});
+    }
+    // Fire again as soon as the front is occupied, while reserves from
+    // the innermost ring may still be advancing into the middle ring.
+    for (let i=0;i<200;i++) {
+      tickUnderFire(game,ring,guards[0].unit);
+      if (sector.every(rank=>circleOccupant(ring,rank)!==undefined)) break;
+    }
+    circleRanksStay(ring,guards);
+    for (const rank of sector) {
+      const guard=game.units.find(unit=>unit.id===circleOccupant(ring,rank));
+      assert.ok(guard && distance(guard,rank)<=.061,'A transfer blocked the next wave of relief');
+    }
+  }
+});
+
+for (const team of [0,1]) test('the last opposite reserve follows its ring around the protected center, team '+team,()=>{
+  const game=field(), ring=place(game,'soldier',36,32,'circle',team);
+  const ranks=circleRanks(game,ring), breach=ranks[0], reserve=ranks[28];
+  const [archer]=members(game,place(game,'archer',1,32,'free',team));
+  const radius=distance(reserve,ring);
+  assert.ok((breach.z-ring.z)*(reserve.z-ring.z)<0);
+  for (const r of ranks.slice(21)) if (r!==reserve) r.unit.hp=0;
+  breach.unit.hp=0;
+  let travel=0;
+  for (let i=0;i<200 && circleOccupant(ring,breach)!==reserve.unit.id;i++) {
+    const before={x:reserve.unit.x,z:reserve.unit.z};
+    tickUnderFire(game,ring,ranks[5].unit);
+    const delta=distance(before,reserve.unit);
+    assert.ok(delta<=troops.soldier.speed*.05+1e-6);
+    travel+=delta;
+    assert.ok(distance(reserve.unit,ring)>=radius-.061,'The replacement cut across the center');
+    assert.ok(distance(archer,ring)<.001);
+    if (distance(reserve.unit,breach)>.061) assert.equal(circleOccupant(ring,breach),undefined);
+  }
+  assert.equal(circleOccupant(ring,breach),reserve.unit.id);
+  assert.ok(travel>2*radius);
+  circleRanksStay(ring,ranks.slice(1,21));
+});
+
+test('a tightly staggered Circle makes room within rank tolerance without pushing the front',()=>{
+  const game=field(), ring=place(game,'soldier',30,32);
+  tick(game,50);
+  assert.ok(resizeSquad(game,0,ring.id,6).ok);
+  tick(game,400);
+  closed(game,ring);
+  const ranks=circleRanks(game,ring), breach=ranks[0], guards=ranks.slice(1,18);
+  const diameter=2*troops.soldier.radius;
+  assert.ok(distance(ranks[1],ranks.at(-1))<2*diameter);
+  breach.unit.hp=0;
+  let shifted=false;
+  for (let i=0;i<60;i++) {
+    tickUnderFire(game,ring,guards[3].unit);
+    for (const guard of guards) assert.ok(distance(guard.unit,guard)<.001);
+    const reserves=ranks.slice(18);
+    assert.ok(reserves.filter(r=>distance(r.unit,r)>.060001).length<=1);
+    if (reserves.some(r=>distance(r.unit,r)>.01 && distance(r.unit,r)<=.060001)) shifted=true;
+    for (const [j,u] of game.units.entries()) for (let k=0;k<j;k++) {
+      assert.ok(distance(u,game.units[k])>=diameter-1e-6);
+    }
+  }
+  assert.ok(shifted);
+  assert.ok(circleOccupant(ring,breach)!==undefined);
+  assert.ok(ranks.slice(18).every(r=>distance(r.unit,r)<.01 || distance(r.unit,breach)<=.061));
+});
+
+test('a distant reserve recalled mid-arc returns around the center without filling the outer gap',()=>{
+  const game=field(), ring=place(game,'soldier',36,32);
+  const ranks=circleRanks(game,ring), breach=ranks[0], reserve=ranks[28];
+  for (const r of ranks.slice(21)) if (r!==reserve) r.unit.hp=0;
+  breach.unit.hp=0;
+  for (let i=0;i<50;i++) tickUnderFire(game,ring,ranks[5].unit);
+  assert.ok(distance(reserve,reserve.unit)>2);
+  const orders=hostOrders(0,1);
+  assert.ok(orders(game,{id:1,round:1,action:'posture',squads:[ring.id],posture:'engage'}).ok);
+  for (let i=0;i<100;i++) {
+    tickUnderFire(game,ring,ranks[5].unit);
+    assert.ok(distance(reserve.unit,ring)>=distance(reserve,ring)-.061);
+    assert.equal(circleOccupant(ring,breach),undefined);
+  }
+  circleRanksStay(ring,[...ranks.slice(1,21),reserve]);
+});
+
+test('a depleted Circle keeps distinct sectors when switching back to Hold under fire',()=>{
+  const game=field(), ring=place(game,'soldier',36,32);
+  const ranks=circleRanks(game,ring), orders=hostOrders(0,1);
+  const choose=(id,posture)=>assert.ok(orders(game,{id,round:1,action:'posture',squads:[ring.id],posture}).ok);
+  choose(1,'engage');
+  ranks[0].unit.hp=0;
+  tickUnderFire(game,ring,ranks[5].unit);
+  choose(2,'hold');
+  // With 20 survivors on a 21-place ring, rounding by survivor count would
+  // give places 10 and 11 the same index, leaving one without a reserve.
+  ranks[10].unit.hp=0;
+  awaitCircleRelief(game,ring,ranks[10],[ranks[28]],ranks.filter((_,i)=>![0,10,28].includes(i)));
+});
+
+test('a blocked outer Circle place stays vacant until an inner guard can physically arrive',()=>{
+  const game=field(), ring=place(game,'soldier',36,32);
+  const ranks=circleRanks(game,ring), breach=ranks[1], reserve=ranks[21];
+  const unchanged=ranks.filter(rank=>rank!==breach && rank!==reserve);
+  breach.unit.hp=0;
+  tickUnderFire(game,ring,unchanged[0].unit);
+  game.barricades.push({id:++game.serial,team:0,x:breach.x,z:breach.z,halfWidth:.15,halfDepth:.15,hp:100});
+  for (let i=0;i<80;i++) {
+    tickUnderFire(game,ring,unchanged[0].unit);
+    assert.equal(circleOccupant(ring,breach),undefined);
+    assert.ok(distance(reserve.unit,breach)>.061);
+    circleRanksStay(ring,unchanged);
+  }
+  game.barricades=[];
+  awaitCircleRelief(game,ring,breach,[reserve],unchanged);
+});
+
 function checkShieldCoverage(game,ring) {
   const units=members(game,ring), rings=new Map();
   let remaining=units.filter(u=>u.role==='shieldbearer').length;
@@ -297,6 +547,7 @@ test('a mounted occupant catches up after pivoting without leaving the Circle',(
 
 test('incoming hits interrupt an opening and the original ranks close under fire',()=>{
   const game=field(), ring=place(game,'soldier',18,32), allies=place(game,'archer',10,47,'free');
+  const originalIds=[...ring.ids], originalSlots=ring.slots.map(slot=>[...slot]);
   assert.ok(rallySquads(game,0,[allies.id],0,32));
   tick(game,110);
   assert.ok(members(game,ring).some(u=>distance(u,ring)>4));
@@ -305,6 +556,8 @@ test('incoming hits interrupt an opening and the original ranks close under fire
     game.arrows.push({target:target.id,team:1,end:game.time,damage:.1,toX:target.x,toZ:target.z});
     tick(game,1);
     assert.ok(ring.engaged);
+    assert.deepEqual(ring.ids,originalIds);
+    assert.deepEqual(ring.slots,originalSlots);
   }
   assert.ok(members(game,ring).every(u=>Math.abs(distance(u,ring)-3*rankStep(troops.soldier.radius))<.06));
 });

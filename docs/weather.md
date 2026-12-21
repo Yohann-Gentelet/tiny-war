@@ -51,14 +51,15 @@ For example, a match can follow **Clear → Cloudy → Rain → Thunderstorm →
 
 ## Development console
 
-Run `node --watch dev/admin/server.mjs` or choose option **2** in the local launcher. Expand **Console de développement** in the host tab. **Carte et saison** controls the map seed and season, **Temps** controls the clock, and **Météo** controls precipitation and snow cover. Before starting a match, close the opponent dialog to reach the console. [Local development game](http://127.0.0.1:4174/) · [Admin guide](../dev/admin/README.md)
+Run `node --watch dev/admin/server.mjs` or choose option **2** in the local launcher. Expand **Console de développement** in the host tab. Use **Carte** for the map seed and **Temps** for the clock, season, weather and snow cover. Before starting a match, close the opponent dialog to reach the console. [Local development game](http://127.0.0.1:4174/) · [Admin guide](../dev/admin/README.md)
 
-- **Saison** changes the current season immediately and keeps the selected mode for subsequent matches in the same tab. **Aléatoire** uses the season associated with the map seed. Switching seasons updates the vegetation, temperature, limits, and lighting while preserving match time and snow cover. **Aube** and **Crépuscule** use the current season's sunrise and sunset.
-- **Graine actuelle** shows the map seed. Enter a whole number from `0` through `4294967295` and choose **Relancer sur cette carte** to start a fresh match on that map. A confirmation shows the loaded seed. Clear the input and restart to resume random maps. If the panel reports a stale server, restart the development server and refresh the browser tab.
+- Every development match starts in spring with clear skies, zero snow cover and the sun fixed at noon. **Figer l’heure du jour** locks the selected time of day while the match clock, combat and weather simulation continue. Uncheck it to resume the cycle at the displayed time.
+- **Saison** changes the current season immediately for this match. **Aléatoire** uses the season associated with the map seed. Switching seasons updates the vegetation, temperature, limits, and lighting while preserving match time and snow cover. **Aube** and **Crépuscule** use the current season's sunrise and sunset.
+- **Graine actuelle** shows the map seed. Enter a whole number from `0` through `4294967295` and choose **Relancer sur cette carte** to start a fresh match on that map. A confirmation shows the loaded seed. The selected seed stays active for the rest of the tab session. Clear the input and restart to restore the default practice field. If the panel reports a stale server, restart the development server and refresh the browser tab.
 - **Température** shows the current air temperature in Celsius. Changing the time of day changes the temperature trend from that point onward.
 - **Conditions** offers **Automatique**, **Dégagé**, **Nuageux**, **Pluie**, **Orage**, and **Neige**. A manual selection holds that condition at any temperature. Returning to **Automatique** chooses the precipitation type for the current temperature if a shower is active and schedules a fresh full interval.
 - **Enneigement** changes the snow cover immediately from 0% to 100%, including while paused. The **Temps** controls change how fast the forecast, temperature, and snow cover advance. Particles and the six-second visual blend continue in real time while those values are paused.
-- A local duel guest sees the host's season, conditions and snow cover. Opening weather is reproducible with the same seed and season. The public game has no admin panel.
+- A local duel guest sees the host's season, time of day, conditions and snow cover. The public game has no admin panel.
 
 ## Implementation and checks
 

@@ -2,9 +2,11 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {serveAsset, serveGame} from '../../server.mjs';
+import {DAY_MINUTES_PER_SECOND} from '../../dist/day-night.js';
 import {instrumentCombat} from './combat-instrumentation.mjs';
 
 const clientFiles=new Map([
+  ['training-ground.js','text/javascript'],
   ['panel.js','text/javascript'],
   ['panel.css','text/css'],
   ['actions.js','text/javascript'],
@@ -53,11 +55,51 @@ function replaceRequired(source,before,after) {
   return source.replace(before,after);
 }
 
+// Keep the ordinary solar calculation for visibility, weather and light. Move
+// its origin by the same amount on the host and on interpolated guest frames.
+function frozenDay(state,time) {
+  return `if (${state}.devFrozenMinute!==undefined) ${state}.dayStart=${state}.devFrozenMinute-${time}*${DAY_MINUTES_PER_SECOND};`;
+}
+
+// Level the ground before the engine computes slopes, paths, rivers and sight.
+// Both clients and the renderer use this same surface, including in local duels.
+function developmentTerrain(source) {
+  source=replaceRequired(source,'let height=landform(map,x,z,minWidth);',
+    `let height=landform(map,x,z,minWidth);
+      if (map.seed===DEFAULT_MAP_SEED) {
+        const distance=distanceFromClearing(rotateBattlefieldPoint(x,z,-map.angle));
+        if (distance<20) height=10+(height-10)*smoothstep(distance/20);
+      }`);
+  source=replaceRequired(source,'return !clearings.some(area=>',
+    `if (map?.seed===DEFAULT_MAP_SEED && !distanceFromClearing(site)) return false;
+    return !clearings.some(area=>`);
+  return "import {DEFAULT_MAP_SEED,distanceFromClearing} from '/dev/admin/training-ground.js';\n"+source;
+}
+
+function developmentOrders(source) {
+  // Only player orders on a solo board get the extra area. Never trust a
+  // flag on the incoming command, or change automatic AI deployments.
+  return replaceRequired(source,'true,{formation,spawn,engineer}]',
+    'true,{formation,spawn,engineer,devFreePlacement:game.devFreePlacement}]');
+}
+
 export function developmentGame(source) {
   source=source.replaceAll('\r\n','\n');
   for (const [before,after] of [
     ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
     ['  else spawnWave(s);\n  return s;', '  return s;'],
+    ['  advanceWeather(s,time);',`  ${frozenDay('s','time')}\n  advanceWeather(s,time);`],
+    [`if (!openGround(team,x,z,s)) return null;`,
+      `if (options.devFreePlacement
+      ? !onField(s,x,z) || insideCastle(s,x,z,0) || terrainBlocked(s,x,z,0)
+      : !openGround(team,x,z,s)) return null;`],
+    ['const {halfWidth,halfDepth}=battlefieldBounds(s.map), line=deploymentLine(s);',
+      `const freeArea=!tower && options.devFreePlacement;
+  const {halfWidth,halfDepth}=freeArea ? movementBounds(s.map) : battlefieldBounds(s.map);
+  const line=freeArea ? -halfDepth : deploymentLine(s);`],
+    ['clamp(Math.abs(z),line+radius+rowMargin', 'clamp(z*side,line+radius+rowMargin'],
+    ['if (!onBattlefield(s.map,px,pz,radius) || !clearPlacement(s,px,pz,radius)',
+      'if ((!freeArea && !onBattlefield(s.map,px,pz,radius)) || !clearPlacement(s,px,pz,radius)'],
     ['house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house)', 'house.level>0 && (s.devUnlimited?.[team] || s.recruitPoints[team]+timeTolerance>=squadCost(type,house))'],
     ['else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));', 'else if (!s.devUnlimited?.[team]) s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));'],
     ['s.recruitPoints[team]+=dt*RECRUIT_RATE;', 's.recruitPoints[team]+=dt*RECRUIT_RATE*(s.devPointMultiplier??1);'],
@@ -78,6 +120,19 @@ let cavalryObserver;
 export function setCavalryObserver(observer) {
   cavalryObserver=observer;
 }
+
+// Read the host's pending assignments without creating runtime state or
+// exposing the formation's missing places through a duel snapshot.
+export function* reliefMarkers(squads,side,showAll) {
+  for (const squad of squads) {
+    if (!showAll && squad.team!==side) continue;
+    const relief=squadRuntime.get(squad)?.relief;
+    if (!relief || relief.slots!==squad.slots) continue;
+    for (const gap of relief.gaps.values()) {
+      yield {...reliefTarget(squad,gap),reserve:gap.id};
+    }
+  }
+}
 `;
 }
 
@@ -91,6 +146,12 @@ function developmentMountedMotion(source) {
 
 function developmentArt(source) {
   source=source.replaceAll('\r\n','\n');
+  // Solo and duel can now use the same seed. Rebuild the deployment markings
+  // when switching modes even if the terrain itself has not changed.
+  source=replaceRequired(source,'layoutVillage===village) return false;',
+    'layoutVillage===village && landscapeState?.devFreePlacement===s.devFreePlacement) return false;');
+  source=replaceRequired(source,'if (!layoutVillage) {\n     const limit=deploymentLine(s);',
+    'if (!layoutVillage && !s.devFreePlacement) {\n     const limit=deploymentLine(s);');
   source=replaceRequired(source,'const unlocked=towersUnlocked(s), scale=towerScale(s.map);\n   for (const tower of s.towers) {',
     'const scale=towerScale(s.map);\n   for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
   source=replaceRequired(source,'const maskRing=!layoutVillage && unit.team===side ? ring+1 : 0;',
@@ -108,6 +169,8 @@ function developmentOpponent(source) {
 function developmentPlayback(source) {
   source=source.replaceAll('\r\n','\n');
   source=replaceRequired(source,'const buffer = .15;', '');
+  source=replaceRequired(source,'view.time=Math.max(from.time,time);',
+    `view.time=Math.max(from.time,time);\n      ${frozenDay('view','view.time')}`);
   source=replaceRequired(source,'const latest=snapshots.at(-1).state.time;',
     'const latestState=snapshots.at(-1).state;\n      const latest=latestState.time, rate=latestState.devTimeScale ?? 1, buffer=.15*Math.max(rate,.25);');
   source=replaceRequired(source,'const speed=lead<.075 ? .95 : lead>.175 ? 1.05 : 1;',
@@ -118,6 +181,13 @@ function developmentPlayback(source) {
 // Adapt only the development copy: networking and the host simulation retain their real team.
 export function developmentApp(source) {
   source=source.replaceAll('\r\n','\n');
+  source=replaceRequired(source,'mapSeed:team===0 ? Math.floor(Math.random()*2**32) : undefined',
+    'mapSeed:team===0 ? DEFAULT_MAP_SEED : undefined');
+  source=replaceRequired(source,'function deploymentAt(point) {',
+    `function deploymentAt(point) {
+  if (game.devFreePlacement && !game.towers.includes(point)) return {x:point.x,z:point.z,spawn:'home'};`);
+  source=replaceRequired(source,"return 'Choose home ground or an owned tower.';",
+    "return game.devFreePlacement ? 'Choose clear ground anywhere on the battlefield.' : 'Choose home ground or an owned tower.';");
   source=replaceRequired(source,"if (!towersUnlocked(game)) return note('Towers unlock at '+formatTime(TOWER_UNLOCK_TIME)+'.');",
     "if (!towersUnlocked(game,station)) return note('This tower is locked.');");
   source=replaceRequired(source,'const towersLocked=!towersUnlocked(game);', '');
@@ -165,7 +235,7 @@ export function developmentApp(source) {
   }).join('\n');
   const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team, roomConnecting=false;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
-  return `import {bindControlledTeam, bindMatchControls, isAIControlled, showAllTroops, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
+  return `import {bindControlledTeam, bindMatchControls, DEFAULT_MAP_SEED, isAIControlled, showAllTroops, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
 bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
   canStartSolo: () => !mapLoading && !roomConnecting && !ready && !disconnectReason,
@@ -195,13 +265,21 @@ export async function serveDevelopment(req,res) {
   if (req.method!=='GET') return respond(res,405,'text/plain','Méthode indisponible.');
   try {
     if (pathname==='/') {
-      const source=await readFile(new URL('../../dist/index.html',import.meta.url),'utf8');
+      let source=await readFile(new URL('../../dist/index.html',import.meta.url),'utf8');
       const host=!url.searchParams.get('room');
+      if (host) {
+        source=replaceRequired(source,'<span id="players" data-team="0" title="Your castle">Blue</span>',
+          '<button type="button" id="players" data-team="0" disabled>Blue</button>');
+        source=replaceRequired(source,'Drag a card to home ground or an owned tower. Towers unlock at 5:00.',
+          'In solo, drag a card to clear ground anywhere. In duels, use home ground or an owned tower.');
+      }
       const head='<head><base href="/dist/">'+(host ? '<link rel="stylesheet" href="/dev/admin/panel.css">' : '');
       const body=host ? '<script type="module" src="/dev/admin/panel.js"></script></body>' : '</body>';
       return respond(res,200,'text/html',source.replace('<head>',head).replace('</body>',body));
     }
     if (pathname==='/dist/game.js') return respond(res,200,'text/javascript',gameEntry);
+    if (pathname==='/dist/terrain.js') return respond(res,200,'text/javascript',developmentTerrain(await readFile(new URL('../../dist/terrain.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/duel-orders.js') return respond(res,200,'text/javascript',developmentOrders(await readFile(new URL('../../dist/duel-orders.js',import.meta.url),'utf8')));
     if (pathname==='/dist/opponent.js') return respond(res,200,'text/javascript',opponentEntry);
     if (pathname==='/dist/art.js') return respond(res,200,'text/javascript',artEntry);
     if (pathname==='/dist/app.js') return respond(res,200,'text/javascript',developmentApp(await readFile(new URL('../../dist/app.js',import.meta.url),'utf8')));

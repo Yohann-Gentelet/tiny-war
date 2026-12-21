@@ -22,7 +22,7 @@ button:focus-visible,canvas:focus-visible,summary:focus-visible,select:focus-vis
 [hidden]{display:none!important}
 
 .match-identity,.battle-time,.match-hud button,.map-buttons button,.elevation-legend,.tactical-button,
-#squad-orders,.house,.recruit-status>div,.house-popover,.drag-squad,.troop-stats,
+#squad-orders,#posture-controls,.house,.recruit-status>div,.house-popover,.drag-squad,.troop-stats,
 #home-building-details,#home-marks,#home-save-status,#home-map-status,#home-settings,.home-pin,#map-loading-status{
   border:1px solid var(--gold);background:var(--wood);box-shadow:var(--frame);
 }
@@ -236,6 +236,12 @@ dialog,#home-building-details{
 .tactical-controls p{margin:5px 0;color:var(--muted);font-size:14px;line-height:1.2}
 .tactical-controls p:empty{display:none}
 #squad-orders{min-width:0;padding:8px;pointer-events:auto}
+#posture-controls{padding:7px;min-width:0;pointer-events:auto}
+#posture-controls p{margin:0 0 5px}
+#posture-controls #posture-order{margin:5px 0 0}
+.posture-buttons,.merge-posture-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.posture-buttons button{padding-inline:6px;min-height:44px}
+.merge-posture-buttons button{min-height:44px;color:var(--cream)}
 #merge-all{margin-top:4px}
 #squad-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-top:5px}
 
@@ -378,6 +384,12 @@ dialog :focus-visible{outline-color:var(--wine)}
 }
 @media(max-height:500px){
   #village{bottom:6px;gap:3px}
+  #tactics:has(#squad-orders:not([hidden])) .tactical-controls{
+    max-height:calc(100dvh - 112px);overflow-y:auto;overscroll-behavior:contain;pointer-events:auto;
+  }
+  #battle:has(#preparation-ready:not([hidden])) #tactics:has(#squad-orders:not([hidden])) .tactical-controls{
+    max-height:calc(100dvh - 205px);
+  }
 }
 @media(max-width:560px){
   #houses{grid-template-columns:repeat(3,minmax(0,1fr))}

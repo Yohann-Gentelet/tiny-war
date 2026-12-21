@@ -1,10 +1,10 @@
 import {
-  attackSquads, chargeSquad, chooseSpecialization, deploy, deploymentPreview, groupSquads, isPreparation, linkSquads,
+  attackSquads, chargeSquad, chooseSpecialization, deploy, deploymentPreview, groupSquads, isPosture, isPreparation, linkSquads,
   mergeSelectedSquads, mergeSquads, moveStagedSquads, orderEscort, placeBarricade, rallySquads, redirect, reform,
-  recruitmentOpen, resizeSquad, setPikes, setPreparationReady, splitSquad, turnSquad, ungroupSquad, unlinkSquads, upgrade
+  recruitmentOpen, resizeSquad, setPikes, setPosture, setPreparationReady, splitSquad, turnSquad, ungroupSquad, unlinkSquads, upgrade
 } from './game.js?v=horse-archer1';
 
-export const RULES_VERSION = 63;
+export const RULES_VERSION = 64;
 export const DEPLOYMENT_FAILURE = 'The formation is blocked or the squad is unavailable.';
 
 // A player places a squad. Only a separate field order can send it marching.
@@ -17,7 +17,7 @@ export function previewPlayerDeployment(game,team,order) {
   return deploymentPreview(...playerDeploymentArgs(game,team,order));
 }
 
-const preparationActions=new Set(['preparation-ready','deploy','upgrade','specialize','stage-move','reform','resize','turn','merge','split','group','ungroup','link','unlink']);
+const preparationActions=new Set(['preparation-ready','deploy','upgrade','specialize','stage-move','reform','resize','turn','merge','split','group','ungroup','link','unlink','posture']);
 
 const fieldCommands={
   specialize:(game,team,m)=>chooseSpecialization(game,team,m.troop,m.role),
@@ -58,7 +58,11 @@ export function executeOrder(game,team,order) {
     }
     case 'merge':
       return order.squads===undefined
-        ? mergeSquads(game,team,order.first,order.second) : mergeSelectedSquads(game,team,order.squads);
+        ? mergeSquads(game,team,order.first,order.second,order.posture) : mergeSelectedSquads(game,team,order.squads,order.posture);
+    case 'posture': {
+      const ok=isPosture(order.posture) && setPosture(game,team,order.squads,order.posture);
+      return ok ? {ok} : {ok,reason:'Choose a valid posture for your own squads.'};
+    }
     case 'split':
       return splitSquad(game,team,order.squad,order.counts);
     case 'reform':

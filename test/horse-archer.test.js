@@ -111,7 +111,7 @@ test('an advancing horse archer backs out of close combat and planted pikes can 
   tick(game,56);
   assert.ok(rider.z>origin+2);
   assert.ok(game.arrows.some(arrow=>arrow.source===rider.id) || enemy.hp<troopStats('soldier').hp);
-  Object.assign(enemy,{x:rider.x+.9,z:rider.z,role:'pikeman',planted:true,planting:true,setup:2});
+  Object.assign(enemy,{x:rider.x+.9,z:rider.z,heading:-Math.PI/2,role:'pikeman',planted:true,planting:true,setup:2});
   const hp=rider.hp;
   tick(game,1);
   assert.ok(rider.stagger>0 && rider.hp<hp);

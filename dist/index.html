@@ -51,6 +51,15 @@
 <div id="tactics">
   <button id="squad-mode" class="tactical-button" type="button" aria-label="Squad Management" aria-pressed="false" aria-keyshortcuts="Tab" title="Toggle Squad Management (Tab)" hidden>Squads</button>
 <div class="tactical-controls">
+  <section id="posture-controls" aria-label="Selected squad posture" hidden>
+    <p id="posture-summary">Posture</p>
+    <div class="posture-buttons" role="group" aria-labelledby="posture-summary">
+      <button class="tactical-button" type="button" data-posture="hold" aria-pressed="false" title="Hold the defended position">Hold</button>
+      <button class="tactical-button" type="button" data-posture="engage" aria-pressed="false" title="Engage nearby threats, then return to the defended position">Engage</button>
+      <button class="tactical-button" type="button" data-posture="assault" aria-pressed="false" title="Pursue threats farther and advance the defended position">Assault</button>
+    </div>
+    <p id="posture-order">Order: None</p>
+  </section>
   <section id="squad-orders" aria-label="Squad Management" hidden>
     <select id="squad-list" aria-label="Battlefield squad"></select>
     <p id="squad-details"></p>
@@ -105,10 +114,21 @@
     <summary>Controls</summary>
     <p><b>Deploy.</b> Drag a card to home ground or an owned tower. Towers unlock at 5:00. Or choose with 1–6, aim with the arrows and press Enter.</p>
     <p><b>Command.</b> Drag a squad to move it. Ctrl-drag moves one linked squad. Right-click mid-drag to add a waypoint. Shift-click or box-select squads. Tab toggles squad mode.</p>
+    <p><b>Posture.</b> Select one or more friendly squads, then choose Hold, Engage or Assault. Posture remains in effect alongside orders. The gold marker shows the defended position and front of the selected squad.</p>
     <p><b>Formations.</b> Right-click or long-press a squad for actions. Right-drag to turn it. Ctrl-right-drag resizes ranks.</p>
     <p><b>Camera.</b> Hold Space and left-drag to pan. Space and right-drag rotates or tilts. When zoomed in, middle-drag or swipe open ground.</p>
     <p><b>Routes.</b> Cyan moves, coral attacks, gold captures, green escorts, violet merges.</p>
   </details>
+</dialog>
+<dialog id="merge-posture" aria-labelledby="merge-posture-title">
+  <form method="dialog"><button class="close" type="submit" aria-label="Cancel merge">×</button></form>
+  <h2 id="merge-posture-title">Merge posture</h2>
+  <p>These squads have different postures. Choose the posture of the merged squad.</p>
+  <div class="merge-posture-buttons">
+    <button class="tactical-button" type="button" data-posture="hold">Hold</button>
+    <button class="tactical-button" type="button" data-posture="engage">Engage</button>
+    <button class="tactical-button" type="button" data-posture="assault">Assault</button>
+  </div>
 </dialog>
 <dialog id="split-squad" aria-labelledby="split-title">
   <h2 id="split-title">Split squad</h2>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {attackSquads, chooseSpecialization, create as createMatch, deploy, linkSquads, mergeSelectedSquads, mergeSquads, orderTrajectories, previewDeploy, previewFormationResize, resizeSquad,
-  rallySquads, redirect, reform, setPikes, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
+  rallySquads, redirect, reform, setPikes, setPosture, snapshot, step, troopStats, turnSquad, upgrade, TOWER_UNLOCK_TIME, W, WAVE_INTERVAL} from '../dist/game.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
 import {step as stepHostGame} from '../dist/game.js?v=horse-archer1';
 import {formationColumns, formationSlots, freeSpacing, rankStep} from '../dist/formations.js';
@@ -54,6 +54,7 @@ function squadUnits(game,squad) {
 }
 
 function station(game,squad) {
+  Object.assign(squad,{defendX:squad.x,defendZ:squad.z});
   for (const unit of squadUnits(game,squad)) {
     Object.assign(unit,{order:'waiting',destination:'point',rallyX:squad.x,rallyZ:squad.z});
   }
@@ -568,6 +569,304 @@ test('Shield Wall orders use living composition and keep a separate front after 
   assert.equal(wall.formation,'free');
   assert.equal(wall.slots,undefined);
   assert.equal(reform(game,team,wall.id,'shield-wall').ok,false);
+});
+
+function wallReliefFixture(count=8,columns=5) {
+  const game=create();
+  game.villages[0].soldier.specialization='shieldbearer';
+  const wall=sendSquad(game,{formation:'shield-wall',z:33,count,hold:true,level:3});
+  tick(game,50);
+  if (wall.slots.filter(([,z])=>z<0).length!==columns) assert.ok(resizeSquad(game,0,wall.id,columns).ok);
+  tick(game,220);
+  assert.ok(maximumRankError(game,wall)<=.06 && !wall.reforming);
+  const ranks=wall.slots.map((slot,i)=>({
+    slot,unit:game.units.find(unit=>unit.id===wall.ids[i]),
+    x:wall.x+slot[0],z:wall.z+slot[1]
+  }));
+  assert.equal(ranks.filter(rank=>rank.z<wall.z).length,columns);
+  return {game,wall,ranks};
+}
+
+function wallOccupant(wall,rank) {
+  const index=wall.slots.findIndex(([x,z])=>x===rank.slot[0] && z===rank.slot[1]);
+  return wall.ids[index];
+}
+
+function keepWallUnderFire(game,wall,target) {
+  game.arrows.push({target:target.id,team:1,end:game.time,damage:.01,toX:target.x,toZ:target.z});
+  tick(game,1);
+  assert.ok(wall.engaged);
+}
+
+function stationaryWallRanks(wall,ranks) {
+  for (const rank of ranks) {
+    assert.equal(wallOccupant(wall,rank),rank.unit.id,'An unaffected rank changed its occupant');
+    assert.ok(Math.hypot(rank.unit.x-rank.x,rank.unit.z-rank.z)<=.061,'An unaffected rank moved');
+  }
+}
+
+function awaitWallRelief(game,wall,breach,reserves,unaffected) {
+  let openSteps=0;
+  for (let i=0;i<100;i++) {
+    keepWallUnderFire(game,wall,unaffected[0].unit);
+    stationaryWallRanks(wall,unaffected);
+    assert.ok(reserves.filter(rank=>Math.hypot(rank.unit.x-rank.x,rank.unit.z-rank.z)>.061).length<=1);
+    const occupant=wallOccupant(wall,breach);
+    if (occupant!==undefined) {
+      const reserve=reserves.find(rank=>rank.unit.id===occupant);
+      assert.ok(reserve,'A nearby rear guard must fill the gap');
+      assert.ok(Math.hypot(reserve.unit.x-breach.x,reserve.unit.z-breach.z)<=.061);
+      assert.equal(wallOccupant(wall,reserve),undefined);
+      stationaryWallRanks(wall,reserves.filter(rank=>rank!==reserve));
+      assert.ok(openSteps>1,'The replacement must physically travel to the breach');
+      return;
+    }
+    openSteps++;
+  }
+  assert.fail('The available local reserve did not reach the breach');
+}
+
+for (const [formation,columns,rows] of [['line',6,3],['shield-wall',6,3],['block',4,5]]) {
+  test(`a ${formation} on Hold passes a vacancy down all ${rows} ranks and can relieve the same file again`,()=>{
+    const game=create();
+    if (formation==='shield-wall') game.villages[0].soldier.specialization='shieldbearer';
+    const squad=sendSquad(game,{formation,z:33,count:columns*rows,hold:true,level:3});
+    tick(game,50);
+    if (formation!=='block') assert.ok(resizeSquad(game,0,squad.id,columns).ok);
+    tick(game,220);
+    const ranks=squad.slots.map((slot,i)=>({
+      slot,unit:game.units.find(unit=>unit.id===squad.ids[i]),x:squad.x+slot[0],z:squad.z+slot[1]
+    }));
+    const file=ranks.filter(rank=>rank.x===ranks[Math.floor(columns/2)].x).sort((a,b)=>a.z-b.z);
+    const others=ranks.filter(rank=>!file.includes(rank));
+    assert.equal(file.length,rows);
+    for (let loss=0;loss<2;loss++) {
+      file[loss].unit.hp=0;
+      const finished=[];
+      for (let i=0;i<rows-loss-1;i++) {
+        const source={...file[i+1],unit:file[i+1+loss].unit};
+        const waiting=file.slice(i+2+loss).map(({unit},j)=>({...file[i+2+j],unit}));
+        awaitWallRelief(game,squad,file[i],[source],[...others,...finished,...waiting]);
+        finished.push({...file[i],unit:source.unit});
+      }
+      assert.equal(wallOccupant(squad,file.at(-1)),undefined);
+      if (loss) {
+        const last=file.at(-1), spacing=rankStep(troopStats('soldier').radius);
+        const neighbours=others.filter(r=>r.z===last.z && Math.abs(r.x-last.x)<=spacing+1e-8);
+        assert.equal(neighbours.length,2);
+        awaitWallRelief(game,squad,file.at(-2),neighbours,[...others.filter(r=>!neighbours.includes(r)),...finished]);
+      }
+    }
+  });
+}
+
+test('two losses down the same file let the last guard advance before a diagonal can cut across him',()=>{
+  const {game,wall,ranks}=wallReliefFixture(18,6);
+  const [front,middle,back]=[2,8,14].map(i=>ranks[i]);
+  const unaffected=ranks.filter(r=>![front,middle,back,ranks[13],ranks[15]].includes(r));
+  front.unit.hp=middle.unit.hp=0;
+  awaitWallRelief(game,wall,middle,[back],[...unaffected,ranks[13],ranks[15]]);
+  awaitWallRelief(game,wall,front,[{...middle,unit:back.unit}],[...unaffected,ranks[13],ranks[15]]);
+  awaitWallRelief(game,wall,middle,[ranks[13],ranks[15]],[...unaffected,{...front,unit:back.unit}]);
+});
+
+test('a middle-rank casualty draws only the guard behind it, leaving the front in place',()=>{
+  const {game,wall,ranks}=wallReliefFixture(18,6);
+  const [middle,back]=[8,14].map(i=>ranks[i]);
+  middle.unit.hp=0;
+  awaitWallRelief(game,wall,middle,[back],ranks.filter(r=>r!==middle && r!==back));
+});
+
+test('the last rank waits when a barrier blocks the second leg of a relief',()=>{
+  const {game,wall,ranks}=wallReliefFixture(18,6);
+  const [front,middle,back]=[2,8,14].map(i=>ranks[i]);
+  const unaffected=ranks.filter(r=>![front,middle,back].includes(r));
+  front.unit.hp=0;
+  awaitWallRelief(game,wall,front,[middle],[...unaffected,back]);
+  unaffected.push({...front,unit:middle.unit});
+  game.barricades.push({id:++game.serial,team:0,x:middle.x,z:middle.z,halfWidth:.1,halfDepth:.1,hp:100});
+  for (let i=0;i<30;i++) {
+    keepWallUnderFire(game,wall,unaffected[0].unit);
+    stationaryWallRanks(wall,[...unaffected,back]);
+    assert.equal(wallOccupant(wall,middle),undefined);
+  }
+  game.barricades=[];
+  awaitWallRelief(game,wall,middle,[back],unaffected);
+});
+
+test('Hold fills a front gap from its own file, then the adjacent file, until the local reserve runs out',()=>{
+  const {game,wall,ranks}=wallReliefFixture();
+  const [left,nearLeft,breach,nearRight,right,leftRear,centerRear,rightRear]=ranks;
+  assert.equal(breach.x,centerRear.x);
+  breach.unit.hp=0;
+  awaitWallRelief(game,wall,breach,[centerRear],[left,nearLeft,nearRight,right,leftRear,rightRear]);
+  // The new occupant and one neighbour are lost during the fire. The other
+  // diagonal remains reachable through the centre file.
+  centerRear.unit.hp=0;
+  leftRear.unit.hp=0;
+  awaitWallRelief(game,wall,breach,[rightRear],[left,nearLeft,nearRight,right]);
+  rightRear.unit.hp=0;
+  for (let i=0;i<100;i++) {
+    keepWallUnderFire(game,wall,left.unit);
+    assert.equal(wallOccupant(wall,breach),undefined);
+    stationaryWallRanks(wall,[left,nearLeft,nearRight,right]);
+  }
+});
+
+for (const duringRelief of [false,true]) {
+  test(`a Wall on Hold fills a central breach from a neighbouring file after losing the centre reserve ${duringRelief ? 'in transit' : 'in the initial loss'}`,()=>{
+    const {game,wall,ranks}=wallReliefFixture();
+    const [left,nearLeft,breach,nearRight,right,leftRear,centerRear,rightRear]=ranks;
+    breach.unit.hp=0;
+    if (duringRelief) {
+      for (let i=0;i<10 && Math.hypot(centerRear.unit.x-centerRear.x,centerRear.unit.z-centerRear.z)<.07;i++) {
+        keepWallUnderFire(game,wall,left.unit);
+      }
+      assert.ok(Math.hypot(centerRear.unit.x-centerRear.x,centerRear.unit.z-centerRear.z)>.06);
+      assert.equal(wallOccupant(wall,breach),undefined);
+    }
+    centerRear.unit.hp=0;
+    leftRear.unit.hp=0;
+    awaitWallRelief(game,wall,breach,[rightRear],[left,nearLeft,nearRight,right]);
+    assert.equal(wallOccupant(wall,centerRear),undefined);
+  });
+}
+
+test('a Wall with a half-file offset in its rear rank can relieve its front without disturbing the shoulders',()=>{
+  const {game,wall,ranks}=wallReliefFixture(7,4);
+  const [left,breach,nearRight,right,firstReserve,secondReserve,farRear]=ranks;
+  assert.ok(Math.abs(Math.abs(firstReserve.x-breach.x)-rankStep(troopStats('soldier').radius)/2)<1e-8);
+  assert.ok(Math.abs(Math.abs(secondReserve.x-breach.x)-rankStep(troopStats('soldier').radius)/2)<1e-8);
+  breach.unit.hp=0;
+  awaitWallRelief(game,wall,breach,[firstReserve,secondReserve],[left,nearRight,right,farRear]);
+});
+
+test('two front breaches on Hold can consume only one remaining reserve, without shifting the other files',()=>{
+  const {game,wall,ranks}=wallReliefFixture();
+  const [left,first,center,second,right,leftRear,reserve,rightRear]=ranks;
+  for (const rank of [first,second,leftRear,rightRear]) rank.unit.hp=0;
+  let openSteps=0, filled=undefined;
+  for (let i=0;i<160;i++) {
+    keepWallUnderFire(game,wall,left.unit);
+    assert.equal(wall.ids.length,4);
+    stationaryWallRanks(wall,[left,center,right]);
+    const occupants=[first,second].filter(rank=>wallOccupant(wall,rank)!==undefined);
+    assert.ok(occupants.length<=1);
+    if (occupants.length) {
+      const [rank]=occupants;
+      assert.equal(wallOccupant(wall,rank),reserve.unit.id);
+      assert.ok(Math.hypot(reserve.unit.x-rank.x,reserve.unit.z-rank.z)<=.061);
+      assert.equal(wallOccupant(wall,reserve),undefined);
+      assert.ok(openSteps>1);
+      filled??=rank;
+      assert.equal(filled,rank);
+    } else {
+      assert.equal(filled,undefined,'An occupied breach reopened without a casualty');
+      openSteps++;
+    }
+  }
+  assert.ok(filled,'The one available reserve must reinforce one of the two breaches');
+});
+
+for (const obstacle of ['barricade','barrier','enemy']) {
+  const description=obstacle==='enemy' ? 'an enemy in a Wall breach'
+    : obstacle==='barrier' ? 'a barrier between two Wall ranks' : 'a barricade in a Wall breach';
+  test(`${description} prevents relief until the route clears`,()=>{
+    const {game,wall,ranks}=wallReliefFixture();
+    const [left,nearLeft,breach,nearRight,right,leftRear,centerRear,rightRear]=ranks;
+    breach.unit.hp=0;
+    keepWallUnderFire(game,wall,left.unit);
+    let blocker;
+    if (obstacle!=='enemy') {
+      blocker=obstacle==='barrier'
+        ? {id:++game.serial,team:0,x:breach.x,z:wall.z,halfWidth:8,halfDepth:.03,hp:100}
+        : {id:++game.serial,team:0,x:breach.x,z:breach.z,halfWidth:.15,halfDepth:.15,hp:100};
+      game.barricades.push(blocker);
+    } else {
+      blocker=enemyArcher(game,1,breach.x,breach.z);
+      blocker.hp=1000;
+    }
+    for (let i=0;i<80;i++) {
+      keepWallUnderFire(game,wall,left.unit);
+      assert.equal(wallOccupant(wall,breach),undefined);
+      assert.ok(Math.hypot(centerRear.unit.x-breach.x,centerRear.unit.z-breach.z)>.061);
+      stationaryWallRanks(wall,[left,nearLeft,nearRight,right,leftRear,rightRear]);
+    }
+    if (obstacle!=='enemy') game.barricades=[];
+    else blocker.hp=0;
+    awaitWallRelief(game,wall,breach,[centerRear],[left,nearLeft,nearRight,right,leftRear,rightRear]);
+  });
+}
+
+test('a Wall reserve already in melee keeps its own place until that contact ends',()=>{
+  const {game,wall,ranks}=wallReliefFixture();
+  const [left,nearLeft,breach,nearRight,right,leftRear,centerRear,rightRear]=ranks;
+  const foe=enemyArcher(game,1,centerRear.x,centerRear.z+1.01);
+  foe.hp=1000;
+  for (const rank of [breach,leftRear,rightRear]) rank.unit.hp=0;
+  for (let i=0;i<80;i++) {
+    keepWallUnderFire(game,wall,left.unit);
+    assert.equal(wallOccupant(wall,breach),undefined);
+    stationaryWallRanks(wall,[left,nearLeft,nearRight,right,centerRear]);
+  }
+  assert.ok(foe.hp<1000,'The reserve continued to fight the enemy at its own position');
+  foe.hp=0;
+  awaitWallRelief(game,wall,breach,[centerRear],[left,nearLeft,nearRight,right]);
+});
+
+test('a reserve leaving melee can take over from a neighbour still blocked in its own rank',()=>{
+  const {game,wall,ranks}=wallReliefFixture();
+  const [left,nearLeft,breach,nearRight,right,leftRear,centerRear,rightRear]=ranks;
+  const foe=enemyArcher(game,1,centerRear.x,centerRear.z+1.08);
+  breach.unit.hp=0;
+  tick(game,20);
+  assert.ok(foe.hp<100);
+  assert.equal(wallOccupant(wall,breach),undefined);
+  stationaryWallRanks(wall,[leftRear,centerRear,rightRear]);
+  foe.hp=0;
+  awaitWallRelief(game,wall,breach,[centerRear],[left,nearLeft,nearRight,right,leftRear,rightRear]);
+});
+
+for (const side of [-1,1]) test('two simultaneous losses give the only available neighbour to the constrained file, side '+side,()=>{
+  const {game,wall,ranks}=wallReliefFixture(18,9);
+  const lost=[4,4+2*side,13,13+2*side,13+3*side];
+  for (const index of lost) ranks[index].unit.hp=0;
+  tick(game,60);
+  for (const [gap,reserve] of [[4,13-side],[4+2*side,13+side]]) {
+    const target=ranks[gap], {unit}=ranks[reserve];
+    assert.equal(wallOccupant(wall,target),unit.id);
+    assert.ok(Math.hypot(unit.x-target.x,unit.z-target.z)<=.061);
+  }
+  stationaryWallRanks(wall,ranks.filter((_,i)=>!lost.includes(i) && Math.abs(i-13)!==1));
+});
+
+test('a Wall guard displaced from its place on Hold keeps its assignment while still alive',()=>{
+  const {game,wall,ranks}=wallReliefFixture();
+  const delayed=ranks[2], unaffected=ranks.filter(rank=>rank!==delayed);
+  delayed.unit.z-=1.3;
+  for (let i=0;i<80;i++) {
+    keepWallUnderFire(game,wall,unaffected[0].unit);
+    assert.equal(wall.ids.length,ranks.length);
+    assert.equal(wallOccupant(wall,delayed),delayed.unit.id);
+    stationaryWallRanks(wall,unaffected);
+  }
+});
+
+test('a new rally frees a Wall reserve before it has completed its relief',()=>{
+  const {game,wall,ranks}=wallReliefFixture();
+  const [left,,breach,,,,reserve]=ranks;
+  breach.unit.hp=0;
+  keepWallUnderFire(game,wall,left.unit);
+  for (let i=0;i<10 && Math.hypot(reserve.unit.x-reserve.x,reserve.unit.z-reserve.z)<.07;i++) {
+    keepWallUnderFire(game,wall,left.unit);
+  }
+  assert.ok(Math.hypot(reserve.unit.x-reserve.x,reserve.unit.z-reserve.z)>.06);
+  assert.equal(wallOccupant(wall,breach),undefined);
+  assert.ok(rallySquads(game,0,[wall.id],0,22));
+  tick(game,400);
+  assert.ok(Math.abs(wall.z-22)<.12 && maximumRankError(game,wall)<=.06);
+  assert.equal(wall.ids.length,7);
+  assert.ok(squadUnits(game,wall).every(unit=>unit.order==='waiting'));
 });
 
 for (const team of [0,1]) {
@@ -1298,20 +1597,26 @@ for (const team of [0,1]) {
     assert.deepEqual(queue,[]);
   });
 
-  for (const wing of [-1,1]) {
-    test(`only the near wing engages and rejoins after a brief contact (team ${team}, flank ${wing})`,()=>{
+  for (const wing of [-1,1]) for (const gap of [1.06,1.099]) {
+    test(`only the near wing engages and rejoins after a brief contact (team ${team}, flank ${wing}, gap ${gap})`,()=>{
       const game=create(), group=sendSquad(game,{team});
       const onSide=game.units.filter(unit=>unit.x*wing>4.6);
       const edge=onSide[0];
       const marching=game.units.filter(unit=>unit!==edge).map(unit=>({unit,startZ:unit.z}));
-      const enemy=enemyArcher(game,1-team,edge.x+wing*1.099,edge.z);
+      const enemy=enemyArcher(game,1-team,edge.x+wing*gap,edge.z);
       step(game,.05);
-      assert.equal(enemy.hp,96);
-      assert.deepEqual(game.units.filter(unit=>unit.team===team && unit.hit>0).map(unit=>unit.id),[edge.id]);
+      assert.equal(enemy.hp,100,'The edge soldier must first turn to face the flank');
+      assert.ok(Math.sin(edge.heading)*wing>0);
       for (const {unit,startZ} of marching) {
         assert.ok(Math.abs((unit.z-startZ)/(team ? 1 : -1)-troopStats('soldier').speed*.05)<1e-8);
       }
       tick(game,4);
+      // At the old outer limit the marching rank carries the soldier out of
+      // reach before the pivot finishes. No hit is reserved at first contact.
+      const staysInReach=gap===1.06;
+      assert.equal(Math.hypot(edge.x-enemy.x,edge.z-enemy.z)<=1.1,staysInReach);
+      assert.equal(enemy.hp,staysInReach ? 96 : 100);
+      assert.deepEqual(game.units.filter(unit=>unit.team===team && unit.hit>0).map(unit=>unit.id),staysInReach ? [edge.id] : []);
       game.units=game.units.filter(unit=>unit!==enemy);
       tick(game,40);
       assert.equal(game.squads.length,1);
@@ -1325,6 +1630,7 @@ for (const team of [0,1]) {
 for (const gapAtThreshold of [2.99,3]) {
   test(`a singleton needs both thresholds to split (gap at 3 s: ${gapAtThreshold})`,()=>{
     const game=create(), main=sendSquad(game,{count:2});
+    assert.ok(setPosture(game,0,[main.id],'engage'));
     const [wing,marching]=game.units;
     const enemy=enemyArcher(game,1,wing.x-1.10,wing.z);
     const place=(gap)=>{
@@ -1347,6 +1653,7 @@ for (const gapAtThreshold of [2.99,3]) {
     }
     const squads=game.squads.filter(group=>group.team===0);
     assert.deepEqual(squads.map(group=>group.ids),[[marching.id],[wing.id]]);
+    assert.deepEqual(squads.map(group=>group.posture),['engage','engage']);
     game.units=game.units.filter(unit=>unit!==enemy);
     tick(game,20);
     assert.equal(game.squads.length,2);
@@ -1503,27 +1810,78 @@ test('a soldier prioritizes the engaged Block over a nearer independent enemy',(
   assert.ok(opponents.reduce((total,foe)=>total+foe.hp,0)<before);
 });
 
-test('an infantry squad leaves its station together to retaliate against ranged damage',t=>{
+for (const [posture,limit] of [['hold',0],['engage',4],['assault',9]]) {
+  test(posture+' responds to a left-wing attack and a series of short withdrawals',()=>{
+    const game=create(), line=sendSquad(game,{count:9,hold:true});
+    line.z=20;
+    align(game,line);
+    station(game,line);
+    const wing=squadUnits(game,line).filter(unit=>unit.x>1.5);
+    const positions=wing.map(({x,z})=>({x,z}));
+    const bait=enemyArcher(game,1,-2,18.95);
+    bait.hp=1000;
+    assert.ok(setPosture(game,0,[line.id],posture));
+    let maximum=0,support=0;
+    for (let i=0;i<320;i++) {
+      if (i>=30 && i<200 && i%5===0) bait.z-=.39;
+      tick(game,1);
+      maximum=Math.max(maximum,Math.hypot(line.x,line.z-20));
+      wing.forEach((unit,i)=>{
+        support=Math.max(support,Math.hypot(unit.x-positions[i].x,unit.z-positions[i].z));
+      });
+      assert.equal(game.squads.filter(squad=>squad.team===0).length,1);
+      if (posture!=='assault') assert.deepEqual([line.defendX,line.defendZ],[0,20]);
+    }
+    assert.ok(bait.hp<1000);
+    assert.ok(Math.abs(maximum-limit)<.01);
+    assert.equal(support>1,posture!=='hold');
+    assert.ok(Math.hypot(line.x-line.defendX,line.z-line.defendZ)<.12);
+    if (posture==='assault') assert.ok(line.defendZ<14 && line.defendZ>bait.z+5);
+    assert.ok(line.cohesive);
+  });
+}
+
+test('Hold keeps the entire Line on station under ranged fire',t=>{
   t.mock.method(Math,'random',()=>.99);
   const game=create(), line=sendSquad(game,{count:9});
   line.z=20;
   align(game,line);
   station(game,line);
   const shooter=enemyArcher(game,1,0,7);
+  const positions=()=>squadUnits(game,line).map(({x,z})=>[x,z]);
+  const before=positions();
   shooter.hit=0;
   tick(game,25);
   assert.ok(squadUnits(game,line).some(unit=>unit.hp<troopStats('soldier').hp));
-  assert.ok(squadUnits(game,line).every(unit=>unit.z<21));
   tick(game,150);
-  assert.ok(shooter.hp<100);
+  assert.equal(shooter.hp,100);
   assert.equal(game.squads.filter(squad=>squad.team===0).length,1);
-  assert.ok(squadUnits(game,line).every(unit=>unit.z<11));
+  assert.deepEqual(positions(),before);
+});
+
+test('Assault reacts to a visible shooter but cannot chain shots into an unlimited march',()=>{
+  const game=create(), line=sendSquad(game,{count:1,hold:true,formation:'free'});
+  const shooter=enemyArcher(game,1,0,18), [defender]=squadUnits(game,line);
+  assert.ok(setPosture(game,0,[line.id],'assault'));
+  const shot=()=>game.arrows.push({target:defender.id,team:1,damage:1,end:game.time+.05,
+    source:shooter.id,sourceSquad:shooter.squad});
+  shot();
+  tick(game,75);
+  assert.ok(shooter.hp<100);
+  shooter.z=5;
+  for (let i=0;i<15;i++) {
+    shot();
+    tick(game,15);
+    assert.ok(defender.z>=16-1e-6);
+  }
+  assert.ok(Math.abs(line.defendZ-16)<.1);
 });
 
 test('a later projectile cannot divert an explicit group attack',()=>{
   const game=create(), line=sendSquad(game,{count:9});
   const chosen=enemyArcher(game,1,-9,21), shooter=enemyArcher(game,1,0,12);
   const victim=squadUnits(game,line)[0];
+  assert.ok(setPosture(game,0,[line.id],'assault'));
   assert.ok(attackSquads(game,0,[line.id],chosen.id));
   game.arrows.push({target:victim.id,team:1,damage:2,end:.05,source:shooter.id,sourceSquad:shooter.squad});
   tick(game,140);
@@ -1539,6 +1897,7 @@ test('a residual squad rejoins the closest compatible ally and leaves an intact 
   const cavalry=sendSquad(game,{type:'cavalry',formation:'free',x:17,z:22});
   const otherCavalry=sendSquad(game,{type:'cavalry',formation:'free',x:23,z:22});
   for (const group of [source,near,far,cavalry,otherCavalry]) station(game,group);
+  assert.ok(setPosture(game,0,[source.id,near.id,far.id],'assault'));
   const members=squadUnits(game,source), survivors=members.slice(0,3);
   for (const unit of members.slice(3)) unit.hp=0;
   tick(game,35);
@@ -1563,6 +1922,7 @@ test('a remnant holds its order when no compatible reinforcement exists',()=>{
 test('a manual rally overrides a remnant on its way to reinforce an ally',()=>{
   const game=create(), source=sendSquad(game,{formation:'free'});
   const ally=sendSquad(game,{formation:'free',x:10,z:30});
+  assert.ok(setPosture(game,0,[source.id,ally.id],'assault'));
   station(game,source);
   station(game,ally);
   for (const unit of squadUnits(game,source).slice(3)) unit.hp=0;
@@ -1669,6 +2029,8 @@ test('walk speed, range and cavalry preference keep their tactical differences',
   Object.assign(soldier,{x:rider.x-1.3,z:rider.z});
   Object.assign(archer,{x:rider.x+1.5,z:rider.z});
   tick(cavalryGame,1);
+  assert.equal(soldier.hp,100,'The mounted attacker is still facing away');
+  for (let i=0;i<30 && soldier.hp===100;i++) tick(cavalryGame,1);
   assert.equal(soldier.hp,96);
   assert.equal(archer.hp,100);
 });
@@ -1697,7 +2059,7 @@ test('Block applies protection to melee once, leaves arrows alone, and earns eff
   const game=create(), block=sendSquad(game,{formation:'block',count:3,level:10});
   const victim=game.units[block.ids.indexOf(game.units[0].id)];
   const attacker=enemyArcher(game,1,victim.x-1.1,victim.z);
-  Object.assign(attacker,{type:'soldier',hold:false,hit:0});
+  Object.assign(attacker,{type:'soldier',hold:false,heading:Math.PI/2,hit:0});
   game.villages[1].archer.level=0;
   game.upgradeCharge[1]=0;
   game.arrows.push({target:victim.id,team:1,damage:4,end:.05});

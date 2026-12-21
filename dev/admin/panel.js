@@ -1,12 +1,12 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
-import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
+import {H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
 import {MINUTES_PER_DAY,sunriseAndSunset,timeOfDay} from '../../dist/day-night.js';
 import {seasons} from '../../dist/seasons.js';
-import {battlefieldBounds} from '../../dist/terrain.js';
+import {battlefieldBounds,movementBounds} from '../../dist/terrain.js';
 import {setSnowCover,setWeather,snowCoverAt,temperatureAt,weatherKinds} from '../../dist/weather.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
-import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, startAIDuel, timeScales} from './session.js';
+import {canStartAIDuel, DEFAULT_MAP_SEED, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setDayFrozen, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, startAIDuel, timeScales} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
@@ -57,6 +57,7 @@ panel.innerHTML=`
         ${choiceGroup('time-scale','Vitesse de simulation',timeScales.map(scale=>[
           scale,scale===0 ? 'Pause' : `×${scale.toLocaleString('fr-FR')}`
         ]),1)}
+        <label class="dev-check"><input id="dev-day-frozen" type="checkbox"> Figer l’heure du jour</label>
         <label for="dev-day-time">Heure du jour</label>
         <div class="dev-row dev-slider">
           <input id="dev-day-time" type="range" min="0" max="${MINUTES_PER_DAY-1}" step="1">
@@ -91,10 +92,17 @@ panel.innerHTML=`
         <legend>Carte</legend>
         <p>Graine actuelle · <output id="dev-current-seed"></output></p>
         <form class="dev-row" id="dev-seed-form">
-          <label>Graine de la carte<input id="dev-map-seed" type="number" min="0" max="${MAX_MAP_SEED}" step="1" placeholder="Aléatoire"></label>
+          <label>Graine de la carte<input id="dev-map-seed" type="number" min="0" max="${MAX_MAP_SEED}" step="1" placeholder="${DEFAULT_MAP_SEED}"></label>
           <button type="submit">Relancer sur cette carte</button>
         </form>
+        <p>Vider le champ et relancer pour revenir à la carte par défaut.</p>
         <p role="status" id="dev-seed-status"></p>
+      </fieldset>
+      <fieldset id="dev-practice-landmarks" hidden>
+        <legend>Repères du terrain d’essai (X, Z)</legend>
+        <p><strong>Plaine</strong> · X de −70 à 70 et Z de −40 à 40.</p>
+        <p><strong>Contournement</strong> · déplacer une ligne de (−100, −45) à (−100, −10).</p>
+        <p><strong>Bois</strong> · (85, −30) &nbsp; <strong>Rivière</strong> · (−145, 35)</p>
       </fieldset>
     </div>
     <div role="tabpanel" id="dev-panel-troops" aria-labelledby="dev-tab-troops" tabindex="0" hidden>
@@ -129,7 +137,7 @@ panel.innerHTML=`
         ${choiceGroup('spawn','Départ',[['home','Tiers du camp'],['west','Tour ouest'],['east','Tour est']])}
         <div class="dev-row" id="dev-spawn-coordinates">
           <label>X<input id="dev-x" type="number" min="${-W/2}" max="${W/2}" step="any" value="0"></label>
-          <label>Z<input id="dev-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="${DEPLOY_LINE+5}"></label>
+          <label>Z<input id="dev-z" type="number" min="${-H/2}" max="${H/2}" step="any" value="0"></label>
         </div>
         <label>Formation<select id="dev-formation"></select></label>
         <label class="dev-check" id="dev-engineer-row"><input id="dev-engineer" type="checkbox"> Déployer des ingénieurs</label>
@@ -168,6 +176,7 @@ panel.innerHTML=`
         <legend>Hitbox</legend>
         <label class="dev-check"><input id="dev-unit-hitboxes" type="checkbox"> Unités · rayons de collision</label>
         <label class="dev-check"><input id="dev-squad-hitboxes" type="checkbox"> Escouades · emprises au sol</label>
+        <label class="dev-check"><input id="dev-relief" type="checkbox"> Relèves · places vacantes et remplaçants</label>
       </fieldset>
     </div>
     <div role="tabpanel" id="dev-panel-sides" aria-labelledby="dev-tab-sides" tabindex="0" hidden>
@@ -322,7 +331,12 @@ const choice=id=>field(id).querySelector('input:checked').value;
 const team=()=>Number(choice('team'));
 const actionButtons=new Map([...panel.querySelectorAll('[data-action]')].map(button=>[button.dataset.action,button]));
 const optionCache=new WeakMap();
-let activeSession;
+let activeSession,pendingSeed;
+const players=document.getElementById('players');
+players.onclick=()=>{
+  setControlledTeam(1-developmentSession().controlledTeam);
+  refresh();
+};
 
 function setChoice(id,selected) {
   if (choice(id)!==String(selected)) field(id).querySelector(`input[value="${selected}"]`).checked=true;
@@ -401,7 +415,16 @@ function refresh() {
   const session=developmentSession();
   if (!session) return;
   const {game,solo,manual,blueAI,waveDelay}=session;
+  const side=session.controlledTeam;
+  if (players.dataset.team!==String(side)) {
+    players.textContent=side ? 'Red' : 'Blue';
+    players.dataset.team=side;
+  }
+  players.disabled=!solo || blueAI || !manual || game.winner!==null;
+  players.title=players.disabled ? 'Your castle' : side ? 'Switch to Blue' : 'Switch to Red';
   setChoice('time-scale',session.timeScale);
+  field('day-frozen').checked=game.devFrozenMinute!==undefined;
+  setChoice('season',session.seasonMode);
   field('current-season').textContent=seasonNames[game.season];
   updateDayClock(game);
   updateWeather(game);
@@ -413,16 +436,22 @@ function refresh() {
   field('passive-mode').checked=game.passiveCombat===true;
   for (const tower of game.towers) field(tower.id+'-unlocked').checked=!tower.devLocked;
   if (session!==activeSession) {
+    if (solo && !activeSession?.solo) field('z').value=0;
     activeSession=session;
-    field('unit-hitboxes').checked=field('squad-hitboxes').checked=false;
-    setHitboxVisibility(false,false);
+    field('unit-hitboxes').checked=field('squad-hitboxes').checked=field('relief').checked=false;
+    setHitboxVisibility(false,false,false);
     field('current-seed').textContent=game.map?.seed??'—';
-    const {halfWidth,halfDepth}=battlefieldBounds(game.map);
+    field('practice-landmarks').hidden=game.map?.seed!==DEFAULT_MAP_SEED;
+    const status=field('seed-status');
+    status.textContent=pendingSeed===game.map?.seed && pendingSeed!==undefined ? `Carte ${pendingSeed} chargée.` : '';
+    pendingSeed=undefined;
+    field('spawn').querySelector('[value="home"] + span').textContent=solo ? 'Terrain libre' : 'Tiers du camp';
+    const {halfWidth,halfDepth}=solo ? movementBounds(game.map) : battlefieldBounds(game.map);
     for (const [id,max] of [['x',halfWidth],['goal-x',halfWidth],['z',halfDepth],['goal-z',halfDepth]]) {
       field(id).min=-max;
       field(id).max=max;
     }
-    if (number('z')*(team()===0 ? 1 : -1)<deploymentLine(game)) {
+    if (!solo && number('z')*(team()===0 ? 1 : -1)<deploymentLine(game)) {
       field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
     }
     loadHouse(game);
@@ -496,18 +525,20 @@ field('season').onchange=()=>{
 field('seed-form').onsubmit=event=>{
   event.preventDefault();
   const status=field('seed-status');
-  const loaded=setMapSeed(value('map-seed')==='' ? undefined : number('map-seed'));
-  status.dataset.error=String(!loaded);
-  if (loaded) {
+  const seed=value('map-seed')==='' ? undefined : number('map-seed');
+  const started=setMapSeed(seed);
+  status.dataset.error=String(!started);
+  if (started) {
+    pendingSeed=seed??DEFAULT_MAP_SEED;
+    status.textContent=`Chargement de la carte ${pendingSeed}…`;
     refresh();
-    status.textContent=`Carte ${field('current-seed').textContent} chargée.`;
   } else {
     status.textContent='Recharge la page après avoir relancé le serveur de développement.';
   }
 };
 field('team').onchange=()=>{
   const game=developmentSession()?.game;
-  field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
+  if (!game.devFreePlacement) field('z').value=(team()===0 ? 1 : -1)*(deploymentLine(game)+5);
   loadHouse(game);
   refresh();
 };
@@ -530,6 +561,7 @@ field('controlled').onchange=()=>{setControlledTeam(Number(choice('controlled'))
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
 field('time-scale').onchange=()=>{setTimeScale(Number(choice('time-scale'))); refresh();};
+field('day-frozen').onchange=()=>{setDayFrozen(field('day-frozen').checked); refresh();};
 function changeDayTime(minute) {
   if (setTimeOfDay(minute)) updateDayClock(developmentSession().game);
 }
@@ -560,8 +592,8 @@ for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   if (session) setTowerLocked(session.game,id,!field(id+'-unlocked').checked);
   refresh();
 };
-field('unit-hitboxes').onchange=field('squad-hitboxes').onchange=()=>{
-  setHitboxVisibility(field('unit-hitboxes').checked,field('squad-hitboxes').checked);
+field('unit-hitboxes').onchange=field('squad-hitboxes').onchange=field('relief').onchange=()=>{
+  setHitboxVisibility(field('unit-hitboxes').checked,field('squad-hitboxes').checked,field('relief').checked);
 };
 panel.ontoggle=()=>{if (panel.open) refresh();};
 for (const [id] of cavalryIndicators) field('cavalry-'+id).onchange=()=>{

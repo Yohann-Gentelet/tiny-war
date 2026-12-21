@@ -115,7 +115,7 @@ test('militia damage earns no charge, even when trained troops hit the same targ
   assert.equal(target.hp, startingHp - 4);
   assert.equal(game.upgradeCharge[0], 0);
 
-  const trained = {...militia, id: ++game.serial, militia: false, x: 0, z: -2.16, hit: 0};
+  const trained = {...militia, id: ++game.serial, militia: false, x: 0, z: -2.16, heading: 0, hit: 0};
   game.units.push(trained);
   militia.hit = 0;
   step(game, .05);

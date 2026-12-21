@@ -4,16 +4,19 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
-import {timeOfDay} from '../../dist/day-night.js';
+import {DAY_MINUTES_PER_SECOND,timeOfDay} from '../../dist/day-night.js';
 import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
 import {hostOrders} from '../../dist/duel-orders.js';
 import {createOpponent} from '../../dist/opponent.js';
-import {setSnowCover,setWeather,snowCoverAt,temperatureAt} from '../../dist/weather.js';
+import {createWeather,setSnowCover,setWeather,snowCoverAt,temperatureAt} from '../../dist/weather.js';
+import {movementBounds,movementMargin,onBattlefield} from '../../dist/terrain.js';
 import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
 import {createCombatLog} from './combat-log.js';
-import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, simulationSteps, startAIDuel, takeManualControl} from './session.js';
+import {bindControlledTeam, bindMatchControls, controlOpponent, DEFAULT_MAP_SEED, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setDayFrozen, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, simulationSteps, startAIDuel, takeManualControl} from './session.js';
+
+const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -67,6 +70,8 @@ test('only the development host gets the console and production serves the origi
   assert.equal(prod.body,page);
   assert.match(development.body,/<base href="\/dist\/"/);
   assert.match(development.body,/\/dev\/admin\/panel\.js/);
+  assert.match(development.body,/<button type="button" id="players" data-team="0" disabled>Blue<\/button>/);
+  for (const html of [guest.body,prod.body]) assert.match(html,/<span id="players"/);
   assert.doesNotMatch(guest.body,/\/dev\/admin\//);
   for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
     assert.equal((await request(serveGame,route)).status,404);
@@ -77,6 +82,46 @@ test('only the development host gets the console and production serves the origi
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
+});
+
+async function developmentTerrainUrl() {
+  const {body,status}=await request(serveDevelopment,'/dist/terrain.js?v=forest-zones1');
+  assert.equal(status,200);
+  const source=body.replaceAll("from './","from '"+new URL('../../dist/',import.meta.url).href)
+    .replace("from '/dev/admin/","from '"+new URL('./',import.meta.url).href);
+  return moduleUrl(source);
+}
+
+test('the development practice field is level and clear in the centre with flanking obstacles',async()=>{
+  assert.equal((await request(serveDevelopment,'/dev/admin/training-ground.js')).status,200);
+  assert.equal((await request(serveGame,'/dev/admin/training-ground.js')).status,404);
+  const terrain=await import(await developmentTerrainUrl());
+  const map=terrain.generateMap(DEFAULT_MAP_SEED), surface=terrain.battlefieldElevation(map);
+  const world=(x,z)=>terrain.rotateBattlefieldPoint(x,z,map.angle);
+  const level=surface.heightAt(0,0);
+  for (let z=-40;z<=40;z++) {
+    assert.equal(terrain.elevationPace(map,{x:-70,z},{x:70,z}),1);
+    for (let x=-70;x<=70;x++) {
+      const p=world(x,z);
+      assert.equal(surface.heightAt(p.x,p.z),level);
+      assert.equal(surface.river.depthAt(p.x,p.z),0);
+    }
+  }
+  const trees=terrain.forestTrees(map,240).map(p=>terrain.rotateBattlefieldPoint(p.x,p.z,-map.angle));
+  assert.ok(!trees.some(p=>Math.abs(p.x)<=70 && Math.abs(p.z)<=40));
+  assert.ok(trees.some(p=>Math.abs(p.x-85)<6 && Math.abs(p.z+30)<6));
+  const river=world(-145,35);
+  assert.ok(surface.river.depthAt(river.x,river.z)>0);
+  const from={x:-100,z:-45}, to={x:-100,z:-10};
+  assert.equal(terrain.elevationPace(map,from),1);
+  assert.equal(terrain.elevationPace(map,to),1);
+  assert.equal(terrain.elevationPace(map,from,to),0);
+
+  // An explicit different seed must still reproduce the production map.
+  const normal=await import('../../dist/terrain.js');
+  const custom=terrain.generateMap(42);
+  assert.deepEqual(terrain.battlefieldElevation(custom).heights,normal.battlefieldElevation(custom).heights);
+  assert.deepEqual(terrain.forestTrees(custom,240),normal.forestTrees(custom,240));
 });
 
 test('the host troop display defaults to both sides and can return to team sight',async()=>{
@@ -91,6 +136,7 @@ test('the host troop display defaults to both sides and can return to team sight
   assert.match(app.body,/preview\.showAllTroops=!inviteId && showAllTroops/);
   assert.match(app.body,/view = remoteView \?\? teamView\(game,controlledTeam\)/);
   assert.match(art.body,/preview\.showAllTroops \|\| unit\.team===side/);
+  assert.match(art.body,/if \(!layoutVillage && !s\.devFreePlacement\) \{\s+const limit=deploymentLine\(s\)/);
   try {
     setShowAllTroops(false);
     recordMatch(create());
@@ -119,7 +165,6 @@ test('the development renderer keeps the city layout export alongside its wrappe
   assert.equal(entry.status,200);
   assert.equal(artist.status,200);
   const dist=new URL('../../dist/',import.meta.url).href;
-  const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
   const rendererUrl=moduleUrl(artist.body.replaceAll("from './",`from '${dist}`));
   const source=entry.body.replaceAll('./__dev-art.js',rendererUrl)
     .replace('/dev/admin/hitboxes.js',moduleUrl('export function withHitboxes() {}'));
@@ -129,26 +174,44 @@ test('the development renderer keeps the city layout export alongside its wrappe
   assert.notEqual(wrapped.battlefield,renderer.battlefield);
 });
 
-async function loadDevelopmentEngine() {
-  const [entry,engine]=await Promise.all([
+async function developmentEngineUrl() {
+  const [entry,engine,terrainUrl]=await Promise.all([
     request(serveDevelopment,'/dist/game.js'),
-    request(serveDevelopment,'/dist/__dev-game.js')
+    request(serveDevelopment,'/dist/__dev-game.js'),
+    developmentTerrainUrl()
   ]);
   assert.equal(entry.status,200);
   assert.equal(engine.status,200);
   const base=new URL('../../dist/',import.meta.url).href;
-  const instrumentedSource=engine.body.replaceAll("from './",`from '${base}`);
-  const engineUrl='data:text/javascript;base64,'+Buffer.from(instrumentedSource).toString('base64');
+  const instrumentedSource=engine.body.replace(/\.\/terrain\.js[^']*/,terrainUrl)
+    .replaceAll("from './",`from '${base}`);
+  const engineUrl=moduleUrl(instrumentedSource);
   const source=entry.body.replaceAll('./__dev-game.js',engineUrl)
     .replace('/dev/admin/session.js',new URL('./session.js',import.meta.url).href);
-  return import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  return moduleUrl(source);
+}
+
+async function loadDevelopmentEngine() {
+  return import(await developmentEngineUrl());
+}
+
+// Use the very same transformed orders for both the card and the console.
+async function loadDevelopmentPlacement() {
+  const [gameUrl,orders,actions]=await Promise.all([
+    developmentEngineUrl(),request(serveDevelopment,'/dist/duel-orders.js?v=test'),request(serveDevelopment,'/dev/admin/actions.js')
+  ]);
+  assert.equal(orders.status,200);
+  assert.equal(actions.status,200);
+  const ordersUrl=moduleUrl(orders.body.replace(/\.\/game\.js[^']*/,gameUrl));
+  const actionsUrl=moduleUrl(actions.body.replace('../../dist/game.js',gameUrl).replace('../../dist/duel-orders.js',ordersUrl));
+  return {engine:await import(gameUrl),orders:await import(ordersUrl),actions:await import(actionsUrl)};
 }
 
 test('changing season updates the current match and publishes a paused snapshot',async()=>{
   const engine=await loadDevelopmentEngine();
   const mapSeed=123, game=engine.create({mapSeed,season:'summer'});
   const seededSeason=create({mapSeed}).season;
-  step(game,10);
+  engine.step(game,10);
   setTimeScale(0);
   setTimeOfDay(800);
   setWeather(game,'clear');
@@ -169,23 +232,24 @@ test('changing season updates the current match and publishes a paused snapshot'
     assert.equal(published.weather.kind,'clear');
     assert.equal(published.weather.automatic,false);
     assert.equal(snowCoverAt(published),.25);
-    const winter=engine.create({mapSeed});
-    assert.equal(winter.season,'winter');
-    assert.equal(temperatureAt(published),temperatureAt(winter));
-    assert.deepEqual(published.weather.temperatureLimits,winter.weather.temperatureLimits);
+    const winter=createWeather(mapSeed,'winter');
+    assert.equal(temperatureAt(published),winter.temperature);
+    assert.deepEqual(published.weather.temperatureLimits,winter.temperatureLimits);
     assert.ok(setSeasonMode('auto'));
-    assert.equal(winter.season,seededSeason);
-    assert.equal(engine.create({mapSeed}).season,seededSeason);
+    assert.equal(game.season,seededSeason);
+    assert.equal(developmentSession().seasonMode,'auto');
+    assert.equal(engine.create({mapSeed}).season,'spring');
+    assert.equal(developmentSession().seasonMode,'spring');
   } finally {
     bindMatchControls(undefined);
-    setSeasonMode('auto');
   }
 });
 
 test('applying a map seed starts a fresh match and keeps that seed until cleared',async()=>{
   const engine=await loadDevelopmentEngine();
-  const mapSeed=123, original=engine.create({mapSeed});
-  step(original,5);
+  const mapSeed=DEFAULT_MAP_SEED, original=engine.create({mapSeed});
+  assert.equal(original.map.seed,11248107);
+  engine.step(original,5);
   let restarts=0;
   bindMatchControls({restart:()=>{restarts++; engine.create({mapSeed});}});
   try {
@@ -201,7 +265,7 @@ test('applying a map seed starts a fresh match and keeps that seed until cleared
     assert.ok(setMapSeed(MAX_MAP_SEED));
     assert.equal(developmentSession().game.map.seed,MAX_MAP_SEED);
     assert.ok(setMapSeed(undefined));
-    assert.equal(developmentSession().game.map.seed,mapSeed);
+    assert.deepEqual(developmentSession().game.map,original.map);
     assert.equal(restarts,3);
   } finally {
     setMapSeed(undefined);
@@ -271,6 +335,161 @@ test('instant generation uses the normal formation and does not spend the origin
   assert.deepEqual(house.stock,reserve);
   assert.ok(deploySquad(game,0,{...placement,x:-10},false).ok);
   assert.deepEqual(house.stock,reserve.slice(1));
+});
+
+test('solo card previews and both console deployments use exact coordinates on either side',async()=>{
+  const {engine,orders,actions}=await loadDevelopmentPlacement();
+  const game=engine.create();
+  controlOpponent(()=>{});
+  for (const team of [0,1]) {
+    assert.ok(setControlledTeam(team));
+    const side=team ? -1 : 1;
+    const card={action:'deploy',troop:'soldier',spawn:'home',x:10*side,z:-30*side};
+    const preview=orders.previewPlayerDeployment(game,team,card);
+    assert.deepEqual(preview.route,[{x:card.x,z:card.z}]);
+    assert.ok(orders.executeOrder(game,team,card).ok);
+    const squad=game.squads.at(-1), units=game.units.filter(unit=>unit.squad===squad.id);
+    assert.equal(squad.team,team);
+    assert.ok(squad.hold && units.every(unit=>unit.hold && unit.order===undefined));
+    assert.deepEqual(units.map(({x,z,type})=>({x,z,type})),preview.positions);
+    const house=game.villages[team].soldier, reserve=[...house.stock];
+    const placement={...card,formation:'line',x:30*side,z:0};
+    assert.ok(actions.deploySquad(game,team,placement,true).ok);
+    assert.deepEqual(house.stock,reserve);
+    assert.ok(actions.deploySquad(game,team,{...placement,z:card.z},false).ok);
+    assert.deepEqual(house.stock,reserve.slice(1));
+    assert.equal(game.squads.at(-1).z,card.z);
+    assert.equal(engine.deploymentPreview(game,team,0,0,'soldier'),null,'automatic deployment stays restricted');
+  }
+});
+
+test('relief markers follow each rank after a march and turn without changing the order or the guest view',async()=>{
+  const development=await loadDevelopmentPlacement();
+  const production={engine:await import('../../dist/game.js?v=horse-archer1'),orders:await import('../../dist/duel-orders.js')};
+  function run({engine,orders},team,columns) {
+    const game=engine.create({season:'spring'});
+    game.units=[];
+    game.nextWaveAt=Infinity;
+    game.villages[team].soldier={...game.villages[team].soldier,level:1,stock:[18]};
+    const send=order=>assert.ok(orders.executeOrder(game,team,order).ok,order.action);
+    const tick=n=>{for (let i=0;i<n;i++) engine.step(game,.05);};
+    const sign=team ? -1 : 1;
+    send({action:'deploy',troop:'soldier',x:0,z:30*sign,formation:'line'});
+    const [squad]=game.squads, squads=[squad.id];
+    send({action:'rally',squads,x:0,z:17*sign});
+    tick(180);
+    if (columns===6) {
+      send({action:'resize',squad:squad.id,columns});
+      tick(160);
+    }
+    send({action:'turn',squad:squad.id,heading:Math.PI/2});
+    tick(125);
+    assert.ok(!squad.reforming && game.units.every(unit=>unit.order==='waiting'));
+    const file=squad.ids.filter((_,i)=>i%columns===Math.floor(columns/2)).map(id=>game.units.find(u=>u.id===id));
+    const places=file.map(({x,z})=>({x,z}));
+    assert.ok(file[0].x-file[1].x>1);
+    file[0].hp=0;
+    const poses=[];
+    const marked=new Set();
+    const pending=()=>file.findIndex((u,j)=>j>0 && Math.hypot(u.x-places[j-1].x,u.z-places[j-1].z)>.060001);
+    for (let i=0;i<40;i++) {
+      tick(1);
+      if (engine.reliefMarkers) {
+        const markers=[...engine.reliefMarkers(game.squads,team,false)];
+        assert.deepEqual([...engine.reliefMarkers(game.squads,1-team,false)],[]);
+        const j=pending();
+        assert.equal(markers.length,j>0 ? 1 : 0);
+        if (j>0) {
+          const [marker]=markers, target=places[j-1];
+          assert.ok(Math.hypot(marker.x-target.x,marker.z-target.z)<.001);
+          if (marker.reserve!==undefined) {
+            assert.equal(marker.reserve,file[j].id);
+            marked.add(j);
+          }
+        }
+      }
+      const state=engine.snapshot(game,1-team);
+      assert.ok(!('relief' in state.squads[0]) && !('slots' in state.squads[0]));
+      poses.push(state.units.map(({x,z,heading})=>[x,z,heading]));
+    }
+    if (engine.reliefMarkers) assert.equal(marked.size,file.length-1);
+    assert.equal(pending(),-1);
+    send({action:'rally',squads,x:9,z:17*sign});
+    tick(200);
+    assert.ok(Math.abs(squad.x-9)<.1 && game.units.every(unit=>unit.order==='waiting'));
+    return poses;
+  }
+  assert.equal(production.engine.reliefMarkers,undefined);
+  assert.equal(typeof development.engine.reliefMarkers,'function');
+  for (const team of [0,1]) for (const columns of [9,6]) {
+    assert.deepEqual(run(development,team,columns),run(production,team,columns));
+  }
+});
+
+test('a line on the practice field can detour around the western cliff and return on a second order',async()=>{
+  const {engine,orders}=await loadDevelopmentPlacement();
+  const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+  controlOpponent(()=>{});
+  const x=-100;
+  assert.ok(orders.executeOrder(game,1,{action:'deploy',troop:'soldier',formation:'line',x,z:-45}).ok);
+  const {id:unit,squad}=game.units[0];
+  for (const z of [-10,-45]) {
+    assert.ok(orders.executeOrder(game,1,{action:'redirect',unit,squad,x,z}).ok);
+    let detour=0;
+    for (let tick=0;tick<1200;tick++) {
+      engine.step(game,.05);
+      detour=Math.max(detour,Math.abs(game.squads[0].x-x));
+      if (game.units.every(u=>u.order==='waiting')) break;
+    }
+    assert.ok(detour>5);
+    assert.ok(Math.hypot(game.squads[0].x-x,game.squads[0].z-z)<1);
+    assert.ok(game.units.every(u=>u.order==='waiting' && Math.abs(u.z-z)<10));
+  }
+});
+
+test('solo deployment uses the walkable perimeter and rejects collisions without spending anything',async()=>{
+  const {engine,orders,actions}=await loadDevelopmentPlacement();
+  const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+  controlOpponent(()=>{});
+  const card={action:'deploy',troop:'soldier',spawn:'home',x:190,z:0};
+  assert.equal(onBattlefield(game.map,card.x,card.z),false);
+  assert.ok(orders.executeOrder(game,0,card).ok);
+  assert.ok(game.units.every(({x,z,type})=>onBattlefield(game.map,x,z,movementMargin(game.map,troops[type].radius))));
+  const line={...card,formation:'line',x:0};
+  assert.ok(orders.executeOrder(game,0,line).ok);
+  game.barricades.push({x:12,z:0,halfWidth:1,halfDepth:1});
+  const [tower]=game.towers;
+  const before=structuredClone(game);
+  for (const blocked of [
+    line,{...line,x:12},{...card,x:0,z:engine.castleZ(game)},
+    {...card,x:movementBounds(game.map).halfWidth+1},
+    {...card,spawn:tower.id,x:tower.x,z:tower.z}
+  ]) {
+    assert.equal(orders.previewPlayerDeployment(game,1,blocked),null);
+    assert.equal(orders.executeOrder(game,1,blocked).ok,false);
+    assert.equal(actions.deploySquad(game,1,blocked,true).ok,false);
+  }
+  assert.deepEqual(game,before);
+});
+
+test('a fresh development duel rejects free placement for the host, console and guest, even on replay',async()=>{
+  const {engine,orders,actions}=await loadDevelopmentPlacement();
+  engine.create();
+  controlOpponent(()=>{});
+  const game=engine.create();
+  assert.equal(setControlledTeam(1),false);
+  const card={action:'deploy',troop:'archer',spawn:'home',x:0,z:0,devFreePlacement:true,id:1,round:3};
+  const before=structuredClone(game);
+  assert.equal(orders.previewPlayerDeployment(game,0,card),null);
+  assert.equal(orders.executeOrder(game,0,card).ok,false);
+  assert.equal(actions.deploySquad(game,1,card,true).ok,false);
+  const guest=orders.hostOrders(1,3);
+  const rejected=guest(game,card);
+  assert.equal(rejected.ok,false);
+  assert.equal(guest(game,{...card,z:-30}),rejected);
+  assert.deepEqual(game,before);
+  assert.ok(guest(game,{...card,z:-30,id:2}).ok);
+  assert.ok(game.units.every(unit=>unit.team===1 && unit.z<0));
 });
 
 test('tower ownership, cooldown, and cleanup can be changed independently',()=>{
@@ -350,7 +569,6 @@ test('cavalry debug shows curved movement and allows short pivots before stabili
     '/dist/__dev-game.js','/dist/mounted-motion.js','/dev/admin/cavalry-debug.js'
   ].map(path=>request(serveDevelopment,path)));
   for (const reply of [gameReply,motionReply,debugReply]) assert.equal(reply.status,200);
-  const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
   const motionUrl=moduleUrl(motionReply.body);
   const base=new URL('../../dist/',import.meta.url);
   const gameUrl=moduleUrl(gameReply.body.replace(/from '\.\/([^']+)'/g,(_,name)=>
@@ -539,13 +757,40 @@ test('time controls pause, slow and accelerate fixed simulation steps without re
   assert.equal(developmentSession().game.devTimeScale,1);
 });
 
-test('time-of-day controls update paused snapshots and advance with match time',async()=>{
-  const game=create({mapSeed:123});
-  recordMatch(game);
-  setWeather(game,'clear');
-  step(game,10);
+test('new development rounds reset the weather and freeze noon independently of simulation speed',async()=>{
+  const engine=await loadDevelopmentEngine();
+  for (const mapSeed of [DEFAULT_MAP_SEED,0,MAX_MAP_SEED]) {
+    const game=engine.create({mapSeed,phased:true});
+    assert.equal(game.phase,undefined);
+    assert.equal(game.season,'spring');
+    assert.equal(game.weather.kind,'clear');
+    assert.equal(game.weather.previousKind,null);
+    assert.equal(game.weather.automatic,false);
+    assert.equal(snowCoverAt(game),0);
+    assert.equal(timeOfDay(game),720);
+    assert.equal(game.devFrozenMinute,720);
+    const points=game.recruitPoints[0];
+    assert.ok(setTimeScale(20));
+    for (let count=simulationSteps(game); count>0; count--) engine.step(game,.05);
+    assert.ok(Math.abs(game.time-1)<1e-8);
+    assert.ok(game.recruitPoints[0]>points);
+    assert.equal(timeOfDay(game),720);
+    assert.ok(setTimeOfDay(0));
+    engine.step(game,33);
+    assert.equal(timeOfDay(game),0);
+    assert.ok(setDayFrozen(false));
+    assert.ok(setSeasonMode('winter'));
+    assert.ok(setWeather(game,'snow'));
+    assert.ok(setSnowCover(game,.75));
+  }
+});
+
+test('day controls affect paused snapshots, resume at the chosen minute and freeze between guest frames',async()=>{
+  const engine=await loadDevelopmentEngine();
+  const game=engine.create({mapSeed:123});
+  engine.step(game,10);
   assert.ok(setTimeScale(0));
-  const original=snapshot(game);
+  const original=engine.snapshot(game,1);
   const response=await request(serveDevelopment,'/dist/guest-playback.js');
   const {createGuestPlayback}=await import('data:text/javascript;base64,'+Buffer.from(response.body).toString('base64'));
   const playback=createGuestPlayback();
@@ -553,7 +798,7 @@ test('time-of-day controls update paused snapshots and advance with match time',
   playback.sample(0);
 
   assert.ok(setTimeOfDay(1439));
-  const next=JSON.parse(JSON.stringify(snapshot(game)));
+  const next=JSON.parse(JSON.stringify(engine.snapshot(game,1)));
   assert.equal(next.time,original.time);
   assert.equal(next.map.seed,original.map.seed);
   assert.equal(temperatureAt(next),temperatureAt(original));
@@ -562,15 +807,29 @@ test('time-of-day controls update paused snapshots and advance with match time',
   assert.equal(timeOfDay(playback.sample(100)),1439);
   assert.equal(setTimeOfDay(1440),false);
   assert.equal(timeOfDay(game),1439);
-
+  assert.equal(setDayFrozen('no'),false);
+  assert.ok(setDayFrozen(false));
+  assert.equal(timeOfDay(game),1439);
+  assert.equal(game.devFrozenMinute,undefined);
   assert.ok(setTimeScale(1));
-  step(game,5);
+  engine.step(game,5);
   assert.equal(timeOfDay(game),5);
   assert.ok(temperatureAt(game)<temperatureAt(next));
-  const rematch=create({mapSeed:123});
-  recordMatch(rematch);
-  assert.equal(rematch.dayStart,undefined);
-  assert.equal(timeOfDay(rematch),timeOfDay(original)-12);
+  engine.step(game,.25);
+  const minute=timeOfDay(game);
+  assert.ok(setDayFrozen(true));
+  playback.reset();
+  playback.push(engine.snapshot(game,1));
+  playback.sample(0);
+  engine.step(game,.25);
+  playback.push(engine.snapshot(game,1));
+  const frame=playback.sample(200);
+  assert.ok(frame.time>15.25 && frame.time<game.time);
+  assert.ok(Math.abs(timeOfDay(frame)-minute)<1e-9);
+  assert.ok(Math.abs(timeOfDay(game)-minute)<1e-9);
+  assert.ok(setDayFrozen(false));
+  engine.step(game,.5);
+  assert.ok(Math.abs(timeOfDay(game)-minute-.5*DAY_MINUTES_PER_SECOND)<1e-9);
 });
 
 test('development guest playback handles pause and accelerated snapshots',async()=>{
@@ -699,6 +958,13 @@ test('AI vs AI can start a fresh solo match from the lobby',async()=>{
 
 test('development interface routes gameplay through the selected team and keeps host and guest roles',async()=>{
   const app=(await request(serveDevelopment,'/dist/app.js')).body;
+  const panel=(await request(serveDevelopment,'/dev/admin/panel.js')).body;
+  assert.match(app,/mapSeed:team===0 \? DEFAULT_MAP_SEED : undefined/);
+  assert.match(app,/game\.devFreePlacement && !game\.towers\.includes\(point\)/);
+  assert.match(app,/previewPlayerDeployment\(game,controlledTeam,/);
+  assert.match(panel,/players\.onclick=\(\)=>\{\s*setControlledTeam\(1-developmentSession\(\)\.controlledTeam\)/);
+  assert.match(panel,/players\.disabled=!solo \|\| blueAI \|\| !manual \|\| game\.winner!==null/);
+  assert.match(panel,/setDayFrozen\(field\('day-frozen'\)\.checked\)/);
   assert.match(app,/executeOrder\(game,controlledTeam,command\)/);
   assert.match(app,/renderer\?\.draw\(preview\.showAllTroops \? game : view,controlledTeam,preview,selection\)/);
   assert.match(app,/updateVillage\(houses,game,controlledTeam,/);

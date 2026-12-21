@@ -2,7 +2,7 @@ import {
   CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
-  isPreparation, matchTime, recruitmentOpen, setPreparationReady
+  isPreparation, matchTime, recruitmentOpen, setPreparationReady, pursuitRadius, setPosture, squadActiveOrder
 } from './game.js?v=horse-archer1';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
@@ -136,6 +136,33 @@ function commandSpecialists(game, sight, team, forward) {
       for (const [dx, dz] of [[0, 3], [-3, 3], [3, 3]]) {
         if (placeBarricade(game, team, unit.squad, unit.x + dx, unit.z + dz*forward, 'x')) break;
       }
+    }
+  }
+}
+
+// A sentry can answer an attack near its post. Leave the actual trigger, pursuit and return to the
+// engine. A brief loss of sight (e.g. at the edge of woods) must not reset its posture.
+function commandPostures(game, sight, team, ambushers, lastThreat) {
+  const busy = new Set(), enemies = [];
+  for (const unit of sight.units) {
+    if (unit.hp <= 0) continue;
+    if (unit.team !== team) enemies.push(unit);
+    // The first guard may have arrived while the rest are still marching.
+    else if (unit.escort !== undefined || unit.planting || unit.role === 'engineer'
+      || (!unit.hold && unit.order !== 'guard' && unit.order !== 'waiting')) busy.add(unit.squad);
+  }
+  for (const squad of sight.squads) {
+    if (squad.team !== team || (squad.type !== 'soldier' && squad.type !== 'cavalry')
+      || squad.chargePhase || busy.has(squad.id) || ambushers.has(squad.id)) continue;
+    const active = squadActiveOrder(game, squad.id);
+    if (active !== 'hold' && active !== 'guard' && active !== 'waiting') continue;
+    const posture = squad.type === 'cavalry' ? 'assault' : 'engage';
+    const post = {x:squad.defendX ?? squad.x, z:squad.defendZ ?? squad.z};
+    if (enemies.some(enemy => distance(post, enemy) <= pursuitRadius[posture])) {
+      lastThreat.set(squad, game.time);
+      if (squad.posture !== posture) setPosture(game, team, [squad.id], posture);
+    } else if (lastThreat.has(squad) && game.time - lastThreat.get(squad) >= 3) {
+      if (squad.posture === 'hold' || setPosture(game, team, [squad.id], 'hold')) lastThreat.delete(squad);
     }
   }
 }
@@ -505,6 +532,7 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
   let lastTime = null;
   const targets = new Map();
   const ambushers = new Map();
+  const lastThreat = new WeakMap();
   const ledger = createLedger(team);
   const command = function command(game) {
     if (game.winner !== null || (isPreparation(game) && game.preparationReady[team])) return;
@@ -518,6 +546,7 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
       // The AI reads only what its team sees, so fog of war hides the player from it as well.
       const sight = teamView(game, team);
       if (profile.specialists) commandSpecialists(game, sight, team, forward);
+      commandPostures(game, sight, team, ambushers, lastThreat);
       if (ambushers.size) commandAmbushes(game, sight, team, ambushers);
       if (profile.hunt || profile.defend) commandArmy(game, sight, team, forward, profile, targets, ambushers);
     }

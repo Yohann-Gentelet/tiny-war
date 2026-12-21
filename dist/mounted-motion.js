@@ -1,6 +1,7 @@
 // Distances in tiles, time in simulation seconds, angles measured from +Z.
 const acceleration=7, braking=10, lateralAcceleration=6, minimumRadius=.7;
-const pivotRate=3, epsilon=1e-8;
+const epsilon=1e-8;
+export const defaultMountedTurnRate=3; // rad/s at rest, also used by standalone motion calls
 export const mountedSubstep=.05;
 export const mountedHeadingTolerance=Math.PI/180;
 export const angleDifference=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -32,6 +33,7 @@ function approachStop(speed,limit,distance,h) {
 
 export function mountedStep(unit,speed,intent,dt,fits,path) {
   let {x,z,heading}=unit;
+  const pivotRate=intent.turnRate??defaultMountedTurnRate;
   const stop=intent.stop,initialBearing=stop && Math.atan2(stop.x-x,stop.z-z);
   const direct=stop && Math.abs(angleDifference(intent.bearing??initialBearing,initialBearing))<=epsilon;
   let gap=intent.remaining,localLeft=intent.localStep??0,travelled=0,pivot=0;

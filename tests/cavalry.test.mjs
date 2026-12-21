@@ -132,7 +132,7 @@ for (const reverse of [false,true]) test('planted pikes cancel same-tick charge 
   Object.assign(foe,{role:'pikeman',planted:true,planting:true,setup:2,hit:0});
   tick(game,1);
   assert.equal(foe.hp,96);
-  assert.ok(rider.stagger>0);
+  assert.equal(rider.stagger,1.2);
 });
 
 for (const charged of [true,false]) test('heavy riders against clustered militia, charge='+charged,()=>{

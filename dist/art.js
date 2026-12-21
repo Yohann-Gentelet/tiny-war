@@ -2,7 +2,7 @@ import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
 import {PIKE_SETUP, specializedTroopStats} from './specializations.js?v=horse-archer1';
-import {W,H,castleZ,deploymentLine,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=horse-archer1';
+import {W,H,castleZ,deploymentLine,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,rankHeading,sameTroopGroup,troops} from './game.js?v=horse-archer1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
@@ -3004,6 +3004,42 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  const blocked=part(arena,captureRing.clone(),fieldPaint('#f09d83'),0,.15,0,1.5,1,1.5);
  const orderGoal=part(arena,captureRing.clone(),previewPaint,0,.17,0,2,1,2);
  blocked.frustumCulled=orderGoal.frustumCulled=false;
+ const defendedRing=new T.RingGeometry(.76,1,48).rotateX(-Math.PI/2);
+ const defendedPaint=fieldPaint('#ffdc96');
+ const postureMarkers=[];
+ const frontDirection=new T.Vector3();
+ function drawPostureMarkers(s,side,preview,selection,pixelsPerTile) {
+   const ids=new Set((selection??[]).filter(squad=>squad.team===side).map(squad=>squad.id));
+   if (preview.hoveredSquad?.team===side) ids.add(preview.hoveredSquad.squad);
+   if (preview.fieldSquad!==undefined) ids.add(preview.fieldSquad);
+   const records=ids.size ? (s.squads??[]).filter(squad=>squad.team===side && ids.has(squad.id)) : [];
+   const scale=Math.max(1,4/pixelsPerTile);
+   for (let i=postureMarkers.length;i<records.length;i++) {
+     const ring=part(arena,defendedRing.clone(),defendedPaint,0,.28,0,1.35,1,1.35);
+     const front=new T.ArrowHelper(new T.Vector3(0,0,1),new T.Vector3(),1,0xffdc96);
+     arena.add(front);
+     postureMarkers.push({ring,front});
+   }
+   for (const [i,{ring,front}] of postureMarkers.entries()) {
+     const squad=records[i];
+     ring.visible=Boolean(squad && Number.isFinite(squad.defendX) && Number.isFinite(squad.defendZ));
+     front.visible=Boolean(squad && Number.isFinite(squad.x) && Number.isFinite(squad.z));
+     if (ring.visible) {
+       ring.scale.set(1.35*scale,1,1.35*scale);
+       ring.position.set(squad.defendX,.28,squad.defendZ);
+       drapeRing(ring,defendedRing,squad.defendX,squad.defendZ);
+     }
+     if (front.visible) {
+       const {x,z}=squad, angle=rankHeading(squad);
+       const length=Math.max(3*scale,Math.min(6,2+Math.sqrt(squad.ids.length)*.48));
+       const dx=Math.sin(angle)*length, dz=Math.cos(angle)*length;
+       const ground=groundY(x,z), dy=groundY(x+dx,z+dz)-ground;
+       front.position.set(x,ground+.45,z);
+       front.setDirection(frontDirection.set(dx,dy,dz).normalize());
+       front.setLength(Math.hypot(dx,dy,dz),1.25*scale,.84*scale);
+     }
+   }
+ }
  function groundPath(from,to,visit) {
    const dx=to.x-from.x, dz=to.z-from.z;
    const count=surface ? Math.max(1,Math.ceil(Math.hypot(dx,dz))) : 1;
@@ -3484,6 +3520,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    if (!village) drawTowers(s,side,changed);
    drawBarricades(s);
    drawOrderRoutes(s,side,preview,selection);
+   drawPostureMarkers(s,side,preview,selection,pixelsPerTile);
    drawPreview(s,preview);
    drawRallies(s,side);
    const now=performance.now()/1000;

@@ -119,16 +119,16 @@ function instrumentEngine(code) {
     ['      interruptMomentum(u,membership);\n      moves.delete(u);',`      probe?.unit(u,'refusal','role-stops');
       interruptMomentum(u,membership);
       moves.delete(u);`],
-    [`    const fits=(from,to)=>passageFits(s,from,to,radiusOf(u));
-    moves.set(u,mountedStep(u,speed,goal,dt,fits,path));`,
-      `    const fits=(from,to)=>{
-      const terrain=passageFits(s,from,to,radiusOf(u));
-      if (!terrain) probe?.unit(u,'arcRefusal','terrain');
-      return terrain;
+    ['    moves.set(u,mountedStep(u,speed,goal,dt,fits,path));',
+      `    const observedFits=(from,to)=>{
+      const allowed=fits(from,to);
+      if (!allowed) probe?.unit(u,'arcRefusal',blocker && passageFits(s,from,to,radiusOf(u))
+        ? {blocker:blocker.id} : 'terrain');
+      return allowed;
     };
     const capture=probe?.tracks(u.id);
     if (capture) probe.unit(u,'intent',{...goal,speed,kind:!intent ? 'brake' : goal.bearing===undefined ? 'heading' : 'drive'});
-    const proposal=mountedStep(u,speed,goal,dt,fits,path,capture ? substep=>probe.substep(u,substep) : undefined);
+    const proposal=mountedStep(u,speed,goal,dt,observedFits,path,capture ? substep=>probe.substep(u,substep) : undefined);
     if (capture) probe.unit(u,'proposal',{...proposal});
     moves.set(u,proposal);`],
     ['    b.stopped=true;',`    probe?.unit(b.unit,'arcRefusal',{sweep:other.unit.id,acceptedTravel:b.from.travelled??0});

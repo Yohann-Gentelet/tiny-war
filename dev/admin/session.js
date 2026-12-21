@@ -1,14 +1,15 @@
 import {squadSize} from '../../dist/game.js';
-import {DAY_MINUTES_PER_SECOND,MINUTES_PER_DAY} from '../../dist/day-night.js';
+import {DAY_MINUTES_PER_SECOND,MINUTES_PER_DAY,timeOfDay} from '../../dist/day-night.js';
 import {chooseSeason,seasons} from '../../dist/seasons.js';
 import {createWeather,isRain,refreshWeatherTemperature,setWeather,snowCoverAt} from '../../dist/weather.js';
 
 export const MAX_MAP_SEED=2**32-1;
+export {DEFAULT_MAP_SEED} from './training-ground.js';
 export const timeScales=Object.freeze([0,.25,.5,1,2,3,4,5,10,20]);
 let current;
 let controlChanged=()=>{};
 let matchControls;
-let seasonMode='auto', mapSeedOverride;
+let mapSeedOverride;
 export let showAllTroops=true;
 
 export function setShowAllTroops(enabled) {
@@ -16,9 +17,9 @@ export function setShowAllTroops(enabled) {
 }
 
 export function developmentMatchOptions(options) {
-  if (options?.mapSeed===undefined) return {...options,phased:false};
-  return {...options,phased:false,mapSeed:mapSeedOverride??options.mapSeed,
-    season:seasonMode==='auto' ? options.season : seasonMode};
+  // Keep the unseeded placeholder used before joining a match.
+  const mapSeed=options?.mapSeed===undefined ? undefined : mapSeedOverride??options.mapSeed;
+  return {...options,phased:false,mapSeed,season:'spring'};
 }
 
 export function bindMatchControls(controls) {
@@ -34,7 +35,7 @@ export function setMapSeed(seed) {
 
 export function setSeasonMode(mode) {
   if (!current || (mode!=='auto' && !Object.hasOwn(seasons,mode))) return false;
-  seasonMode=mode;
+  current.seasonMode=mode;
   const {game}=current, seed=game.map?.seed;
   const season=chooseSeason(mode,seed);
   if (season===game.season) return true;
@@ -60,7 +61,13 @@ export function recordMatch(game) {
   }
   for (const tower of game.towers) tower.devLocked=true;
   game.devTimeScale=1;
-  current={game,solo:false,manual:true,blueAI:false,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0};
+  game.devFrozenMinute=MINUTES_PER_DAY/2;
+  game.dayStart=game.devFrozenMinute-game.time*DAY_MINUTES_PER_SECOND;
+  setWeather(game,'clear');
+  // There is no previous forecast to blend in at the start of a new match.
+  game.weather.previousKind=null;
+  game.weather.cover=0;
+  current={game,seasonMode:game.season,solo:false,manual:true,blueAI:false,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0};
   setMilitiaPaused(true);
   controlChanged(0);
 }
@@ -84,8 +91,19 @@ export function setTimeScale(scale) {
 export function setTimeOfDay(minute) {
   if (!current || !Number.isInteger(minute) || minute<0 || minute>=MINUTES_PER_DAY) return false;
   const {game}=current;
+  if (game.devFrozenMinute!==undefined) game.devFrozenMinute=minute;
   game.dayStart=minute-game.time*DAY_MINUTES_PER_SECOND;
   refreshWeatherTemperature(game);
+  matchControls?.update();
+  return true;
+}
+
+export function setDayFrozen(frozen) {
+  if (!current || typeof frozen!=='boolean') return false;
+  const {game}=current;
+  if (frozen) game.devFrozenMinute=timeOfDay(game);
+  else delete game.devFrozenMinute;
+  matchControls?.update();
   return true;
 }
 
@@ -123,6 +141,7 @@ export function setPassiveMode(enabled) {
 export function controlOpponent(red,blue) {
   const session=current;
   session.solo=true;
+  session.game.devFreePlacement=true;
   return game=>{
     if (current!==session || session.game!==game) return;
     if (session.blueAI) blue?.(game);

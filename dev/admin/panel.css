@@ -1,3 +1,15 @@
+.match-identity:has(button#players) { padding: 0; }
+button#players {
+  width: auto;
+  min-height: 34px;
+  padding: 4px 11px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+button#players:disabled { pointer-events: none; }
+button#players:enabled::after { content: '⇄'; color: var(--gilt); }
+button#players:enabled:hover { color: var(--gilt); }
 .tiny-dev {
   position: fixed;
   z-index: 20;

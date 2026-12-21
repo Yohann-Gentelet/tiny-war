@@ -166,6 +166,56 @@ export function formationSlots(formation, count, radius, team, preferred, shield
   });
 }
 
+// Link places, not soldiers. A reserve that advances one rank can later
+// relieve the next one. Circle slots are shield-first, not in ring order.
+export function reserveSectors({formation,team,slots},radius,pattern=slots) {
+  const circle=formation==='circle', direction=team ? 1 : -1;
+  const depth=([x,z])=>circle ? Math.hypot(x,z) : z*direction;
+  const outer=Math.max(...pattern.map(depth)), step=rankStep(radius);
+  const ranks=[], sectors=new Map();
+  for (const slot of pattern) {
+    const rank=Math.round((outer-depth(slot))/step);
+    (ranks[rank]??=[]).push(slot);
+  }
+  for (const [rank,row] of ranks.entries()) {
+    if (!row || (rank>0 && !ranks[rank+1])) continue;
+    const reserves=ranks[rank+1]??[];
+    if (circle) {
+      // The whole next ring can reinforce a breach. Measure angular distance
+      // in sectors of the receiving ring, including across the seam.
+      const bearing=([x,z])=>Math.atan2(x,z*direction);
+      const angles=reserves.map(bearing);
+      for (const gap of row) {
+        const angle=bearing(gap);
+        sectors.set(gap,reserves.map((slot,i)=>{
+          const arc=Math.abs(angle-angles[i]);
+          const offset=Math.min(arc,2*Math.PI-arc)*row.length/(2*Math.PI);
+          return {slot,offset,adjacent:offset>.5+1e-8};
+        }));
+      }
+      continue;
+    }
+    const file=([x])=>(x-row[0][0])/step;
+    const files=new Map();
+    for (const slot of row) {
+      files.set(Math.round(file(slot)),slot);
+      sectors.set(slot,[]);
+    }
+    for (const slot of reserves) {
+      const lane=file(slot), center=Math.round(lane);
+      for (let j=center-1;j<=center+1;j++) {
+        const gap=files.get(j), offset=Math.abs(lane-j);
+        if (!gap || offset>1+1e-8) continue;
+        sectors.get(gap).push({slot,offset,adjacent:offset>.5+1e-8});
+      }
+    }
+  }
+  // A partial rear row can be half a file off center. Keep symmetric ties stable.
+  for (const candidates of sectors.values()) candidates.sort((a,b)=>
+    Math.abs(a.offset-b.offset)>1e-8 ? a.offset-b.offset : 0);
+  return sectors;
+}
+
 export function assignSlots(members, slots, anchor) {
   // Minimize total squared travel. Crossing paths would increase the cost of the pairing.
   const cost=slots.map(([x,z])=>members.map(unit=>(unit.x-anchor.x-x)**2+(unit.z-anchor.z-z)**2));

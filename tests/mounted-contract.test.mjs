@@ -161,18 +161,18 @@ test('parallel hard neighbors keep their admitted motion on a large tick',t=>{
   close(rear.z-front.z,gap);
 });
 
-test('an interruption disarms a rider displaced during an active charge',t=>{
+for (const dt of [.025,.05,.1]) test('an interruption disarms a rider displaced during an active charge at '+dt+' s',t=>{
   const game=scene();
   game.passiveCombat=false;
   const rider=deploy(game,0,'cavalry',14,32,'free'),ally=deploy(game,0,'soldier',22,32);
   const enemy=deploy(game,1,'soldier',14,-30,'free');
   assert.ok(engine.chargeSquad(game,0,rider.squad,enemy.id).ok);
   const frames=observe(t,[rider]);
-  for (let i=0;i<80 && !frames.at(-1)?.units[0].retained.rider?.armed;i++) engine.step(game,.05);
+  for (let i=0;i<4/dt && !frames.at(-1)?.units[0].retained.rider?.armed;i++) engine.step(game,dt);
   assert.ok(frames.at(-1).units[0].retained.rider.armed);
   rider.stagger=1;
   Object.assign(ally,{x:rider.x+.4,z:rider.z});
-  engine.step(game,.05);
+  engine.step(game,dt);
   const row=frames.at(-1).units[0];
   assert.ok(Math.hypot(row.contact.x,row.contact.z)>.1);
   assert.equal(row.retained.rider.armed,false);
