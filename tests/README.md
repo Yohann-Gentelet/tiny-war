@@ -12,6 +12,7 @@ Depuis la racine du dépôt avec Node 24, choisir les contrôles selon le compor
 | Économie et règles générales | `node --test test/strategy.test.js` |
 | Formations et ordres | `node --test tests/tactical.test.mjs` |
 | Postures, fusions et IA | `node --test tests/posture-combat.test.mjs tests/posture-merges.test.mjs tests/posture-ai.test.mjs` |
+| Couverture des boucliers et IA | `node --test tests/shield-coverage.test.mjs test/shield-ai.test.js` |
 | Références de combat et journal de la console | `node --test tests/combat-reference.test.mjs` |
 | Cavalerie | `node --test tests/cavalry.test.mjs tests/mounted-contract.test.mjs` |
 | Caractérisation du déplacement | `node tests/movement-characterization.mjs` |
@@ -62,15 +63,15 @@ Le passage est mesuré lorsque l’attaquant en progression franchit le segment 
 
 ### Piques, pertes et boucliers
 
-Les [six scènes de défense](combat-defense.mjs) séparent l’orientation, la disparition des places et la désignation de la victime d’une flèche.
+À l’étape 1, les six scènes de défense séparaient l’orientation, la disparition des places et la désignation de la victime d’une flèche. Le [script de défense actuel](combat-defense.mjs) suit les nouvelles règles de couverture décrites à l’étape 6.
 
 | Situation | Constat reproductible à `baf6777` | Point de contrôle pour la suite |
 | --- | --- | --- |
 | Piquier de niveau 3 et cavalier à 7 tuiles | Pique installée à 1,25 s. Le cavalier est orienté vers elle et reçoit un ordre d’attaque ordinaire. Face et dos donnent le premier coup après 1,50 s et une perte de 9,2 PV. De dos, le piquier pivote de 180° pendant le pas de frappe. | Distinguer réaction au flanc et interception frontale. Le temps d’étourdissement restant en fin de pas vaut 1,15 ou 1,20 s selon l’ordre de création. |
 | Deux pertes aux places 4 et 5 du premier rang, puis du second dans une scène séparée | Après 50 ms et 3 s, les 16 survivants gardent leurs affectations et les deux positions restent vides. La Ligne reste déclarée cohérente dans les deux cas. | Préserver l’identité des survivants. Mesurer séparément la cohésion et l’occupation réelle à moins d’un demi-espacement du centre de chaque place initiale. |
-| Un archer à 9 tuiles, trois fantassins et un porteur interposé à 1,4 tuile | Tir unique à 0,05 s, impact à 0,70 s, perte de 2,838 PV. Sans escorte, le fantassin central est touché. Avec escorte, le porteur reçoit le coup. | Préserver la cible initiale et le décompte unique des dégâts. Tester à nouveau l’interposition à la suppression de l’ordre d’escorte. |
+| Un archer à 9 tuiles, trois fantassins et un porteur interposé à 1,4 tuile | Tir unique à 0,05 s, impact à 0,70 s, perte de 2,838 PV. Sans escorte, le fantassin central est touché. Avec escorte, le porteur reçoit le coup. | Voir la [recette de l’étape 6](#couverture-des-boucliers) pour le contrôle actuel de la cible initiale et du décompte unique des dégâts. |
 
-Une seconde après l’impact, sans escorte, le centre des trois fantassins a avancé de 1,64 tuile. Avec escorte, il reste en place et le porteur avance de 1,39 tuile. Le rapport distingue le déplacement de l’état d’engagement, car une unité peut être déplacée par ses voisines.
+À cette révision, une seconde après l’impact, sans escorte, le centre des trois fantassins a avancé de 1,64 tuile. Avec escorte, il reste en place et le porteur avance de 1,39 tuile. Ces mesures concernent l’ancienne escorte, supprimée à l’étape 6. Le rapport distingue le déplacement de l’état d’engagement, car une unité peut être déplacée par ses voisines.
 
 ### Coût du moteur à la révision de départ
 
@@ -227,6 +228,141 @@ Le mode `--circle` de [relief-benchmark.mjs](relief-benchmark.mjs) oppose ce Cer
 | 40 s | 15 / 21 | 27 / 26 |
 
 Le relevé compte les occupants réellement arrivés à leur place. La tenue du périmètre et les pertes se mesurent séparément. Sur cinq répétitions alternées des 30 premières secondes sous Node 24.22.3, la médiane locale par pas passe de 0,087 à 0,092 ms et le 95ᵉ percentile de 0,146 à 0,148 ms.
+
+## Refonte tactique · Étape 6 sur `tactical-change`
+
+### Couverture des boucliers
+
+Lancer la [console de développement](../dev/admin/README.md) et rejouer les essais en Tenir. Un porteur en Libre puis en Mur, interposé face aux archers adverses, doit intercepter les tirs adressés aux alliés derrière lui. Comparer avec un décalage sur le côté, une orientation de flanc et deux porteurs sur le même axe. Dans le journal, contrôler la cible visée, le destinataire effectif et une seule perte de PV pour chaque flèche réussie. Refaire le test avec un Cercle abritant des archers au centre et suivre le trajet physique des remplaçants après une perte. Un porteur affecté à la relève protège selon sa position et son cap à l’impact. Rejouer aussi les marches liées et le retour au poste après un ordre ordinaire.
+
+```powershell
+node --test tests/shield-coverage.test.mjs test/shield-ai.test.js tests/combat-reference.test.mjs test/public-room.test.js dev/admin/admin.test.mjs
+node tests/shield-benchmark.mjs
+```
+
+Les [tests de couverture](shield-coverage.test.mjs) exercent le tir réel, l’orientation, les brèches, les protections superposées, les tirs manqués, les changements de pose pendant le vol et les escouades liées ou indépendantes. Les [scènes de référence](combat-defense.mjs) contrôlent le décompte du journal et le maintien au poste. Les [tests de l’IA](../test/shield-ai.test.js) vérifient l’interposition par des ordres ordinaires, la visibilité de la menace et l’indépendance des postes. Voir aussi le [contrat des boucliers](../docs/design/movement-engine-architecture.md#couverture-des-boucliers).
+
+Avec des tirs isolés par pas de 50 ms, après la perte d’un porteur au front, un réserviste porteur à distance égale d’un fantassin ordinaire arrive à la place du Mur à +0,95 s et intercepte son premier tir mesuré à +0,70 s. Dans le Cercle de 36 fantassins, ces instants valent +1,10 s et +0,80 s. Si le porteur est immobilisé dans le scénario du Mur, le fantassin ordinaire rejoint la place à +0,70 s et les flèches continuent de la traverser. Ces résultats se répètent dans les deux camps et avec ou sans liaison des escouades. Les instants d’interception correspondent aux impacts échantillonnés pendant les essais.
+
+**Coût de l’interception.** Le [banc local](shield-benchmark.mjs) compare à la révision `77a0173` avec une graine de 42, 20 répétitions de chauffe et 80 mesurées en alternance sous Node 24.22.3. Les 64 flèches ont déjà été tirées vers les défenseurs et arrivent dans le même pas de 50 ms. Les tirs sont isolés de la mêlée et les porteurs restent à leur poste. Les variantes ajoutent des réserves éloignées de l’impact.
+
+| Porteurs | Pas p50 avant → après | Pas p95 avant → après | Candidats après, moyenne / maximum par tir |
+| ---: | ---: | ---: | ---: |
+| 192 | 0,267 → 0,273 ms | 0,478 → 0,545 ms | 28,64 / 30 |
+| 384 | 0,348 → 0,363 ms | 0,576 → 0,626 ms | 28,64 / 30 |
+
+Dans cette mesure, les 64 tirs atteignent chacun la cible arrière avant le changement et chacun le premier bouclier après. Chaque tir produit une seule perte, et les sondes laissent l’état moteur identique. Le nombre de candidats dans `shieldTarget` était nul auparavant pour ces porteurs indépendants. Il reste identique après ajout de 192 réservistes éloignés. Les temps portent sur le pas moteur entier, sans rendu ni réseau. Ils peuvent varier d’une exécution à l’autre.
+
+**Duel.** Dans le navigateur, le déploiement direct en Mur et sa roue ont été exercés en solo. L’invité d’un duel HTTP de développement a déployé en Libre puis demandé le Mur. L’invité annonçant la version de règles 64 simulée et l’hôte en version 65 ont refusé mutuellement leur connexion dans le client de production. Pour la validation, rejouer depuis l’hôte et l’invité et comparer les poses et les impacts. L’ancienne commande d’escorte a été retirée des menus et des ordres.
+
+## Refonte tactique · Étape 7A sur `tactical-change`
+
+### Formations sans recul individuel
+
+Version soumise à Bryan. Les [ouvertures en Assaut](../docs/design/movement-engine-architecture.md#ouvertures-locales-en-assaut) reposent sur les corps, le terrain et les déplacements admis. Le cavalier conserve sa conduite montée. Aucun réglage de dégâts ou de projectile ne change. Les [essais en console](../dev/admin/README.md#essais-de-formations) permettent d’observer le résultat pas à pas. Les réserves [4A, 4B et 5A](../docs/design/tactical-change-reserves.md) restent ouvertes.
+
+Depuis la racine du dépôt avec Node 24, sur la carte classique sans vagues, graine de combat 42 et pas de 50 ms pour les comparaisons. Les trois bancs de formations rejouent les deux versions du moteur, ordinaire et instrumentée par le journal de combat. Ils comparent à chaque pas les instantanés invités et les places des escouades. Le premier essai d’une série change la seule formation, à effectif, niveau, spécialisation, posture, objectif et distance initiale au front comparables. Une variante change ensuite une condition annoncée.
+
+```powershell
+node --test tests/assault-opening.test.mjs tests/breach-contact.test.mjs dev/admin/admin.test.mjs
+node tests/formation-infantry.mjs
+node tests/formation-protection.mjs
+node tests/formation-cavalry.mjs
+node tests/breach-benchmark.mjs dist/game.js
+node tests/breach-benchmark.mjs dist/game.js --sweep
+node --test
+node tests/movement-characterization.mjs
+```
+
+**Référence de comparaison.** L’option `--json` des trois bancs et du banc de percée donne les relevés déterministes, sans durée CPU. Ce dernier émet un objet par ligne. La copie de travail de l’étape 6 comprenait des modifications locales absentes de `77a0173`. Son moteur et ses dépendances JavaScript sont conservés localement dans `.openai/step7/before/dist/`. Pour refaire les mesures comparées, passer les deux chemins dans cet ordre. Le répertoire `.openai/` est ignoré par Git. Les scènes et les tableaux ci-dessous restent dans le dépôt.
+
+```powershell
+node tests/breach-benchmark.mjs .openai/step7/before/dist/game.js dist/game.js
+node tests/breach-benchmark.mjs .openai/step7/before/dist/game.js dist/game.js --sweep
+```
+
+L’archive locale `.openai/step7/reference-7a.zip` contient la version sans recul, la console, les tests, les guides, la copie du moteur précédent et les relevés. Pour rejouer cette version, décompresser dans un dossier de travail distinct et lancer les quatre bancs depuis sa racine. Comparer les sorties `--json` aux fichiers `infantry.json`, `protection.json`, `cavalry.json` et `breach.jsonl` de `.openai/step7/`. Pour la caractérisation historique, utiliser le dépôt avec son historique Git. L’archive seule ne contient pas `dfb8f36`.
+
+#### Percée et course à la place
+
+Dans [la scène de percée](breach-scenes.mjs), une Ligne de deux rouges en Assaut attaque à 1,10 tuile le garde central à 1 PV d’une Ligne bleue 9 × 2 en Tenir. Le garde tombe à 0,05 s. À 0,60 s le premier rouge est à (0,229, −0,622) avant 7A et (0, −0,055) avec 7A. Il atteint la tolérance de la place à cet instant. Sur les cinq secondes mesurées, le deuxième rang bloque toujours le franchissement. Un seul bleu meurt et les rouges conservent 36 et 36 PV contre 56 et 36 auparavant. La prise de la place expose donc davantage la pointe.
+
+Avec un seul garde à 60 PV, le second rouge atteint (1,104, −0,152) à 0,60 s contre (0,864, −0,713) auparavant. Le garde a 16 PV après cinq secondes dans les deux cas. [Les essais de contact](assault-opening.test.mjs) isolent aussi le contournement sans coups, l’obstacle rouvert, les pertes contiguës, la profondeur des rangs et le remplacement de l’ordre.
+
+Dans les [courses isolées](breach-contact.test.mjs), les coups sont différés, la cible est un archer à cinq tuiles derrière le premier rang. Les deux camps et les deux ordres de création sont exercés. Coordonnées longitudinales dans le sens d’attaque, premier rang à zéro.
+
+| Départ du fantassin | Attaquant à 3 s | Réserve à 3 s | Issue |
+|---:|---:|---:|---|
+| 3,00 | −1,10 | +0,020 | La relève atteint la place à 0,65 s. |
+| 1,40 | −0,165 | +0,875 | Contact en chemin. Aucun des deux ne termine son entrée. |
+| 1,05 | +0,090 | +1,160 | L’assaillant passe le plan à 0,60 s. Après son élimination provoquée, la réserve termine sa relève. |
+
+Un cavalier à cinq tuiles termine à −1,283 face au rang intact, −0,523 après une perte et +3,760 après trois pertes. Les centres des deux gardes bordant un trou simple sont distants de 2,32 tuiles. Il faut 2,52 tuiles pour passer à cheval. Une file de quatre suivants laisse identiques la trajectoire et les PV du premier cavalier arrêté par les piques. La charge ne se réarme pas.
+
+#### Ligne et Bloc
+
+[Seize fantassins par camp](formation-infantry.mjs), niveau 1 sans spécialisation, front bleu aligné à Z = 0, attaquants en Ligne à cinq tuiles. Durée de 45 s. Un frappeur a porté au moins un coup dans les cinq secondes suivant le premier impact. Les relèves sont des arrivées physiques au front puis aux rangs intérieurs. Une même réserve peut arriver plusieurs fois. Les intrus sont des adversaires distincts traversant une file vacante du front initial, hors contournements. Ce repère fixe s’applique à Tenir.
+
+| Situation | Défense | Frappeurs | Coups bleus | Relèves front / intérieur | Files traversées / intrus | Vivants bleus / rouges |
+|---|---|---:|---:|---:|---:|---:|
+| Plaine | Ligne | 10 | 164 | 4 / 0 | 4 / 4 | 0 / 10 |
+| Plaine | Bloc | 6 | 178 | 0 / 0 | 2 / 2 | 0 / 9 |
+| Passage de 2,32 | Ligne | 2 | 80 | 2 / 0 | 0 / 0 | 11 / 11 |
+| Passage de 2,32 | Bloc | 2 | 95 | 3 / 5 | 0 / 0 | 12 / 10 |
+| Même passage | Bloc sans réduction | 2 | 80 | 3 / 6 | 0 / 0 | 11 / 11 |
+| Passage de 4,64 | Ligne | 4 | 159 | 4 / 0 | 2 / 3 | 6 / 6 |
+| Passage de 4,64 | Bloc | 4 | 167 | 1 / 10 | 2 / 2 | 7 / 6 |
+| Aile décalée, Engager | Ligne | 11 | 241 | — | — | 7 / 0 |
+| Aile décalée, Engager | Bloc | 11 | 210 | — | — | 0 / 5 |
+
+Dans le passage étroit, six réservistes du Bloc réalisent huit relèves, deux réservistes de la Ligne en réalisent deux. Le contrôle en mémoire neutralise uniquement le facteur de mêlée de 10 % du Bloc. Les 95 coups reçus sous protection représentent 38 points épargnés avant plafonnement des pertes. Sans cette protection, la profondeur du Bloc reste utile aux relèves et son avantage en coups portés disparaît dans cet essai. Après une perte centrale imposée à 0,75 s, le Bloc porte 95 coups, le Bloc témoin 81 et la Ligne 65.
+
+En plaine, 12 adversaires passent par l’extérieur du Bloc contre 8 autour de la Ligne. Décaler l’offensive de 3,48 tuiles donne une première brèche à 13,65 s contre le Bloc et 23 s contre la Ligne en Tenir. En Engager sur cette aile, six bleus de la Ligne débordent et frappent derrière leur cible contre un du Bloc. Les égalités de distance en mêlée rendent les résultats tardifs sensibles à l’arrondi des positions initiales. Le banc aligne les places sur celles du déploiement direct.
+
+#### Boucliers et archers
+
+[Dix-huit porteurs de niveau 3](formation-protection.mjs) protègent un soldat contre six archers de niveau 1. Les ratios comptent les interceptions parmi les tirs réussis sur 10,5 s. De face, le Mur et le Cercle arrêtent chacun 34/34. Sous deux axes, les deux arrêtent 16/16 de face. Le Mur arrête 0/18 sur le côté et le Cercle 18/18.
+
+Après l’ordre de pivot à 2,10 s, le Mur couvre les trois trajectoires latérales après 1,35 s, intercepte la première flèche latérale après 2,10 s et finit sa manœuvre après 3,20 s. Deux tirs passent pendant le pivot. Le soldat protégé se décale de 1,07 tuile pendant cette rotation. Bilan du Mur sur toute la scène, 4/16 de face et 17/18 de côté. Le Cercle couvre déjà le flanc, intercepte après 0,85 s et finit sa rotation après 0,40 s.
+
+Après une perte centrale à 2,60 s sous feu frontal prolongé, le Mur arrête 53/53 et le Cercle à anneau unique 37/53, contre 52/53 pour ce Cercle sans perte imposée. Avec une file du Mur alignée sur la cible et une perte à 4 s, la réserve directe intercepte deux tirs avant son arrivée à +0,85 s. En supprimant aussi cette réserve, la relève oblique prend 1,40 s et deux tirs passent.
+
+Douze archers contournent une barricade et se rallient en (0, −9). L’arrivée est mesurée sur la même ligne Z = −5 pour tous. Le dernier mouvement est le dernier déplacement supérieur à 10⁻⁸ tuile avant l’apparition d’une cible en (0, −22) à 16 s. La portée est échantillonnée en 25 points sur cette transversale. L’angle est l’écart entre les directions extrêmes de la première salve.
+
+| Archers | Passage gauche / droite | Arrivées | Dernier mouvement | Points à portée d’au moins un / des douze | Tireurs | Angle |
+|---|---:|---:|---:|---:|---:|---:|
+| Ligne | 3 / 9 | 9,85–12,25 s | 14,35 s | 25 / 13 | 12 | 30,23° |
+| Libre | 6 / 6 | 7,75–11,50 s | 12,90 s | 16 / 0 | 8 | 19,64° |
+| Ordre dispersé | 6 / 6 | 7,30–9,65 s | 10,70 s | 25 / 5 | 12 | 36,25° |
+
+Libre répartit ses archers sur les deux chemins, avec 3,75 s entre la première et la dernière arrivée. L’ordre dispersé s’immobilise ici le premier mais laisse un intervalle transversal maximal de 4,50 tuiles, contre 1,12 en Ligne. Sans barricade, la Ligne ouvre un angle de 30,23° contre 24,90° en ordre dispersé et 17,39° en Libre. L’avantage angulaire dépend donc du parcours.
+
+#### Cavalerie
+
+[Neuf montures de niveau 1](formation-cavalry.mjs) en Tenir, sans spécialisation, tête à neuf tuiles, durée de neuf secondes après l’ordre. Le banc relève l’élan moteur retenu avant chaque coup, les droits d’impact, les coups réellement bonifiés et les piques reçues. Deux contournements de la Ligne sont exclus des franchissements centraux. Dans le passage fixe de 3,60 tuiles, la monture entière doit être sortie.
+
+| Formation | Brèche de trois pertes | Frappeurs initiaux sur 1,5 s | Impacts bonifiés | Premier bonus, temps et vitesse | Sorties du passage | Bonus piques face / flanc |
+|---|---:|---:|---:|---|---:|---:|
+| Ligne | 5 / 9 | 4 | 2 | 3,80 s à 2,95 tuiles/s | 3 / 9 | 0 / 1 |
+| Colonne | 9 / 9 | 3 | 2 | 3,80 s à 3,39 tuiles/s | 9 / 9 | 0 / 1 |
+| Coin | 7 / 9 | 3 | 1 | 3,70 s à 3,80 tuiles/s | 7 / 9 | 1 / 1 |
+
+La Colonne évacue le passage en 4,95 s. Aucun cavalier ne franchit la ligne de piques de face. La pointe du Coin est arrêtée à 2 s avec 6,38 tuiles d’élan. Son unique bonus frontal vient d’un suivant à 7,45 s. Sur le flanc, la pointe frappe à 2,35 s avant l’interruption à 2,80 s. Sans charge, les trois attaques de cavalerie produisent zéro bonus. Les archers montés infligent 15, 18 et 15 impacts de tir, sans charge.
+
+#### Coût et contrôles
+
+[Mesure locale](breach-benchmark.mjs) sous Node 24.22.3. Deux parties de chauffe et sept mesurées, versions alternées, cinq secondes simulées par partie. Médiane des moyennes par pas de `step` sans sonde, hors rendu et réseau. Les temps des fonctions internes sont pris séparément avec sondes.
+
+| Scène | Pas simulé | Avant | 7A |
+|---|---:|---:|---:|
+| Deux contre dix-huit | 50 ms | 0,04047 ms | 0,04057 ms |
+| Mêlée de 216 unités | 50 ms | 0,48022 ms | 0,53394 ms |
+| Deux contre dix-huit | 200 ms | 0,08310 ms | 0,08651 ms |
+| Mêlée de 216 unités | 200 ms | 0,54234 ms | 0,58790 ms |
+
+Dans la mêlée dense à 50 ms, le surcoût mesuré atteint 11,2 %. La recherche d’ouvertures prend 0,0446 ms par pas et la séparation passe de 0,0476 à 0,0460 ms. Les 7 358 appels reçoivent au total 634 251 entrées des cellules voisines. Dans le petit combat, l’ajout de vingt soldats éloignés laisse les 3 572 entrées inchangées. Le pas de 200 ms exerce le balayage, qui passe de 0,0231 à 0,0249 ms dans la mêlée dense. À ce pas long, la relève peut bloquer l’accès que l’attaquant gagne à 50 ms. Les temps CPU varient selon la machine et la charge.
+
+La suite complète passe de 695 à 739 tests réussis. La caractérisation face à `dfb8f36` respecte le seuil depuis Z = 45 (dépassement à 6,10 s, infanterie à Z = 23,108). Depuis Z = 49, le dépassement reste hors du seuil historique à 8,05 s et Z = 19,437. Cet écart antérieur est conservé. Un [test invité](breach-contact.test.mjs) compare commande locale, rejeu, instantané filtré, delta et lecture des poses. Dans deux onglets du duel HTTP local, après un ordre invité en Assaut avec 22 fantassins par camp, les deux vues affichaient 14 défenseurs bleus à 1 min 51 s. La signalisation HTTPS publique n’est pas exercée par cet essai.
 
 ## Recette du système tactique
 

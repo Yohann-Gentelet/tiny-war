@@ -1,8 +1,9 @@
 import {
-  CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, orderEscort, placeBarricade,
+  CASTLE_Z, LANE_EDGE, castleZ, deploymentLine, laneEdge, canRecruit, chooseSpecialization, deploy, march, placeBarricade,
   reform, setPikes, towersUnlocked, troops, troopStats, squadCost, upgrade, attackSquads, chargeSquad, rallySquadKey, TOWER_UNLOCK_TIME,
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
-  isPreparation, matchTime, recruitmentOpen, setPreparationReady, pursuitRadius, setPosture, squadActiveOrder
+  isPreparation, matchTime, recruitmentOpen, setPreparationReady, pursuitRadius, setPosture, squadActiveOrder,
+  archerReach, rallyGoal, rallySquads, turnSquad
 } from './game.js?v=horse-archer1';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
@@ -117,9 +118,6 @@ function commandSpecialists(game, sight, team, forward) {
   const allies = game.units.filter(unit => unit.team === team && unit.squad !== undefined);
   const riders = sight.units.filter(unit => unit.team !== team && isMounted(unit.type));
   const issued = new Set();
-  // One shield squad per archer squad. Escorting shields move as a rigid rank, and two ranks
-  // closing on the same archers stop each other for good.
-  const escorted = new Set(allies.filter(unit => unit.escort !== undefined).map(unit => unit.escort));
   for (const unit of allies) {
     if (!unit.role || issued.has(unit.squad)) continue;
     issued.add(unit.squad);
@@ -127,16 +125,101 @@ function commandSpecialists(game, sight, team, forward) {
       const brace = riders.some(rider => Math.hypot(unit.x - rider.x, unit.z - rider.z) < (unit.planting ? 12 : 9));
       if (brace !== Boolean(unit.planting)) setPikes(game, team, unit.squad, brace);
     }
-    if (unit.role === 'shieldbearer' && !unit.escort) {
-      const ally = allies.find(other => other.type === 'archer' && !escorted.has(other.squad)
-        && Math.hypot(unit.x - other.x, unit.z - other.z) < 14);
-      if (ally && orderEscort(game, team, unit.squad, ally.squad)) escorted.add(ally.squad);
-    }
     if (unit.role === 'engineer' && unit.engineerReady) {
       for (const [dx, dz] of [[0, 3], [-3, 3], [3, 3]]) {
         if (placeBarricade(game, team, unit.squad, unit.x + dx, unit.z + dz*forward, 'x')) break;
       }
     }
+  }
+}
+
+// Avoid snapping a point order onto a tower, barricade or castle.
+function coverPoint(game, team, {x,z}) {
+  const goal = rallyGoal(game, team, x, z);
+  return goal?.destination === 'point' && goal.barricade === undefined && goal.x === x && goal.z === z;
+}
+
+// A firing position and its screen are independent point orders. Remember only
+// each squad's own post, including any adjustment for the terrain or a pivot.
+function takePost(game, team, posts, {squad, sample}, {x,z}) {
+  const resume = sample.order === 'march';
+  if (!rallySquads(game, team, [squad.id], x, z)) return false;
+  posts.set(squad, {x:sample.rallyX, z:sample.rallyZ, resume, seen:game.time});
+  return true;
+}
+
+function nearestShooter(game, shooters, point, margin = 0) {
+  let nearest, gap = Infinity;
+  for (const shooter of shooters) {
+    const range = distance(point, shooter);
+    if (range < gap && range <= archerReach(game, shooter, point, true) + margin) {
+      nearest = shooter;
+      gap = range;
+    }
+  }
+  return nearest;
+}
+
+function commandCover(game, sight, team, ambushers, posts) {
+  const shooters = sight.units.filter(unit => unit.team !== team && unit.hp > 0 && hasBow(unit.type));
+  const centers = squadCenters(sight), shields = new Set(), allies = [], occupied = [];
+  const moving = new Set(sight.units.filter(unit => unit.team === team && unit.order === 'rally').map(unit => unit.squad));
+  for (const squad of sight.squads) {
+    if (squad.team !== team || ambushers.has(squad.id)) continue;
+    const center = centers.get(squad.id);
+    if (!center) continue;
+    const unit = center.sample, post = posts.get(squad);
+    if (!post && !shooters.length) continue;
+    if (squad.moveGroup !== undefined || game.rallyRoutes?.[squad.id]) {
+      posts.delete(squad);
+      continue;
+    }
+    const order = squadActiveOrder(game, squad.id);
+    if (post) {
+      if (unit.rallyX !== post.x || unit.rallyZ !== post.z || order === 'attack' || order === 'merge') {
+        posts.delete(squad);
+        continue;
+      }
+      if (unit.role === 'shieldbearer') occupied.push(post);
+      // Wait for the last arrival before turning. A short lull or movement
+      // just outside bow range should not immediately restart the march.
+      const enemy = nearestShooter(game, shooters, post, 2);
+      if (enemy) post.seen = game.time;
+      if (order !== 'waiting' || moving.has(squad.id) || squad.engaged || squad.reforming) continue;
+      if (!enemy && post.resume && game.time - post.seen > 3) {
+        if (rallySquads(game, team, [squad.id], 0, castleZ(game, 1 - team))) posts.delete(squad);
+      } else if (enemy && unit.role === 'shieldbearer' && !post.turned && squad.formation !== 'circle') {
+        const heading = Math.atan2(enemy.x - center.x, enemy.z - center.z);
+        if (turnSquad(game, team, squad.id, heading).ok) {
+          Object.assign(post, {turned:true, x:unit.rallyX, z:unit.rallyZ});
+        }
+      }
+      continue;
+    }
+    // Leave tower duty, field orders, reactions and linked movement alone.
+    if (squad.reforming || (order !== 'hold' && order !== 'march')) continue;
+    center.squad = squad;
+    if (unit.role === 'shieldbearer') {
+      if (!squad.engaged) shields.add(center);
+    } else if (squad.type === 'archer' || order === 'hold') allies.push(center);
+  }
+  for (const ally of allies) {
+    if (!shields.size) break;
+    const enemy = nearestShooter(game, shooters, ally);
+    if (!enemy) continue;
+    const gap = distance(ally, enemy);
+    if (gap < 7) continue;
+    const marching = ally.sample.order === 'march';
+    if (marching && (!coverPoint(game, team, ally)
+      || gap > archerReach(game, {...ally.sample, x:ally.x, z:ally.z}, enemy, true))) continue;
+    // Leave room for both ranks and stay well inside the interception distance.
+    const post = {x:ally.x + 4*(enemy.x-ally.x)/gap, z:ally.z + 4*(enemy.z-ally.z)/gap};
+    if (!coverPoint(game, team, post) || occupied.some(other => distance(other, post) < 5)) continue;
+    const shield = [...shields].find(shield => distance(shield, post) < 12);
+    if (!shield || !takePost(game, team, posts, shield, post)) continue;
+    shields.delete(shield);
+    if (marching) takePost(game, team, posts, ally, ally);
+    occupied.push(post);
   }
 }
 
@@ -148,7 +231,7 @@ function commandPostures(game, sight, team, ambushers, lastThreat) {
     if (unit.hp <= 0) continue;
     if (unit.team !== team) enemies.push(unit);
     // The first guard may have arrived while the rest are still marching.
-    else if (unit.escort !== undefined || unit.planting || unit.role === 'engineer'
+    else if (unit.planting || unit.role === 'engineer'
       || (!unit.hold && unit.order !== 'guard' && unit.order !== 'waiting')) busy.add(unit.squad);
   }
   for (const squad of sight.squads) {
@@ -533,6 +616,7 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
   const targets = new Map();
   const ambushers = new Map();
   const lastThreat = new WeakMap();
+  const posts = new WeakMap();
   const ledger = createLedger(team);
   const command = function command(game) {
     if (game.winner !== null || (isPreparation(game) && game.preparationReady[team])) return;
@@ -545,7 +629,10 @@ export function createOpponent(team = 1, {difficulty = DEFAULT_DIFFICULTY, seed,
       ledger.observe(game);
       // The AI reads only what its team sees, so fog of war hides the player from it as well.
       const sight = teamView(game, team);
-      if (profile.specialists) commandSpecialists(game, sight, team, forward);
+      if (profile.specialists) {
+        commandSpecialists(game, sight, team, forward);
+        commandCover(game, sight, team, ambushers, posts);
+      }
       commandPostures(game, sight, team, ambushers, lastThreat);
       if (ambushers.size) commandAmbushes(game, sight, team, ambushers);
       if (profile.hunt || profile.defend) commandArmy(game, sight, team, forward, profile, targets, ambushers);

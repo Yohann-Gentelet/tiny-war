@@ -1,12 +1,15 @@
 import {reliefMarkers, troops} from '../../dist/game.js';
 import {cavalryDebugVisible, drawCavalryDebug} from './cavalry-debug.js';
+import {drawCombatZones} from './combat-zones.js';
 
-let showUnits=false, showSquads=false, showRelief=false;
+let showUnits=false, showSquads=false, showRelief=false, showCover=false, showRange=false;
 
-export function setHitboxVisibility(units,squads,relief=false) {
+export function setHitboxVisibility(units,squads,relief=false,cover=false,range=false) {
   showUnits=units;
   showSquads=squads;
   showRelief=relief;
+  showCover=cover;
+  showRange=range;
 }
 
 function drawRelief(context,view,game,side,showAll,scale) {
@@ -39,6 +42,7 @@ function drawHitboxes(context,overlay,canvas,view,game,side,preview) {
   if (overlay.height!==height) overlay.height=height;
   context.resetTransform();
   context.clearRect(0,0,width,height);
+  if (showCover || showRange) drawCombatZones(context,view,game,scale,showCover,showRange);
   if (showRelief) drawRelief(context,view,game,side,preview?.showAllTroops,scale);
   if (!showUnits && !showSquads && !cavalryDebugVisible()) return;
 
@@ -90,7 +94,7 @@ export function withHitboxes(canvas,view) {
   let overlay, context;
   return {...view,draw(game,...args) {
     view.draw(game,...args);
-    const visible=showUnits || showSquads || showRelief || cavalryDebugVisible();
+    const visible=showUnits || showSquads || showRelief || showCover || showRange || cavalryDebugVisible();
     if (visible && !overlay) {
       overlay=document.createElement('canvas');
       overlay.className='tiny-dev-hitboxes';

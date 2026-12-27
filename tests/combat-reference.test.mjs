@@ -22,4 +22,11 @@ test('combat references reproduce with and without the console probes',{skip:!co
       }
     });
   }
+  await t.test('the same shot has the same result in Free and Shield Wall',()=>{
+    const free=scenarios.find(scenario=>scenario.name==='arrows-with-free');
+    const wall=scenarios.find(scenario=>scenario.name==='arrows-with-shield-wall');
+    for (const {team,reversed} of variants(free)) {
+      assert.deepEqual(characterize(engines,free,team,reversed),characterize(engines,wall,team,reversed));
+    }
+  });
 });

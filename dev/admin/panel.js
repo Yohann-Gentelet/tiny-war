@@ -8,6 +8,8 @@ import {SPECIALIZATIONS} from '../../dist/specializations.js';
 import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {canStartAIDuel, DEFAULT_MAP_SEED, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setDayFrozen, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, startAIDuel, timeScales} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
+import {formationScenes,placeFormationScene} from './formation-scenes.js';
+import {canStartTraining,startTraining,stepPausedSolo} from './session.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
@@ -57,6 +59,10 @@ panel.innerHTML=`
         ${choiceGroup('time-scale','Vitesse de simulation',timeScales.map(scale=>[
           scale,scale===0 ? 'Pause' : `×${scale.toLocaleString('fr-FR')}`
         ]),1)}
+        <div class="dev-row">
+          <button type="button" id="dev-step">Avancer de 50 ms en pause · solo</button>
+          <span id="dev-simulation-time" title="Temps de simulation"></span>
+        </div>
         <label class="dev-check"><input id="dev-day-frozen" type="checkbox"> Figer l’heure du jour</label>
         <label for="dev-day-time">Heure du jour</label>
         <div class="dev-row dev-slider">
@@ -149,6 +155,13 @@ panel.innerHTML=`
     </div>
     <div role="tabpanel" id="dev-panel-board" aria-labelledby="dev-tab-board" tabindex="0" hidden>
     <button id="dev-combat-log" type="button">Ouvrir le journal de combat</button>
+      <fieldset>
+        <legend>Essais de formations</legend>
+        <label>Scène<select id="dev-scene">${formationScenes.map(({label},i)=>`<option value="${i}">${label}</option>`).join('')}</select></label>
+        <small id="dev-scene-hint"></small>
+        <button type="button" id="dev-training">Relancer en solo sur le terrain d’essai · Pause</button>
+        <small>Remplace la partie en cours. Dans Temps, avancer de 50 ms ou choisir ×0,25.</small>
+      </fieldset>
     <fieldset>
       <legend>Débogage de la cavalerie</legend>
       ${cavalryIndicators.map(([id,label,color])=>`<label class="dev-check"><input id="dev-cavalry-${id}" type="checkbox"><span style="color:${color}">${label}</span></label>`).join('')}
@@ -178,6 +191,13 @@ panel.innerHTML=`
         <label class="dev-check"><input id="dev-squad-hitboxes" type="checkbox"> Escouades · emprises au sol</label>
         <label class="dev-check"><input id="dev-relief" type="checkbox"> Relèves · places vacantes et remplaçants</label>
       </fieldset>
+      <fieldset>
+        <legend>Protection et tir</legend>
+        <label class="dev-check"><input id="dev-shield-cover" type="checkbox"> Zone de protection des boucliers</label>
+        <small>En vert, la zone possible selon l’angle du tir. Le rectangle indique la couverture face à un tir frontal.</small>
+        <label class="dev-check"><input id="dev-shot-range" type="checkbox"> Portée de tir des unités à distance</label>
+        <small>Un contour par tireur, dans la couleur du camp. Le relief modifie la portée des arcs et des arbalètes.</small>
+      </fieldset>
     </div>
     <div role="tabpanel" id="dev-panel-sides" aria-labelledby="dev-tab-sides" tabindex="0" hidden>
       <fieldset>
@@ -192,7 +212,7 @@ panel.innerHTML=`
             <label>Escouade rouge<select id="dev-squad"></select></label>
             <label>Ordre<select id="dev-order">
               <option value="rally">Rallier</option><option value="attack">Attaquer</option>
-              <option value="escort">Escorter</option><option value="plant">Planter les piques</option>
+              <option value="plant">Planter les piques</option>
               <option value="unplant">Relever les piques</option><option value="barricade">Construire</option>
               <option value="reform">Reformer</option>
             </select></label>
@@ -370,7 +390,7 @@ function updateManualOrders(game) {
   const selected=own.find(squad=>squad.id===Number(value('squad')));
   const targets=order==='attack'
     ? game.squads.filter(squad=>squad.team===0 && squad.ids.length).map(squad=>[squad.ids[0],label(squad)])
-    : own.filter(squad=>squad!==selected).map(squad=>[squad.id,label(squad)]);
+    : [];
   if (order==='attack') {
     const waves=new Set();
     for (const unit of game.units) {
@@ -384,7 +404,7 @@ function updateManualOrders(game) {
     unit.squad===selected.id && unit.hp>0 && unit.role==='shieldbearer');
   options('reform',selected ? choicesFor(selected.type,hasShields) : []);
   field('goal').hidden=order!=='rally' && order!=='barricade';
-  field('target-row').hidden=order!=='attack' && order!=='escort';
+  field('target-row').hidden=order!=='attack';
   field('wall-row').hidden=order!=='barricade';
   field('reform-row').hidden=order!=='reform';
   actionButtons.get('order').disabled=!selected || (!field('target-row').hidden && !targets.length);
@@ -438,8 +458,8 @@ function refresh() {
   if (session!==activeSession) {
     if (solo && !activeSession?.solo) field('z').value=0;
     activeSession=session;
-    field('unit-hitboxes').checked=field('squad-hitboxes').checked=field('relief').checked=false;
-    setHitboxVisibility(false,false,false);
+    for (const id of overlayFields) field(id).checked=false;
+    setHitboxVisibility(false,false);
     field('current-seed').textContent=game.map?.seed??'—';
     field('practice-landmarks').hidden=game.map?.seed!==DEFAULT_MAP_SEED;
     const status=field('seed-status');
@@ -460,6 +480,9 @@ function refresh() {
   options('formation',choicesFor(type,house.specialization==='shieldbearer' && !field('engineer').checked));
   field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[type][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
   field('ai-duel').disabled=!canStartAIDuel();
+  field('training').disabled=!canStartTraining();
+  field('step').disabled=!solo || session.timeScale!==0 || game.winner!==null;
+  field('simulation-time').textContent=game.time.toFixed(2).replace('.',',')+' s';
   field('blue-ai').disabled=field('red-ai').disabled=!solo;
   field('blue-ai').checked=blueAI;
   field('red-ai').checked=!manual;
@@ -488,7 +511,6 @@ function issueManualOrder(session) {
   switch (action) {
     case 'rally': return manualOrder(session,{action,squads:[squad],x,z});
     case 'attack': return manualOrder(session,{action,squads:[squad],target});
-    case 'escort': return manualOrder(session,{action,squad,target});
     case 'plant':
     case 'unplant': return manualOrder(session,{action:'pikes',squad,planted:action==='plant'});
     case 'barricade': return manualOrder(session,{action,squad,x,z,orientation:value('wall')});
@@ -557,6 +579,23 @@ field('red-ai').onchange=()=>{
   refresh();
 };
 field('ai-duel').onclick=()=>{startAIDuel(); refresh();};
+field('step').onclick=stepPausedSolo;
+const selectedScene=()=>formationScenes[field('scene').selectedIndex];
+field('scene').onchange=()=>{field('scene-hint').textContent=selectedScene().hint;};
+field('scene').onchange();
+field('training').onclick=()=>{
+  const scene=selectedScene();
+  startTraining(game=>{
+    placeFormationScene(game,scene);
+    refresh();
+    field('unit-hitboxes').checked=true;
+    field('relief').checked=true;
+    field('unit-hitboxes').onchange();
+    field('status').textContent=scene.label+' · En pause';
+    field('status').dataset.error='false';
+  });
+  refresh();
+};
 field('controlled').onchange=()=>{setControlledTeam(Number(choice('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;
 field('pause-militia').onchange=()=>setMilitiaPaused(field('pause-militia').checked);
@@ -592,8 +631,9 @@ for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   if (session) setTowerLocked(session.game,id,!field(id+'-unlocked').checked);
   refresh();
 };
-field('unit-hitboxes').onchange=field('squad-hitboxes').onchange=field('relief').onchange=()=>{
-  setHitboxVisibility(field('unit-hitboxes').checked,field('squad-hitboxes').checked,field('relief').checked);
+const overlayFields=['unit-hitboxes','squad-hitboxes','relief','shield-cover','shot-range'];
+for (const id of overlayFields) field(id).onchange=()=>{
+  setHitboxVisibility(...overlayFields.map(key=>field(key).checked));
 };
 panel.ontoggle=()=>{if (panel.open) refresh();};
 for (const [id] of cavalryIndicators) field('cavalry-'+id).onchange=()=>{

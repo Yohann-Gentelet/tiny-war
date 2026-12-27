@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   archerReach, barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
-  orderEscort, placeBarricade, rallySquadKey, redirect, reform, setPikes, setRally, step, troopStats,
+  placeBarricade, rallySquadKey, redirect, reform, setPikes, setRally, step, troopStats,
   upgrade, squadCost, troops, upgradeProgress, upgradesRemaining, TOWER_UNLOCK_TIME, WAVE_INTERVAL
 } from '../dist/game.js';
 import {createOpponent} from '../dist/opponent.js';
@@ -596,11 +596,9 @@ test('choosing a role applies to queued squads and leaves existing troops alone'
   assert.ok(deploy(game, 0, 6, 25, 'soldier'));
   assert.ok(deploy(game, 0, 6, 28, 'archer'));
   const shield = game.units.find(unit => unit.role === 'shieldbearer');
-  const archers = game.units.find(unit => unit.type === 'archer').squad;
+  assert.ok(shield && shield.level===3);
+  assert.ok(game.units.filter(unit=>unit.type==='archer').every(unit=>unit.role===undefined));
   assert.ok(troops.every(unit => unit.role === undefined && unit.level === 1));
-  assert.equal(orderEscort(game, 1, shield.squad, archers), false);
-  assert.ok(orderEscort(game, 0, shield.squad, archers));
-  assert.equal(shield.escort, archers);
 });
 
 test('planted pikes punish oncoming cavalry', () => {

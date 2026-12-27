@@ -1,10 +1,10 @@
 import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, deploymentPreview, groupSquads, isPosture, isPreparation, linkSquads,
-  mergeSelectedSquads, mergeSquads, moveStagedSquads, orderEscort, placeBarricade, rallySquads, redirect, reform,
+  mergeSelectedSquads, mergeSquads, moveStagedSquads, placeBarricade, rallySquads, redirect, reform,
   recruitmentOpen, resizeSquad, setPikes, setPosture, setPreparationReady, splitSquad, turnSquad, ungroupSquad, unlinkSquads, upgrade
 } from './game.js?v=horse-archer1';
 
-export const RULES_VERSION = 64;
+export const RULES_VERSION = 65;
 export const DEPLOYMENT_FAILURE = 'The formation is blocked or the squad is unavailable.';
 
 // A player places a squad. Only a separate field order can send it marching.
@@ -24,7 +24,6 @@ const fieldCommands={
   // PeerJS binary messages decode an undefined target as null.
   redirect:(game,team,m)=>redirect(game,team,m.unit,m.x,m.z,m.squad,m.wave,m.waypoints,m.target??undefined,m.reposition??false),
   rally:(game,team,m)=>rallySquads(game,team,m.squads,m.x,m.z),
-  escort:(game,team,m)=>orderEscort(game,team,m.squad,m.target),
   group:(game,team,m)=>groupSquads(game,team,m.squad,m.target),
   ungroup:(game,team,m)=>ungroupSquad(game,team,m.squad),
   link:(game,team,m)=>linkSquads(game,team,m.squads),

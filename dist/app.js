@@ -130,7 +130,6 @@ const commandFailures = {
   rally:'Choose a clear rally point for your selected squads.',
   attack:'Choose a living enemy with your squads selected.',
   charge:'Choose a living enemy for the cavalry charge.',
-  escort:'Choose a different friendly squad to escort.',
   group:'Choose a friendly squad outside this battalion.',
   ungroup:'This squad is already independent.',
   link:'Select at least two allied squads to link.',
@@ -141,7 +140,6 @@ const commandFailures = {
 };
 const squadActions = {
   charge: {label:'Charge an enemy squad', icon:'M3 16h9l-3 5L21 9h-8l3-6z'},
-  escort: {label:'Escort', icon:'M12 3l7 3v5c0 4-2 7-7 10-5-3-7-6-7-10V6z M9 12l2 2 4-4'},
   plant: {label:'Plant pikes', icon:'M3 20h18 M5 17l6-10 m-4 1 4-1 1 4 M12 17l6-10 m-4 1 4-1 1 4'},
   unplant: {label:'Raise pikes', icon:'M8 20V4 M5 7l3-3 3 3 M16 20V4 M13 7l3-3 3 3'},
   barricade: {label:'Build barricade', icon:'M5 20V6l2-3 2 3v14z M15 20V6l2-3 2 3v14z M3 9h2m4 0h6m4 0h2 M3 15h2m4 0h6m4 0h2'},
@@ -205,7 +203,6 @@ function selectSquad(type) {
 function deploymentHint(preview) {
   if (!playing()) return 'Open the match menu to play.';
   if (squadSelection) {
-    if (squadSelection.action==='escort') return 'Choose the friendly squad to escort.';
     if (squadSelection.action==='charge') return 'Choose the enemy to charge.';
     if (squadSelection.action==='group') return 'Choose a friendly squad to link.';
     if (squadSelection.action==='barricade') return 'Choose a clear spot near your engineers.';
@@ -722,7 +719,6 @@ function updateSquadWheel(squad,record) {
   if (!point) return cancelFieldOrder();
   const options=[];
   if (!isPreparation(game)) {
-    if (anchor.role==='shieldbearer') options.push('escort');
     if (anchor.role==='pikeman') options.push(anchor.planting ? 'unplant' : 'plant');
     if (squad.some(unit=>unit.role==='engineer' && unit.engineerReady)) options.push('barricade');
   }
@@ -881,13 +877,12 @@ function fieldClick(e) {
       const enemy=pickTroop(e,view.units.filter(other=>other.team!==team),squadHoverPadding);
       if (!enemy) return note(commandFailures.charge);
       issue('charge',{squad,target:enemy.id},'Cavalry charge ordered.',squadSelection);
-    } else if (action==='escort' || action==='group') {
+    } else if (action==='group') {
       const target=friendlySquadAt(e);
-      if (!target || target.squad===squad || (action==='group' && movementSquads(game,team,squad).includes(target.squad))) {
-        return note(commandFailures[action]);
+      if (!target || target.squad===squad || movementSquads(game,team,squad).includes(target.squad)) {
+        return note(commandFailures.group);
       }
-      const success=action==='group' ? 'Drag any linked squad to move the battalion.' : undefined;
-      issue(action,{squad,target:target.squad},success,squadSelection);
+      issue('group',{squad,target:target.squad},'Drag any linked squad to move the battalion.',squadSelection);
     } else if (action==='barricade') {
       const {x,z}=point;
       if (!barricadePreview(game,team,squad,x,z,orientation).legal) return note(commandFailures.barricade);
@@ -1026,7 +1021,7 @@ function squadLabel(squad) {
 const postureLabels={hold:'Hold',engage:'Engage',assault:'Assault'};
 const postureOf=squad=>squad.posture??'hold';
 const activeOrderLabels={attack:'Attack',focus:'Attack',rally:'Rally',march:'Attack castle',tower:'Capture tower',
-  charge:'Charge',escort:'Escort',merge:'Merge',reform:'Formation',react:'Engaging threat',return:'Returning to position',
+  charge:'Charge',merge:'Merge',reform:'Formation',react:'Engaging threat',return:'Returning to position',
   turn:'Turn',waiting:'None',guard:'None',hold:'None'};
 
 function updatePostureControls(selection) {

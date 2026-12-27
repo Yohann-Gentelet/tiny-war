@@ -10,7 +10,9 @@ const clientFiles=new Map([
   ['panel.js','text/javascript'],
   ['panel.css','text/css'],
   ['actions.js','text/javascript'],
+  ['formation-scenes.js','text/javascript'],
   ['hitboxes.js','text/javascript'],
+  ['combat-zones.js','text/javascript'],
   ['cavalry-debug.js','text/javascript'],
   ['combat-log.js','text/javascript'],
   ['combat-log-view.js','text/javascript'],
@@ -225,7 +227,15 @@ export function developmentApp(source) {
   source=replaceRequired(source,'const preview=fieldPreview();',
     'const preview=fieldPreview();\n  preview.showAllTroops=!inviteId && showAllTroops;');
   source=replaceRequired(source,'renderer?.draw(view,team,preview,selection);',
-    'renderer?.draw(preview.showAllTroops ? game : view,team,preview,selection);');
+    `renderer?.draw(preview.showAllTroops ? game : view,team,preview,selection);
+    // The first draw switches the camera from the village to the field.
+    if (trainingView===game && renderer) {
+      trainingView=undefined;
+      setZoom(1);
+      setZoom(maxZoom);
+      const origin=renderer.project(0,0,0,false);
+      renderer.panBy(board.clientWidth/2-origin.x,board.clientHeight/2-origin.y);
+    }`);
   const marker='function selectSquad(type) {';
   if (!source.includes(marker)) throw new Error('Point de contrôle de l’interface introuvable.');
   const [head,...tail]=source.split(marker);
@@ -236,9 +246,11 @@ export function developmentApp(source) {
   const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team, roomConnecting=false;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
   return `import {bindControlledTeam, bindMatchControls, DEFAULT_MAP_SEED, isAIControlled, showAllTroops, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
+let trainingView;
 bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
-  canStartSolo: () => !mapLoading && !roomConnecting && !ready && !disconnectReason,
+  canStartSolo: () => !mapLoading && !roomStarting && !roomConnecting && !ready && !disconnectReason,
+  centerTraining() { trainingView=game; },
   startSolo,
   restart() {
     if (ready) restartDuel();

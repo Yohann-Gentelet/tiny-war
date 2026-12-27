@@ -67,7 +67,7 @@ export function recordMatch(game) {
   // There is no previous forecast to blend in at the start of a new match.
   game.weather.previousKind=null;
   game.weather.cover=0;
-  current={game,seasonMode:game.season,solo:false,manual:true,blueAI:false,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0};
+  current={game,seasonMode:game.season,solo:false,manual:true,blueAI:false,controlledTeam:0,waveDelay:null,timeScale:1,timeRemainder:0,singleSteps:0};
   setMilitiaPaused(true);
   controlChanged(0);
 }
@@ -85,6 +85,29 @@ export function setTimeScale(scale) {
   if (!current || !timeScales.includes(scale)) return false;
   current.timeScale=scale;
   current.game.devTimeScale=scale;
+  current.singleSteps=0;
+  return true;
+}
+
+// Keep the ordinary tick (including the AI and visibility) in charge of each step.
+export function stepPausedSolo() {
+  if (!current?.solo || current.timeScale!==0 || current.game.winner!==null) return false;
+  current.singleSteps++;
+  return true;
+}
+
+export function canStartTraining() {
+  return Boolean(matchControls?.canStartSolo?.());
+}
+
+export function startTraining(setup) {
+  if (!canStartTraining()) return false;
+  mapSeedOverride=undefined;
+  matchControls.startSolo(()=>{
+    setTimeScale(0);
+    setup(current.game);
+    matchControls.centerTraining?.();
+  });
   return true;
 }
 
@@ -109,6 +132,10 @@ export function setDayFrozen(frozen) {
 
 export function simulationSteps(game) {
   if (!current || current.game!==game) return 1;
+  if (current.singleSteps>0) {
+    current.singleSteps--;
+    return 1;
+  }
   current.timeRemainder+=current.timeScale;
   const steps=Math.floor(current.timeRemainder+1e-9);
   current.timeRemainder-=steps;

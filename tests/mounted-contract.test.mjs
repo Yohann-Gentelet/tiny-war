@@ -128,22 +128,21 @@ test('opposing moving ranks retain only the collision-free prefix of a long publ
   assert.ok(blue.x>17 && red.z>3);
 });
 
-test('a nearby escort caps a moving rider and a new target supplies a fresh bearing',t=>{
+test('a nearby shieldbearer preserves free riding speed and a new target supplies a fresh bearing',t=>{
   const game=scene(),rider=deploy(game,0,'cavalry',14,32,'free');
   game.villages[0].soldier.level=3;
   assert.ok(engine.chooseSpecialization(game,0,'soldier','shieldbearer'));
-  const shield=deploy(game,0,'soldier',18,32);
-  assert.ok(engine.orderEscort(game,0,shield.squad,rider.squad));
+  deploy(game,0,'soldier',18,32);
   const frames=observe(t,[rider]);
   assert.ok(engine.rallySquads(game,0,[rider.squad],14,10));
   for (let i=0;i<18;i++) engine.step(game,.05);
-  for (const {units:[row]} of frames) assert.ok(row.intent.budget<=1.4*.05+1e-8);
-  shield.x=-24;
+  for (const {units:[row]} of frames) close(row.intent.budget,3.8*.05);
+  close(frames.at(-1).units[0].retained.speed,3.8);
   assert.ok(engine.rallySquads(game,0,[rider.squad],34,rider.z));
   engine.step(game,.05);
   const changed=frames.at(-1).units[0];
   assert.ok(Math.sin(changed.intent.bearing)>.9);
-  assert.ok(changed.intent.budget>1.4*.05);
+  close(changed.intent.budget,3.8*.05);
 });
 
 test('parallel hard neighbors keep their admitted motion on a large tick',t=>{

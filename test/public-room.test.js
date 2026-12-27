@@ -11,15 +11,15 @@ const {publicRoom} = await import('../dist/public-room.js');
 test('public binary transport preserves state deltas and unit field removals', async () => {
   const sender=createStateSender(), receiver=createStateReceiver();
   const {pack, unpack}=window.peerjs.util;
-  const game={time:0,units:[{id:1,x:0,escort:3}],orderRoutes:{3:[{x:1,z:2}]}};
+  const game={time:0,units:[{id:1,x:0,stagger:3}],orderRoutes:{3:[{x:1,z:2}]}};
   const send=async()=>receiver.update(unpack(await pack(sender.update(0,game))));
   const initial=await send();
-  delete game.units[0].escort;
+  delete game.units[0].stagger;
   delete game.orderRoutes;
   game.units[0].x=-1.5;
   game.units.push({id:4,x:2.5});
   assert.deepEqual(await send(),game);
-  assert.deepEqual(initial,{time:0,units:[{id:1,x:0,escort:3}],orderRoutes:{3:[{x:1,z:2}]}});
+  assert.deepEqual(initial,{time:0,units:[{id:1,x:0,stagger:3}],orderRoutes:{3:[{x:1,z:2}]}});
 });
 
 test('public guest drag orders accept rally destinations and enemy targets after binary encoding', async () => {
@@ -71,6 +71,28 @@ test('public guest charge survives PeerJS encoding, deduplication and a new roun
   const rematch=create();
   assert.equal(hostOrders(1,round+1)(rematch,unpack(await pack({type:'order',round,...order}))),null);
   assert.deepEqual(rematch.squads,[]);
+});
+
+test('public guests cannot issue the removed escort command, including after a replay', async () => {
+  const game=create();
+  Object.assign(game.villages[1].soldier,{level:3,specialization:'shieldbearer'});
+  assert.ok(deploy(game,1,-10,-30,'soldier',true));
+  assert.ok(deploy(game,1,10,-30,'archer',true));
+  const [shields,archers]=game.squads;
+  assert.ok(game.units.some(unit=>unit.squad===shields.id && unit.role==='shieldbearer'));
+
+  const {pack,unpack}=window.peerjs.util;
+  const round=3, accept=hostOrders(1,round);
+  const send=async order=>accept(game,unpack(await pack({type:'order',round,...order})));
+  const order={id:1,action:'escort',squad:shields.id,target:archers.id};
+  const before=JSON.stringify(snapshot(game));
+  const rejected=await send(order);
+  assert.equal(rejected.ok,false);
+  assert.equal(rejected.reason,'Unknown order.');
+  assert.equal(JSON.stringify(snapshot(game)),before);
+  assert.deepEqual(await send(order),rejected);
+  assert.equal(JSON.stringify(snapshot(game)),before);
+  assert.equal((await send({id:2,action:'rally',squads:[shields.id],x:-16,z:-20})).ok,true);
 });
 
 test('public guest posture commands preserve ownership, phase, replay and state visibility', async () => {

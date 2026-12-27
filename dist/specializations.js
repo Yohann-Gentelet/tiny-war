@@ -15,7 +15,7 @@ const BARRICADE_CLEARANCE = 2;
 export const SPECIALIZATIONS = {
   soldier: {
     shieldbearer: {
-      name:'Shieldbearers', description:'Escort a friendly squad and intercept arrows from the front. Both squads march more slowly together.'
+      name:'Shieldbearers', description:'March more slowly. Face incoming arrows to intercept shots aimed at allies behind you in any formation.'
     },
     pikeman: {
       name:'Pikemen',
@@ -100,33 +100,6 @@ function roleStats(unit,base) {
   }
 }
 
-export function buildRoleIndex(units) {
-  const squads=new Map(), escorts=new Map();
-  for (const unit of units) {
-    if (!isAlive(unit) || !Number.isSafeInteger(unit.squad)) continue;
-    if (!squads.has(unit.squad)) squads.set(unit.squad,[]);
-    squads.get(unit.squad).push(unit);
-    if (unit.role!=='shieldbearer' || unit.escort===undefined) continue;
-    if (!escorts.has(unit.escort)) escorts.set(unit.escort,[]);
-    escorts.get(unit.escort).push(unit);
-  }
-  return {squads,escorts};
-}
-
-export function orderEscort(state,team,squadId,targetSquadId) {
-  if (!canOrder(state,team) || !Number.isSafeInteger(squadId) || !Number.isSafeInteger(targetSquadId) || squadId===targetSquadId) return false;
-  const {squads}=buildRoleIndex(state.units);
-  const shields=squads.get(squadId), target=squads.get(targetSquadId);
-  if (shields?.[0].team!==team || shields[0].role!=='shieldbearer' || target?.[0].team!==team) return false;
-  const visited=new Set([squadId]);
-  for (let next=target[0]; next; next=squads.get(next.escort)?.[0]) {
-    if (visited.has(next.squad)) return false;
-    visited.add(next.squad);
-  }
-  for (const shield of shields) shield.escort=targetSquadId;
-  return true;
-}
-
 // A local reaction must not permanently turn a planted front away from
 // the direction it was guarding. Only the host needs this reference.
 const pikeGuards=new WeakMap();
@@ -148,83 +121,34 @@ export function setPikes(state,team,squadId,plant) {
   return pikes.length>0;
 }
 
-const escortFrames = new WeakMap();
-// Mean resultant length of the escorted headings below which they share no facing.
-const ESCORT_ALIGNMENT = .8;
+export const SHIELD_REACH=8, SHIELD_HALF_WIDTH=1.05, SHIELD_MIN_DEPTH=.1, SHIELD_MIN_FRONT=.45;
 
-// Every shield of a squad measures the same escorted squad. The frame is reused
-// only while each escorted ally keeps the pose it was computed from.
-function escortFrame(target,team) {
-  const count=target.length, known=escortFrames.get(target);
-  let same=known!==undefined && known.team===team && known.poses.length===3*count;
-  for (let i=0;same && i<count;i++) {
-    const ally=target[i], {poses}=known;
-    same=poses[3*i]===ally.x && poses[3*i+1]===ally.z && poses[3*i+2]===ally.heading;
-  }
-  if (same) return known;
-  const poses=[];
-  let x=0, z=0, dx=0, dz=0;
-  for (const ally of target) {
-    poses.push(ally.x,ally.z,ally.heading);
-    x+=ally.x;
-    z+=ally.z;
-    dx+=Math.sin(ally.heading);
-    dz+=Math.cos(ally.heading);
-  }
-  x/=count;
-  z/=count;
-  // A jostled squad faces every way. Without a clear shared facing, the shields keep to the
-  // team's advance, so their wall does not swing around the archers and cut across their path.
-  const magnitude=Math.hypot(dx,dz), aligned=magnitude>=ESCORT_ALIGNMENT*count;
-  dx=aligned ? dx/magnitude : 0;
-  dz=aligned ? dz/magnitude : team===0?-1:1;
-
-  let front=0, width=0;
-  for (const ally of target) {
-    front=Math.max(front,(ally.x-x)*dx+(ally.z-z)*dz);
-    width=Math.max(width,Math.abs((ally.x-x)*dz-(ally.z-z)*dx));
-  }
-  const frame={team,poses,x,z,dx,dz,front,width};
-  escortFrames.set(target,frame);
-  return frame;
-}
-
-export function roleTarget(unit,squads) {
-  if (unit.role!=='shieldbearer' || unit.escort===undefined) return null;
-  const target=squads.get(unit.escort);
-  if (!target?.length || target[0].team!==unit.team) return null;
-  const {x,z,dx,dz,front,width}=escortFrame(target,unit.team);
-  const shields=squads.get(unit.squad);
-  const columns=Math.min(7,shields.length,Math.max(3,Math.ceil(width*2+2)));
-  const index=shields.indexOf(unit), row=Math.floor(index/columns);
-  const ahead=front+1.4-row*1.17;
-  const across=(index%columns-(columns-1)/2)*1.17;
-  return {x:x+ahead*dx+across*dz,z:z+ahead*dz-across*dx,reach:.5,heading:Math.atan2(dx,dz)};
-}
-
-export function shieldTarget(arrow,target,escorts) {
-  const shields=escorts.get(target.squad);
-  if (!shields?.length) return target;
+export function shieldTarget(arrow,target,neighbors) {
+  const positioned=point=>Number.isFinite(point.x) && Number.isFinite(point.z);
+  if (!isAlive(target) || !positioned(arrow) || !positioned(target)) return target;
   let dx=arrow.x-target.x, dz=arrow.z-target.z;
   const length=Math.hypot(dx,dz);
-  if (length<.001) return target;
+  if (!Number.isFinite(length) || length<=SHIELD_MIN_DEPTH) return target;
   dx/=length;
   dz/=length;
-  let intercept=target, interceptionDistance=.1;
-  for (const shield of shields) {
+  // Enclose the part of the shot a shield can cover, including its lateral edges.
+  const half=Math.min(length,SHIELD_REACH)/2;
+  const midpoint={x:target.x+half*dx,z:target.z+half*dz};
+  let intercept=target, interceptionDistance=0;
+  for (const shield of neighbors(midpoint,Math.hypot(half,SHIELD_HALF_WIDTH))) {
+    if (shield===target || shield.team!==target.team || shield.role!=='shieldbearer' || !isAlive(shield)) continue;
+    if (!positioned(shield) || !Number.isFinite(shield.heading)) continue;
     const sx=shield.x-target.x, sz=shield.z-target.z;
     const along=sx*dx+sz*dz;
+    if (along<=SHIELD_MIN_DEPTH || along>=length || along>SHIELD_REACH || Math.abs(sx*dz-sz*dx)>SHIELD_HALF_WIDTH) continue;
+    // The first shield from the shooter has the largest projection from the target.
+    if (along<interceptionDistance || (along===interceptionDistance && shield.id>=intercept.id)) continue;
     const front=Math.sin(shield.heading)*dx+Math.cos(shield.heading)*dz;
-    if (front<.45 || along<=interceptionDistance || along>=length || along>8 || Math.abs(sx*dz-sz*dx)>1.05) continue;
+    if (front<SHIELD_MIN_FRONT) continue;
     intercept=shield;
     interceptionDistance=along;
   }
   return intercept;
-}
-
-export function escortSpeed(unit,speed,escorts) {
-  const shields=escorts.get(unit.squad);
-  return shields?.some(shield=>distanceSquared(unit,shield)<9**2) ? Math.min(speed,1.4) : speed;
 }
 
 export function roleSearchRange(unit,range,alreadySpecialized=false) {

@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 import {DAY_MINUTES_PER_SECOND,timeOfDay} from '../../dist/day-night.js';
-import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
+import {archerReach, CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, troopStats, WAVE_INTERVAL} from '../../dist/game.js';
+import {shieldTarget} from '../../dist/specializations.js';
 import {hostOrders} from '../../dist/duel-orders.js';
 import {createOpponent} from '../../dist/opponent.js';
 import {createWeather,setSnowCover,setWeather,snowCoverAt,temperatureAt} from '../../dist/weather.js';
@@ -13,7 +14,9 @@ import {movementBounds,movementMargin,onBattlefield} from '../../dist/terrain.js
 import {serveGame} from '../../server.mjs';
 import {addReserves, clearBoard, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
+import {canStartTraining,startTraining,stepPausedSolo} from './session.js';
 import {createCombatLog} from './combat-log.js';
+import {drawCombatZones} from './combat-zones.js';
 import {bindControlledTeam, bindMatchControls, controlOpponent, DEFAULT_MAP_SEED, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setDayFrozen, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, simulationSteps, startAIDuel, takeManualControl} from './session.js';
 
 const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
@@ -73,7 +76,7 @@ test('only the development host gets the console and production serves the origi
   assert.match(development.body,/<button type="button" id="players" data-team="0" disabled>Blue<\/button>/);
   for (const html of [guest.body,prod.body]) assert.match(html,/<span id="players"/);
   assert.doesNotMatch(guest.body,/\/dev\/admin\//);
-  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
+  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dev/admin/combat-zones.js','/dev/admin/formation-scenes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
     assert.equal((await request(serveGame,route)).status,404);
     assert.equal((await request(serveDevelopment,route)).status,200);
   }
@@ -82,6 +85,81 @@ test('only the development host gets the console and production serves the origi
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
+});
+
+function combatContours(game,cover,range) {
+  const paths=[];
+  const ctx={
+    save(){},restore(){},setTransform(){},fill(){},stroke(){},beginPath(){},closePath(){},
+    moveTo(x,z){paths.push([{x,z}]);},lineTo(x,z){paths.at(-1).push({x,z});}
+  };
+  drawCombatZones(ctx,{project:(x,z)=>({x,y:z})},game,2,cover,range);
+  return paths;
+}
+
+test('shield overlay follows the live shield and distinguishes frontal and oblique interception',()=>{
+  const shield={id:1,team:0,hp:50,x:1,z:2,heading:0,role:'shieldbearer',type:'soldier'};
+  const game={units:[shield,{...shield,id:2,hp:0},{...shield,id:3,role:'pikeman'}]};
+  assert.deepEqual(combatContours(game,false,false),[]);
+  for (const heading of [0,Math.PI/2,Math.PI,-.7]) {
+    shield.heading=heading;
+    const before=structuredClone(game);
+    const paths=combatContours(game,true,false);
+    assert.equal(paths.length,2);
+    const [area,front]=paths;
+    assert.equal(front.length,4);
+    const inside=(path,point)=>path.reduce((odd,a,i)=>{
+      const b=path[(i+1)%path.length];
+      return (a.z>point.z)!==(b.z>point.z) && point.x<a.x+(b.x-a.x)*(point.z-a.z)/(b.z-a.z) ? !odd : odd;
+    },false);
+    for (const [angle,depth,offset] of [[0,4,.9],[0,4,1.2],[0,8.1,0],[0,-1,0],[1,6,0],[-1,6,0]]) {
+      const s=Math.sin(heading+angle), c=Math.cos(heading+angle);
+      const target={team:0,hp:36,x:shield.x-depth*s+offset*c,z:shield.z-depth*c-offset*s};
+      const arrow={x:target.x+14*s,z:target.z+14*c};
+      const hit=shieldTarget(arrow,target,()=>[shield])===shield;
+      assert.equal(inside(front,target),angle===0 && hit);
+      if (hit) assert.ok(inside(area,target));
+      if (depth>8 || depth<0) assert.ok(!inside(area,target));
+    }
+    assert.deepEqual(game,before);
+  }
+});
+
+test('range overlays match the engine for moving and stationary ranged units, levels, setup and relief',()=>{
+  const unit={team:0,type:'archer',x:0,z:0,hp:36,level:3};
+  const game={units:[unit,{...unit,hp:0},{...unit,type:'batteringRam'},{...unit,type:'cavalry'}]};
+  assert.deepEqual(combatContours(game,true,false),[]);
+  const check=()=>{
+    const [points,...rest]=combatContours(game,false,true);
+    assert.equal(rest.length,0);
+    assert.ok(points.length>=36);
+    for (const point of points) {
+      const expected=unit.type==='catapult' ? troopStats('catapult',unit.level).range : archerReach(game,unit,point);
+      assert.ok(Math.abs(Math.hypot(point.x-unit.x,point.z-unit.z)-expected)<.04);
+    }
+    return points;
+  };
+  for (const role of ['skirmisher','arbalete','longbow']) {
+    Object.assign(unit,{role,order:'march',setup:0});
+    check();
+    unit.order='waiting';
+    check();
+    unit.setup=2;
+    check();
+  }
+  Object.assign(unit,{role:undefined,type:'horseArcher',team:1,level:2});
+  check();
+  unit.order='rally';
+  check();
+  game.map=create({mapSeed:23}).map;
+  unit.x=10;
+  unit.z=30;
+  const limits=check().map(p=>Math.hypot(p.x-unit.x,p.z-unit.z));
+  assert.ok(Math.max(...limits)-Math.min(...limits)>.1);
+  unit.type='catapult';
+  check();
+  game.units=[unit,{...unit,team:0,type:'archer'}];
+  assert.equal(combatContours(game,false,true).length,2);
 });
 
 async function developmentTerrainUrl() {
@@ -204,8 +282,69 @@ async function loadDevelopmentPlacement() {
   assert.equal(actions.status,200);
   const ordersUrl=moduleUrl(orders.body.replace(/\.\/game\.js[^']*/,gameUrl));
   const actionsUrl=moduleUrl(actions.body.replace('../../dist/game.js',gameUrl).replace('../../dist/duel-orders.js',ordersUrl));
-  return {engine:await import(gameUrl),orders:await import(ordersUrl),actions:await import(actionsUrl)};
+  return {engine:await import(gameUrl),orders:await import(ordersUrl),actions:await import(actionsUrl),gameUrl,ordersUrl};
 }
+
+test('formation trials require a new solo match and manual steps stay paused',()=>{
+  let allowed=false;
+  bindMatchControls({
+    canStartSolo:()=>allowed,
+    startSolo(begin) {
+      recordMatch(create());
+      controlOpponent(()=>assert.fail());
+      begin();
+    }
+  });
+  try {
+    recordMatch(create());
+    setTimeScale(0);
+    assert.equal(stepPausedSolo(),false);
+    assert.equal(canStartTraining(),false);
+    assert.equal(startTraining(()=>assert.fail()),false);
+    allowed=true;
+    let match;
+    assert.ok(startTraining(game=>{match=game;}));
+    assert.equal(match.devTimeScale,0);
+    assert.equal(simulationSteps(match),0);
+    assert.ok(stepPausedSolo());
+    assert.equal(simulationSteps(match),1);
+    assert.equal(simulationSteps(match),0);
+    assert.ok(stepPausedSolo());
+    setTimeScale(.25);
+    assert.equal(stepPausedSolo(),false);
+    assert.equal(simulationSteps(match),0);
+  } finally { bindMatchControls(undefined); }
+});
+
+test('all formation trials run through the development orders on the training ground',async()=>{
+  const {engine,gameUrl,ordersUrl}=await loadDevelopmentPlacement();
+  const {body}=await request(serveDevelopment,'/dev/admin/formation-scenes.js');
+  const {formationScenes,placeFormationScene}=await import(moduleUrl(body
+    .replace('../../dist/game.js',gameUrl).replace('../../dist/duel-orders.js',ordersUrl)
+    .replace('../../dist/formations.js',new URL('../../dist/formations.js',import.meta.url).href)));
+  const formations=new Set();
+  for (const scene of formationScenes) {
+    const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+    controlOpponent(()=>assert.fail());
+    const initial=structuredClone(game.villages);
+    placeFormationScene(game,scene);
+    for (const side of [0,1]) for (const [type,house] of Object.entries(game.villages[side])) {
+      assert.deepEqual(house.stock,initial[side][type].stock,scene.label);
+      assert.equal(house.specialization,undefined);
+      assert.equal(house.level,3);
+    }
+    assert.equal(+game.time.toFixed(2),scene.pivot ? 2.1 : scene.pikes ? 2 : 0);
+    if (scene.pikes) assert.equal(game.units.filter(u=>u.planted).length,5);
+    if (scene.riders) assert.equal(+Math.max(...game.units.filter(u=>u.team===1).map(u=>u.z)).toFixed(2),-9);
+    for (const squad of game.squads) formations.add(squad.formation);
+    for (let i=0;i<60;i++) engine.step(game,.05);
+    assert.ok(game.units.every(u=>Number.isFinite(u.x+u.z+u.heading)),scene.label);
+    const red=game.units.find(u=>u.team===1);
+    if (scene.distance) assert.equal(red.z>0,scene.distance===1.05,scene.label);
+    if (scene.losses!=null) assert.equal(red.z>0,scene.losses===3,scene.label);
+  }
+  assert.equal(formations.size,8);
+});
 
 test('changing season updates the current match and publishes a paused snapshot',async()=>{
   const engine=await loadDevelopmentEngine();
@@ -860,9 +999,15 @@ test('manual red orders work in solo and can return control to the AI',()=>{
   assert.ok(takeManualControl(true));
   opponent(game);
   assert.equal(decisions,0);
-  setLevel(game,1,'soldier',1);
+  assert.ok(setLevel(game,1,'soldier',3).ok);
+  assert.ok(setSpecialization(game,1,'soldier','shieldbearer').ok);
   assert.ok(deploySquad(game,1,{troop:'soldier',formation:'line',spawn:'home',x:0,z:-30},true).ok);
   const red=game.squads.at(-1);
+  assert.ok(deploySquad(game,1,{troop:'archer',formation:'line',spawn:'home',x:20,z:-30},true).ok);
+  const archers=game.squads.at(-1);
+  const before=JSON.stringify(snapshot(game));
+  assert.equal(manualOrder(developmentSession(),{action:'escort',squad:red.id,target:archers.id}).ok,false);
+  assert.equal(JSON.stringify(snapshot(game)),before);
   assert.ok(manualOrder(developmentSession(),{action:'rally',squads:[red.id],x:12,z:-18}).ok);
   assert.ok(game.units.filter(unit=>unit.squad===red.id).every(unit=>unit.rallyX===12 && unit.rallyZ===-18));
   assert.ok(takeManualControl(false));

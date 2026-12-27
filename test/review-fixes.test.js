@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {castleZ, create, deploy, orderEscort, reform, step, troopStats} from '../dist/game.js?v=horse-archer1';
+import {castleZ, create, deploy, reform, step, troopStats} from '../dist/game.js?v=horse-archer1';
 import {createOpponent} from '../dist/opponent.js?v=horse-archer1';
 import {hostOrders} from '../dist/duel-orders.js?v=player-placement1';
 import {MESSAGE_PART, messageParts, messageReader} from '../dist/peer.js?v=optimization2';
@@ -23,20 +23,22 @@ test('the solo opponent fields engineers on the classic field and on generated m
   }
 });
 
-test('shieldbearers return to their own orders when the escorted squad falls', () => {
+test('shieldbearers keep their own orders when a nearby allied squad falls', () => {
   const game=quiet();
   game.passiveCombat=true;
   game.villages[0].soldier.specialization='shieldbearer';
   assert.ok(deploy(game,0,0,30,'soldier',true));
   assert.ok(deploy(game,0,0,40,'archer',true));
   const [shields,archers]=game.squads;
-  assert.ok(orderEscort(game,0,shields.id,archers.id));
+  const accept=hostOrders(0,0);
+  assert.ok(accept(game,{id:1,round:0,action:'rally',squads:[shields.id],x:20,z:25}).ok);
   step(game,.05);
-  assert.ok(game.units.some(unit=>unit.escort===archers.id));
+  const members=game.units.filter(unit=>unit.squad===shields.id);
+  assert.ok(members.length && members.every(unit=>unit.order==='rally'));
   for (const unit of game.units) if (unit.squad===archers.id) unit.hp=0;
   step(game,.05);
   step(game,.05);
-  assert.ok(game.units.length>0 && game.units.every(unit=>unit.escort===undefined));
+  assert.ok(members.every(unit=>unit.order==='rally' && unit.rallyX===20 && unit.rallyZ===25));
   // Reforming also asks for two seconds out of combat.
   for (let tick=0;tick<60;tick++) step(game,.05);
   assert.ok(reform(game,0,shields.id,'line').ok);

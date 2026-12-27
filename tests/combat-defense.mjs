@@ -124,13 +124,13 @@ function casualties(rear) {
   };
 }
 
-function interception(escorting) {
+function interception(formation) {
   return {
-    name:escorting ? 'arrows-with-escort' : 'arrows-without-escort', steps:60,
-    setup({game,team,reversed,deploy,place,order}) {
+    name:`arrows-with-${formation}`, steps:60,
+    setup({engine,game,team,reversed,deploy,place,order}) {
       const advance=team ? 1 : -1;
-      const makers=[()=>deploy(team,{count:3,level:3}),
-        ()=>deploy(team,{role:'shieldbearer',level:3,x:7}),
+      const makers=[()=>deploy(team,{type:'archer',level:3}),
+        ()=>deploy(team,{role:'shieldbearer',level:3,x:7,formation}),
         ()=>deploy(1-team,{type:'archer'})];
       const squads=[];
       for (const index of reversed ? [2,1,0] : [0,1,2]) squads[index]=makers[index]();
@@ -138,11 +138,11 @@ function interception(escorting) {
       const protectedUnits=place(protectedSquad,0,0);
       const [shield]=place(shieldSquad,0,1.4*advance);
       const [archer]=place(archerSquad,0,9*advance);
-      const target=protectedUnits.find(unit=>Math.abs(unit.x)<1e-8);
-      assert.ok(target && protectedUnits.every(unit=>!unit.role));
+      const [target]=protectedUnits;
+      target.hit=60;
+      assert.equal(target.type,'archer');
       assert.equal(shield.role,'shieldbearer');
       assert.ok(angleError(shield.heading,bearing(shield,archer))<1e-8);
-      if (escorting) order(team,{action:'escort',squad:shieldSquad.id,target:protectedSquad.id});
       order(1-team,{action:'attack',squads:[archerSquad.id],target:target.id});
 
       const startingCenter=center(protectedUnits), shieldStart={x:shield.x,z:shield.z};
@@ -157,7 +157,7 @@ function interception(escorting) {
           if (!shot) {
             const arrow=game.arrows.find(arrow=>arrow.source===archer.id);
             if (arrow) {
-              assert.equal(arrow.target,target.id,'The shot must aim at the same protected soldier');
+              assert.equal(arrow.target,target.id,'The shot must aim at the same protected archer');
               assert.equal(arrow.missed,false,'The seeded shot must reach its target or an intercepting shield');
               shot={release:rounded(arrow.start),flight:rounded(arrow.end-arrow.start),distance:rounded(distance(arrow,target))};
               // Observe the response to a single actual projectile, without subsequent volleys.
@@ -173,12 +173,20 @@ function interception(escorting) {
           assert.ok(shot && impact,'The real archer must fire and inflict a loss');
           assert.ok(oneSecond,'Observe one full second after the impact');
           const projectiles=events.filter(event=>event.type==='impact')
-            .flatMap(event=>event.hits.filter(hit=>hit.kind==='projectile'));
+            .flatMap(event=>event.hits.filter(hit=>hit.kind==='projectile').map(hit=>({event,hit})));
           assert.equal(projectiles.length,1);
-          const [hit]=projectiles;
+          const [{event,hit}]=projectiles;
+          assert.equal(event.target.id,shield.id);
           assert.equal(hit.attacker.id,archer.id);
           assert.equal(hit.aimedTarget.id,target.id);
-          assert.equal(hit.intercepted,impact.shieldLoss>0);
+          assert.equal(hit.intercepted,true);
+          assert.equal(impact.targetLoss,0);
+          assert.equal(impact.shieldLoss,rounded(engine.troopStats(archer.type,archer.level).attack
+            *(1-engine.troopStats(shield.type,shield.level).resistance)));
+          assert.equal(oneSecond.protectedDisplacement,0);
+          assert.equal(oneSecond.shieldDisplacement,0);
+          assert.equal(movement().protectedDisplacement,0);
+          assert.equal(movement().shieldDisplacement,0);
           return {shot,impact,oneSecondAfterImpact:oneSecond,atThreeSeconds:movement()};
         }
       };
@@ -187,5 +195,5 @@ function interception(escorting) {
 }
 
 export function defenseScenarios() {
-  return [pikeScenario(0),pikeScenario(180),casualties(false),casualties(true),interception(false),interception(true)];
+  return [pikeScenario(0),pikeScenario(180),casualties(false),casualties(true),interception('free'),interception('shield-wall')];
 }

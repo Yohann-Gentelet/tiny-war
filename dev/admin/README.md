@@ -4,7 +4,7 @@ Lancer `node --watch dev/admin/server.mjs`, puis ouvrir [le jeu de développemen
 
 ## Utilisation
 
-Les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox), **Camps** (contrôle des camps en solo) et **Village** (profil local). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
+Les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours, hitbox, protection et tir), **Camps** (contrôle des camps en solo) et **Village** (profil local). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
 
 Dans **Village**, modifier la graine, les marques de service, la recherche, le niveau de la maison des archers, les provisions et les exercices terminés, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. Le profil est stocké dans le navigateur à l’adresse de développement.
 
@@ -44,6 +44,34 @@ Dans **Temps**, les boutons règlent directement la vitesse de simulation, de **
 
 **Ouvrir le journal de combat** affiche les événements enregistrés chez l’hôte, même lorsque la fenêtre était fermée. Chaque impact indique l’attaquant, la cible, les dégâts de base, les bonus ou malus et leurs causes, la résistance, la réduction cumulée par la défense et les PV réellement perdus. Les coups résolus ensemble sont détaillés sous la perte totale de la cible. Les dégâts excédentaires, interceptions, tirs manqués et tirs dont la cible a disparu sont distingués. Le journal conserve les 1 000 derniers événements de la manche. Il permet de filtrer, parcourir ou effacer ces événements.
 
+### Essais de formations
+
+Dans **Plateau → Essais de formations**, choisir une scène puis **Relancer en solo sur le terrain d’essai**. Cette commande **remplace la partie solo** et rétablit la carte d’essai. Elle est indisponible en duel. La caméra cadre le centre, les repères **Unités** et **Relèves** sont activés et la simulation est en pause. Dans **Temps**, cliquer sur **Avancer de 50 ms** pour examiner un seul pas ou choisir **×0,25** pour suivre le combat. Le temps affiché à côté du bouton est celui de la simulation. Les boutons de vitesse existants fonctionnent aussi en duel, le pas manuel est réservé au solo.
+
+| Scène | Observation à reproduire |
+|---|---|
+| Deux contre un | Un fantassin rouge reste de face pendant que son voisin contourne le garde bleu. Le garde conserve sa position. |
+| Percée | Les deux rouges ont reçu une attaque explicite. Le garde central a 1 PV. Le premier pas ouvre la place. Au douzième pas en Assaut, le premier rouge est dans la tolérance de la place et la réserve bleue lui barre le deuxième rang. Relancer en Engager et Tenir. Une attaque explicite reste possible dans les trois postures. |
+| Relève | Comparer les départs à 3, 1,4 et 1,05 tuiles. La relève ferme le front, rencontre l’ennemi en chemin ou reste derrière un ennemi déjà entré. Dans ces essais et ceux du cavalier seul, les armes sont en récupération pendant 100 s pour isoler les contacts. |
+| Cavalier | Le cavalier vise l’archer derrière cinq gardes. Comparer un front intact, une perte et trois pertes. Les essais automatisés élargissent ce même front à neuf gardes. |
+| Plaine, Passage et Aile | Opposer 16 fantassins de chaque camp. Comparer Ligne et Bloc en Tenir dans la plaine puis dans un goulet de 2,32 tuiles. Pour l’aile décalée, les défenseurs bleus sont en Engager. Suivre ceux qui frappent derrière leur cible. |
+| Feu frontal, Feux croisés et Pivot | Les six archers visent le même soldat. Activer **Zone de protection des boucliers**. Comparer le Mur et le Cercle de 18 porteurs. Le pivot commence à 2,10 s. Distinguer couverture possible et interception dans le journal. |
+| Obstacle | Douze archers contournent une barricade. Comparer les arrivées en Ligne, Libre et ordre dispersé. Activer **Portée de tir** au repos. Le banc automatique ajoute une cible à 16 s pour mesurer la première salve. |
+| Charge, Passage monté et Piques | Les neuf montures partent avec la même distance d’élan disponible. Rejouer en Ligne, Colonne et Coin. Le passage est un ralliement. Les deux essais de piques démarrent à 2 s, installation terminée. Utiliser les repères de cavalerie et le journal pour vérifier les impacts. |
+
+Les [scènes](formation-scenes.js) emploient des lots temporaires, les ordres du jeu et des états initiaux contrôlés, dont les pertes et les orientations de flanc. Les séquences d’installation des piques et de préparation du pivot passent par les pas du moteur. La console conserve le tir aléatoire du jeu. Pour les comparaisons chiffrées, utiliser les [bancs à graine fixée](../../tests/README.md#formations-sans-recul-individuel).
+
+### Protection et tir
+
+Dans **Plateau → Protection et tir**, les deux options sont indépendantes et décochées en début de manche. Elles suivent les unités vivantes affichées, y compris les adversaires visibles. Elles respectent le réglage **Toujours afficher les troupes des deux camps**.
+
+- **Zone de protection des boucliers** affiche en vert les positions qu’un porteur peut protéger pour au moins une direction de tir admise. Le rectangle plus marqué derrière lui correspond à un tir de face. Pour un tir oblique, le couloir tourne selon l’axe du projectile. L’interception exige une interposition effective au moment de l’impact.
+- **Portée de tir des unités à distance** trace les contours bleus et rouges des archers à pied, des archers montés et des catapultes. La portée des archers tient compte du niveau, de la spécialisation, de l’installation de l’arc long, de la marche ou de la garde et du relief. Le contour échantillonne la distance de tir au sol, indépendamment de la visibilité de la cible, de la précision et du temps de recharge.
+
+Pour observer la couverture des boucliers, mettre la simulation en pause et choisir la spécialisation **Shieldbearers** pour les fantassins bleus dans **Troupes → Maison**. Déployer un lot en **Free** ou **Shield Wall** devant des archers bleus en Tenir, face à des archers rouges situés à portée des Bleus. Donner aux Rouges un ordre d’attaque sur les archers bleus. Reprendre à **×0,25** et observer les tirs adressés aux archers dans le journal. Une interception indique **Tir intercepté**, la cible visée et les PV perdus par le porteur. Rejouer avec les boucliers décalés ou tournés de flanc.
+
+Pour une relève sous les tirs, déployer un Mur ou un Cercle de porteurs en Tenir avec des archers alliés à l’abri. Activer **Relèves** et suivre les positions lorsque le premier rang subit une perte. Le trait vert désigne le remplaçant. Sa couverture dépend de son cap et de sa position physique au moment de chaque impact. La [recette automatisée](../../tests/README.md#couverture-des-boucliers) compare le passage des flèches dans une brèche et le retour effectif de la protection. Les porteurs disposent des commandes de déplacement et de formation ordinaires.
+
 Dans **Points de recrutement**, les points illimités et la réinitialisation à 150 concernent le camp choisi dans **Maison**. Les points illimités évitent le paiement sans changer le solde. Le multiplicateur de gain, de ×0,5 à ×5, s'applique aux deux camps. Ces réglages reviennent à leur valeur normale à chaque nouvelle manche.
 
 La section **Débogage de la cavalerie** propose cinq couches indépendantes. Les traces montrent les positions après résolution des collisions et conservent jusqu’à 64 points par cavalier sur les dix dernières secondes simulées. **Conduite sur un pas** trace le vecteur local demandé depuis la position de départ du cavalier. **Vitesse motrice** indique sa vitesse retenue dans le cap final, avec une longueur correspondant à une seconde de déplacement. Les cercles montrent le rayon d’un arc de virage parcouru pendant le pas, lorsque le cavalier a conservé de la propulsion. Un pivot à l’arrêt conserve la trace au même endroit et ne produit aucun cercle. Les libellés de charge reprennent la phase de combat de chaque escouade. Les couches sont visibles uniquement chez l’hôte et ne modifient pas la simulation.
@@ -69,6 +97,8 @@ Cocher **Mode passif** neutralise les attaques des deux camps et des châteaux, 
 5. Cliquer sur **IA contre IA** pour lancer une partie solo depuis la console ou confier la partie solo en cours aux deux IA. Le titre de la console indique le mode observation. Décocher l’IA d’un camp permet de reprendre les commandes sans relancer la manche.
 
 ## Architecture et frontières
+
+- [combat-zones.js](combat-zones.js) trace les protections et les portées sur le canevas de [hitboxes.js](hitboxes.js). Il réutilise les seuils de `shieldTarget` et les calculs de portée du moteur. Seules les unités transmises au rendu sont consultées. Les contours sont projetés sur le terrain et leur cache reste local à la console.
 
 - [combat-instrumentation.mjs](combat-instrumentation.mjs) observe les calculs dans la copie du moteur servie en développement. Le format structuré des événements est séparé du stockage borné dans [combat-log.js](combat-log.js) et de la fenêtre dans [combat-log-view.js](combat-log-view.js), pour permettre de réutiliser seulement les éléments voulus dans un futur mode de jeu.
 

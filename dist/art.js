@@ -135,9 +135,10 @@ function villageCargo(part,cargo) {
   }
 }
 
-function overviewTroopGeometry(team,type,militia,villager,cargo) {
+function overviewTroopGeometry(team,type,role,villager,cargo) {
   const positions=[], colors=[];
   const transform=new T.Object3D(), vertex=new T.Vector3();
+  const militia=role==='militia';
   const paint=militia ? militiaPaint[team] : soldierPaint[team];
   function part(geometry,material,x,y,z,width,height,depth) {
     transform.position.set(x,y,z);
@@ -170,7 +171,10 @@ function overviewTroopGeometry(team,type,militia,villager,cargo) {
       part(bow,timberPaint,.30,.67,.29,1,1,1);
     } else {
       part(box,militia ? militiaIron : knightSteel,0,1.12,0,militia ? .68 : .58,.53,.58);
-      if (!militia) part(box,paint,-.23,.57,.30,.43,.54,.17);
+      if (role==='shieldbearer') {
+        part(shieldShape,metalPaint,0,.60,.49,.93,.99,1);
+        part(shieldShape,paint,0,.60,.57,.72,.78,.35);
+      } else if (!militia) part(box,paint,-.23,.57,.30,.43,.54,.17);
     }
   }
   const geometry=new T.BufferGeometry();
@@ -343,9 +347,11 @@ function troopModel(team,type,role,villager,cargo,riding=false) {
     part(knightCrest,0,1.51,-.12,.15,.22,.33,paint,head).rotation.x=.38;
 
     if (role==='shieldbearer') {
-      part(shieldShape,0,.60,.49,.93,.99,1,metalPaint,left);
-      part(shieldShape,0,.60,.57,.72,.78,.35,paint,left);
-      part(round,0,.60,.66,.15,.15,.09,metalPaint,left);
+      // The shield stays square to the published body heading during the gait and strike.
+      rig.shield=joint(0,.60,.49);
+      part(shieldShape,0,.60,.49,.93,.99,1,metalPaint,rig.shield);
+      part(shieldShape,0,.60,.57,.72,.78,.35,paint,rig.shield);
+      part(round,0,.60,.66,.15,.15,.09,metalPaint,rig.shield);
     } else if (role==='pikeman') {
       rig.pike=joint(.33,.63,.25,right);
       part(box,.33,.97,.25,.075,2.02,.075,timberPaint,rig.pike);
@@ -572,14 +578,12 @@ export function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted,
     pose.brace=unit.planting ? T.MathUtils.smoothstep(unit.setup??0,0,PIKE_SETUP) : previousBrace*Math.exp(-elapsed*18);
     if (pose.brace<.002) pose.brace=0;
   }
-  const escorting=unit.escort!==undefined;
   const bowChanged=pose.bowDrawAt!==unit.bowDrawAt || pose.bowShotAt!==unit.bowShotAt || pose.bowAim!==unit.bowAim;
   pose.bowDrawAt=unit.bowDrawAt;
   pose.bowShotAt=unit.bowShotAt;
   pose.bowAim=unit.bowAim;
-  const changed=pose.reducedMotion!==reducedMotion || pose.escorting!==escorting || pose.brace!==previousBrace
+  const changed=pose.reducedMotion!==reducedMotion || pose.brace!==previousBrace
     || (!reducedMotion && (elapsed>0 || attacked || built));
-  pose.escorting=escorting;
   pose.reducedMotion=reducedMotion;
   pose.animationTime=animationTime;
   pose.travelGait=reducedMotion ? 0 : T.MathUtils.lerp(pose.travelGait??0,pose.pace,1-Math.exp(-elapsed*14));
@@ -639,8 +643,8 @@ function poseBow({torso,left,right,string,halfString},aim,draw,stride) {
   left.position.set(-.27+.32*aim,shoulderHeight,-.17*draw);
 }
 
-function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role,unit) {
-  const {gait,phase,idle,strike,brace,attackAge,escorting}=pose;
+function poseFootTroop({torso,head,left,right,feet,string,halfString,pike,shield},pose,role,unit) {
+  const {gait,phase,idle,strike,brace,attackAge}=pose;
   const stride=gait*Math.sin(phase);
   const swing=gait*Math.cos(phase);
   feet[0].position.z=.22*stride;
@@ -686,8 +690,10 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
 
   switch (role) {
     case 'shieldbearer':
-      left.rotation.x=.09*stride-.23*Number(escorting)-.31*strike;
-      left.position.z=.12*Number(escorting)+.24*strike;
+      left.rotation.x=.09*stride-.23-.31*strike;
+      left.position.z=.12+.24*strike;
+      shield.position.y=.60+.075*Math.abs(swing)+.014*idle*(1-gait);
+      shield.position.z=.49+.24*strike;
       torso.rotation.x+=.22*strike;
       break;
     case 'pikeman':
@@ -2423,12 +2429,13 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  function troopShape(team,type,role,villager,cargo) {
    const siege=isSiege(type);
    const overview=troopDetail==='overview' && !siege;
-   const key=[troopDetail,team,type,overview ? role==='militia' : role,villager,cargo].join('|');
+   const overviewRole=role==='militia' || role==='shieldbearer' ? role : undefined;
+   const key=[troopDetail,team,type,overview ? overviewRole : role,villager,cargo].join('|');
    if (troopShapes.has(key)) return troopShapes.get(key);
    const parts=[], joints=[];
    let rig;
    if (overview) {
-     const geometry=overviewTroopGeometry(team,type,role==='militia',villager,cargo);
+     const geometry=overviewTroopGeometry(team,type,overviewRole,villager,cargo);
      parts.push({batch:troopPart(geometry,overviewTroopPaint)});
    } else {
      const {figure,rig:fullRig}=troopModel(team,type,role,villager,cargo);
@@ -3046,7 +3053,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    for (let i=1;i<=count;i++) visit(from.x+dx*i/count,from.z+dz*i/count);
  }
  const orderColors={move:new T.Color('#81e8ff'),attack:new T.Color('#ff796b'),tower:new T.Color('#ffdb78'),
-   escort:new T.Color('#82efad'),merge:new T.Color('#e3abff')};
+   merge:new T.Color('#e3abff')};
  const orderGeometry=new T.InstancedBufferGeometry();
  orderGeometry.setAttribute('position',new T.Float32BufferAttribute([0,1,0,0,-1,0,1,1,0,1,-1,0],3));
  orderGeometry.setIndex([0,1,2,2,1,3]);

@@ -29,12 +29,21 @@ test('Circle turns into the stride and eases back to its outward heading when st
   assert.equal(frame(1.2),unit.heading);
 });
 
-test('Circle shieldbearers keep facing outward even when moving sideways',()=>{
+test('Circle shieldbearers follow their published heading while moving sideways or turning',()=>{
   const unit={id:3,type:'soldier',role:'shieldbearer',x:0,z:0,heading:0,hit:0};
   const frame=animation(unit);
   frame(0);
   unit.x+=.07;
   assert.equal(frame(.05),0);
+  unit.x+=.07;
+  unit.heading=-.6;
+  assert.equal(frame(.10),unit.heading);
+  unit.x+=.07;
+  unit.heading=.3;
+  assert.equal(frame(.15,{reducedMotion:true}),unit.heading);
+  unit.x+=.07;
+  unit.heading=.8;
+  assert.equal(frame(.20,{circle:false}),unit.heading);
 });
 
 test('Circle takes the shorter turn across pi and preserves published poses outside the override',()=>{

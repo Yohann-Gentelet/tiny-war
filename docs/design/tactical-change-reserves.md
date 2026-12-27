@@ -2,7 +2,7 @@
 
 ## Reprise rapide
 
-**Étapes 4 et 5 validées avec réserves. Étape 6 non commencée.** Bryan souhaite conserver ces observations pour une reprise ultérieure. Les pistes ci-dessous restent à discuter avec lui. La validation d’une étape laisse ses réserves ouvertes jusqu’à une nouvelle décision explicite.
+**Étapes 4 et 5 validées avec réserves. Étape 6 validée. Étape 7A soumise à la revue de Bryan.** Les pistes ci-dessous restent à discuter avec lui. La validation d’une étape laisse ses réserves ouvertes jusqu’à une nouvelle décision explicite.
 
 | Étape | État | Sujet à reprendre |
 | --- | --- | --- |
@@ -12,6 +12,8 @@
 | 3.1 · Réglages par unité et spécialisation | Validée | Aucune réserve exprimée |
 | 4 · Commandement | Validée avec réserves | [4A · Commandes](#4a--commandes) et [4B · Réactions](#4b--réactions) |
 | 5 · Relèves | Validée avec réserves | [5A · Bloc et Ligne en mêlée](#5a--bloc-et-ligne-en-mêlée) |
+| 6 · Couverture des boucliers | Validée | [Recette de l’étape 6](../../tests/README.md#couverture-des-boucliers) |
+| 7A · Formations sans recul | En attente de décision | [Résultats et référence](../../tests/README.md#formations-sans-recul-individuel) |
 
 **Branche.** Bryan demande expressément de travailler sur `tactical-change` jusqu’à la fin du plan, y compris pour la console. Cette exception remplace la branche `jib` indiquée dans les consignes locales. Vérifier `git status --short --branch` avant toute modification. À la rédaction, le travail des étapes précédentes comprend des fichiers modifiés et non suivis. Utiliser le même dossier de travail. Une copie du seul commit `baf6777` ne contient pas ces changements.
 
@@ -77,8 +79,12 @@ node tests/movement-characterization.mjs
 
 Le dernier contrôle de l’étape 5 comptait 645 tests réussis. Le dépassement depuis `z=49` reste hors du seuil historique de `dfb8f36` depuis avant la refonte. Comparer également `z=45`. Pour chaque réserve, ajouter la scène exacte, le diagnostic confirmé, la décision de Bryan, les fichiers et tests modifiés, les résultats avant/après et la validation finale. Conserver l’observation initiale.
 
-## Passage à l’étape 6
+## Validation de l’étape 6
 
-Après accord de Bryan, reprendre uniquement la section **Sixième étape proposée · Remplacer l’escorte par la couverture des boucliers** du [plan](https://chatgpt.com/space/page_5732853ccd5c8191b8ab1da59c62baef). Les réserves 4A, 4B et 5A restent des sujets séparés. Distinguer une place occupée, un bouclier correctement orienté et une interception effective. Une relève empêchée ne doit pas être masquée par une protection artificielle.
+Bryan a validé la section **Sixième étape proposée · Remplacer l’escorte par la couverture des boucliers** du [plan](https://chatgpt.com/space/page_5732853ccd5c8191b8ab1da59c62baef). Les réserves 4A, 4B et 5A restent des sujets séparés. Distinguer une place occupée, un bouclier correctement orienté et une interception effective. Une relève empêchée ne doit pas être masquée par une protection artificielle.
 
-Le plan prévoit une protection individuelle permanente des porteurs, une coopération selon la formation et le retrait de l’ordre d’escorte indépendant. Conserver le calcul actuel des cibles et des ratés. La refonte générale des projectiles reste reportée. Commencer par [specializations.js](../../dist/specializations.js) pour `shieldTarget`, `orderEscort` et `escortSpeed`, puis suivre les appels dans le moteur, les commandes, l’IA, le rendu et la console. Le plan détaille les responsabilités, les modèles et les contrôles de cette étape.
+Pour la reprise, lire le [contrat des boucliers](movement-engine-architecture.md#couverture-des-boucliers) et rejouer les [essais de couverture](../../tests/README.md#couverture-des-boucliers). Les repères de protection et de portée de la [console de développement](../../dev/admin/README.md#protection-et-tir) complètent ces essais.
+
+## Revue de la version sans recul
+
+Bryan a demandé la réalisation de 7A. Les comparaisons de la Ligne et du Bloc éclairent les observations 4B et 5A. Les commandes de posture, les réactions propres à Engager et la résolution des relèves restent inchangées. Les trois réserves restent ouvertes. Repartir des [essais de formations](../../dev/admin/README.md#essais-de-formations) et du [contrat des ouvertures](movement-engine-architecture.md#ouvertures-locales-en-assaut). Attendre l’accord explicite de Bryan avant toute expérience de recul individuel. L’étape 7 reste à valider.
