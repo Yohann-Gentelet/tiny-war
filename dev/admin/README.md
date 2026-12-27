@@ -61,6 +61,17 @@ Dans **Plateau → Essais de formations**, choisir une scène puis **Relancer en
 
 Les [scènes](formation-scenes.js) emploient des lots temporaires, les ordres du jeu et des états initiaux contrôlés, dont les pertes et les orientations de flanc. Les séquences d’installation des piques et de préparation du pivot passent par les pas du moteur. La console conserve le tir aléatoire du jeu. Pour les comparaisons chiffrées, utiliser les [bancs à graine fixée](../../tests/README.md#formations-sans-recul-individuel).
 
+### Recul individuel
+
+Dans **Plateau → Recul individuel · expérience**, choisir la même **Situation** puis lancer successivement **7A · Sans recul** et **7B · Avec recul**. Chaque bouton remplace le solo, centre la caméra et met la partie en pause. Le choix de situation prépare le prochain essai. La version et le nom de la scène en cours restent affichés dans **Plateau** et **Temps**. Le duel ne propose aucun lancement. **Nettoyer le plateau**, relancer une partie normale ou ouvrir un essai de formations termine l’expérience.
+
+1. Choisir **Défenseur isolé**. Dans **Temps**, avancer sept fois de **50 ms**. Comparer la place du bleu par rapport aux deux rouges. Continuer à **×0,25** pour observer les frappes et le maintien du poste.
+2. Rejouer **Appui de face**, **Appui de côté** puis **Trois rangs**. Le deuxième bleu est placé à 1,40 tuile dans les trois cas. Cette distance laisse un pas libre. Comparer avec les rangs réels de la Ligne et du Bloc, plus serrés.
+3. Dans **Attaque de flanc**, le garde commence tourné de côté. Dans **Dos au mur**, la barricade ferme le recul. **Pont simulé** reproduit un passage de 2,40 tuiles entre deux barricades. Le jeu ne possède pas de pont natif.
+4. Dans **Percée vers la réserve**, surveiller le premier rouge à franchir le front et distinguer un contournement de l’entrée au centre. Comparer avec **Contact prolongé**, où la récupération des armes dure 100 s pour isoler le mouvement. Dans **Piques face à la charge**, la préparation dure 2 s avant le début de l’essai. Vérifier les impacts avec le journal et les repères de cavalerie.
+
+Avec **Unités** et **Toujours afficher les troupes des deux camps**, un trait rose marque le dernier recul accepté pendant 1,5 s de simulation. Le cartouche indique sa direction. Le compteur détaille le dernier soldat, l’heure, les adversaires au contact, les appuis et la distance réelle. Une absence de recul peut aussi venir d’un obstacle ou d’un ordre en cours. Pour tester la lecture à l’œil nu, masquer **Unités** et **Relèves** avant de lancer le temps puis rejouer avec les repères. Comparer les observations aux [mesures de 7B](../../tests/README.md#expérience-de-recul-individuel).
+
 ### Protection et tir
 
 Dans **Plateau → Protection et tir**, les deux options sont indépendantes et décochées en début de manche. Elles suivent les unités vivantes affichées, y compris les adversaires visibles. Elles respectent le réglage **Toujours afficher les troupes des deux camps**.

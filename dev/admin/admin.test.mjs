@@ -17,6 +17,7 @@ import {developmentGame, serveDevelopment} from './server.mjs';
 import {canStartTraining,startTraining,stepPausedSolo} from './session.js';
 import {createCombatLog} from './combat-log.js';
 import {drawCombatZones} from './combat-zones.js';
+import {trackTrial,trialStatus,stopTrial,drawRetreat} from './retreat-view.js';
 import {bindControlledTeam, bindMatchControls, controlOpponent, DEFAULT_MAP_SEED, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setDayFrozen, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, simulationSteps, startAIDuel, takeManualControl} from './session.js';
 
 const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
@@ -76,11 +77,12 @@ test('only the development host gets the console and production serves the origi
   assert.match(development.body,/<button type="button" id="players" data-team="0" disabled>Blue<\/button>/);
   for (const html of [guest.body,prod.body]) assert.match(html,/<span id="players"/);
   assert.doesNotMatch(guest.body,/\/dev\/admin\//);
-  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dev/admin/combat-zones.js','/dev/admin/formation-scenes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
+  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dev/admin/combat-zones.js','/dev/admin/formation-scenes.js','/dev/admin/retreat-scenes.js','/dev/admin/retreat-view.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
     assert.equal((await request(serveGame,route)).status,404);
     assert.equal((await request(serveDevelopment,route)).status,200);
   }
   assert.equal((await request(serveDevelopment,'/dev/admin/server.mjs')).status,404);
+  assert.equal((await request(serveDevelopment,'/dev/admin/retreat-experiment.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/',{host:'example.org'})).status,403);
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
@@ -344,6 +346,59 @@ test('all formation trials run through the development orders on the training gr
     if (scene.losses!=null) assert.equal(red.z>0,scene.losses===3,scene.label);
   }
   assert.equal(formations.size,8);
+});
+
+test('paired solo trials match the measured positions, losses and retreats on the training map',async()=>{
+  const {engine,orders}=await loadDevelopmentPlacement();
+  const {body}=await request(serveDevelopment,'/dev/admin/retreat-scenes.js');
+  const {retreatScenes,placeRetreatScene}=await import(moduleUrl(body));
+  const {loadEngines}=await import('../../tests/combat-reference.mjs');
+  const {withRetreat}=await import('./retreat-experiment.mjs');
+  const poses=state=>state.units.map(u=>[u.id,u.team,u.type,u.x,u.z,u.heading,u.hp,u.order,u.planted]);
+  assert.equal((await import('../../dist/game.js')).setRetreatExperiment,undefined);
+  for (const enabled of [false,true]) {
+    const {plain}=await loadEngines({training:true,transform:enabled ? withRetreat : undefined});
+    for (const scene of retreatScenes) {
+      const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+      controlOpponent(()=>assert.fail());
+      const reference=plain.engine.create({season:'spring'});
+      Object.assign(reference,{units:[],serial:0,nextWaveAt:Infinity,devFreePlacement:true});
+      setWeather(reference,'clear');
+      const actual=[],expected=[];
+      engine.setRetreatExperiment(game,enabled,event=>actual.push(event));
+      plain.engine.setRetreatExperiment?.(reference,enabled,event=>expected.push(event));
+      placeRetreatScene(game,scene,engine,orders.executeOrder);
+      placeRetreatScene(reference,scene,plain.engine,plain.executeOrder);
+      for (let i=0;i<400;i++) {
+        engine.step(game,.05);
+        plain.engine.step(reference,.05);
+        assert.deepEqual(poses(game),poses(reference),scene.label+' · '+game.time);
+      }
+      assert.deepEqual(actual,expected,scene.label);
+      if (scene===retreatScenes[0]) assert.equal(actual.length>0,enabled);
+    }
+  }
+});
+
+test('only the current training match shows an accepted retreat, with a timed ground marker',()=>{
+  const game={time:.2}, filtered={...game};
+  const observe=trackTrial(game,'Isolé',true);
+  assert.match(trialStatus(game,true),/Aucun recul/);
+  observe({time:.15,id:5,team:0,x:0,z:0,toX:0,toZ:.26,enemies:2,supports:0});
+  assert.match(trialStatus(game,true),/7B · Isolé · 1 recul .*Bleu n° 5 · 2 adversaires · 0 appui · 0,26 tuile/);
+  assert.equal(trialStatus(game,false),'7B · Isolé');
+  assert.equal(trialStatus(filtered,true),'');
+  let strokes=0;
+  const ctx={canvas:{width:500},save(){},restore(){},setTransform(){},beginPath(){},arc(){},moveTo(){},lineTo(){},fillRect(){},fillText(){}};
+  const draw=state=>drawRetreat(ctx,{project:(x,z)=>({x,y:z})},state,1,()=>strokes++);
+  draw(game);
+  assert.equal(strokes,3);
+  draw(filtered);
+  game.time+=1.5;
+  draw(game);
+  assert.equal(strokes,3);
+  assert.ok(stopTrial(game));
+  assert.equal(trialStatus(game,true),'');
 });
 
 test('changing season updates the current match and publishes a paused snapshot',async()=>{

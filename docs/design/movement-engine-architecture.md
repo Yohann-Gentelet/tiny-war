@@ -106,6 +106,16 @@ Devant un défenseur isolé, le camarade déjà au contact peut fixer l’advers
 
 Toutes ces décisions restent sur l’hôte. L’invité reçoit les mêmes champs de pose et de cap via les instantanés filtrés. [Ouvertures et obstacles](../../tests/assault-opening.test.mjs) · [Concurrence, charge et duel](../../tests/breach-contact.test.mjs) · [Comparaisons des formations](../../tests/README.md#formations-sans-recul-individuel)
 
+### Expérience de recul individuel en solo
+
+Le jeu et les duels conservent les règles de 7A. Pour comparer les deux versions, [`withRetreat`](../../dev/admin/retreat-experiment.mjs) adapte en mémoire la copie de `game.js` du serveur de développement et du banc. Seul `setRetreatExperiment` active la règle pour une partie donnée. Les intentions, le repos individuel et la position à retrouver sont privés à l’hôte. Aucun champ de commande, de soldat ou d’instantané n’est ajouté. Les deux versions partagent les mêmes [règles de placement solo](../../dev/admin/training-placement.mjs).
+
+1. Dans `fight`, `notePressure` réutilise les cibles de mêlée effectivement à portée et dans le secteur de frappe des fantassins. Deux adversaires ou plus doivent exercer une pression dans une direction commune. Un fantassin au poste peut céder si les attaquants sont plus nombreux que lui et ses appuis. `retreatGoal` cherche ces derniers parmi les voisins du secteur arrière, à une diagonale de rang au plus. Ils doivent regarder le contact et son axe et disposer d’un passage libre jusqu’au défenseur. La profondeur totale de la formation n’intervient pas.
+2. `proposeRetreats` vérifie la place pour le pas entier derrière le défenseur, y compris les corps et les mouvements simultanés. Une marche, une relève, une réorientation de groupe ou un rôle immobilisé gardent la priorité. `moveTroop` prépare la proposition au rythme du fantassin. Les contrôles de rang, le balayage et la séparation restent communs. La proposition ne demande aucun déplacement de la réserve.
+3. Après la séparation, `resolveRetreats` retient uniquement la distance admise. Une interruption clôt le mouvement partiel. Le répit commence au dernier pas accepté. Quand le contact cesse, `retreatHome` permet au soldat de regagner sa place par la conduite ordinaire, ou son point initial en formation sans places. Une nouvelle consigne garde la priorité. Les repères de la console consomment le dernier événement, sans agir sur la simulation.
+
+L’expérience reste soumise à une décision commune. Voir les [contrôles physiques](../../tests/retreat-physics.test.mjs), les [ordres et relèves](../../tests/retreat-orders.test.mjs) et les [résultats comparés](../../tests/README.md#expérience-de-recul-individuel).
+
 ### Orientation en mêlée
 
 Le cap du rang (`rankHeading`) sert au placement. Le soldat voit une menace dans la direction qui relie leurs positions réelles. Dans [`fight`](../../dist/game.js), `facingThreat` compare cette direction au cap individuel au début du pas. Pour frapper, il faut à la fois une arme prête, une cible à portée et une cible dans le secteur couvert. Un pivot peut commencer pendant la récupération. Il ne consomme aucun coup et ne réserve aucune cible. Au pas suivant, le moteur réévalue le contact, y compris si un voisin a déplacé le combattant.

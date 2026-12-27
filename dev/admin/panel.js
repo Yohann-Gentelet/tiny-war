@@ -9,9 +9,12 @@ import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel
 import {canStartAIDuel, DEFAULT_MAP_SEED, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setDayFrozen, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, startAIDuel, timeScales} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 import {formationScenes,placeFormationScene} from './formation-scenes.js';
+import {retreatScenes,placeRetreatScene} from './retreat-scenes.js';
+import {trackTrial,trialStatus,stopTrial} from './retreat-view.js';
+import {executeOrder} from '../../dist/duel-orders.js';
 import {canStartTraining,startTraining,stepPausedSolo} from './session.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
-import {setCombatObserver} from '../../dist/game.js';
+import * as engine from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
 import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS} from '../../dist/village-profile.js?v=village1';
@@ -63,6 +66,7 @@ panel.innerHTML=`
           <button type="button" id="dev-step">Avancer de 50 ms en pause · solo</button>
           <span id="dev-simulation-time" title="Temps de simulation"></span>
         </div>
+        <small id="dev-trial-time" hidden></small>
         <label class="dev-check"><input id="dev-day-frozen" type="checkbox"> Figer l’heure du jour</label>
         <label for="dev-day-time">Heure du jour</label>
         <div class="dev-row dev-slider">
@@ -162,6 +166,17 @@ panel.innerHTML=`
         <button type="button" id="dev-training">Relancer en solo sur le terrain d’essai · Pause</button>
         <small>Remplace la partie en cours. Dans Temps, avancer de 50 ms ou choisir ×0,25.</small>
       </fieldset>
+      <fieldset>
+        <legend>Recul individuel · expérience</legend>
+        <label>Situation<select id="dev-retreat-scene">${retreatScenes.map(({label},i)=>`<option value="${i}">${label}</option>`).join('')}</select></label>
+        <small id="dev-retreat-hint"></small>
+        <div class="dev-row">
+          <button type="button" id="dev-trial-a">7A · Sans recul</button>
+          <button type="button" id="dev-trial-b">7B · Avec recul</button>
+        </div>
+        <small>Chaque essai remplace la partie solo et démarre en pause. Dans Temps, avancer de 50 ms ou choisir ×0,25.</small>
+        <small id="dev-trial-board" hidden></small>
+      </fieldset>
     <fieldset>
       <legend>Débogage de la cavalerie</legend>
       ${cavalryIndicators.map(([id,label,color])=>`<label class="dev-check"><input id="dev-cavalry-${id}" type="checkbox"><span style="color:${color}">${label}</span></label>`).join('')}
@@ -187,7 +202,7 @@ panel.innerHTML=`
       </fieldset>
       <fieldset>
         <legend>Hitbox</legend>
-        <label class="dev-check"><input id="dev-unit-hitboxes" type="checkbox"> Unités · rayons de collision</label>
+        <label class="dev-check"><input id="dev-unit-hitboxes" type="checkbox"> Unités · rayons de collision et dernier recul en rose</label>
         <label class="dev-check"><input id="dev-squad-hitboxes" type="checkbox"> Escouades · emprises au sol</label>
         <label class="dev-check"><input id="dev-relief" type="checkbox"> Relèves · places vacantes et remplaçants</label>
       </fieldset>
@@ -344,7 +359,7 @@ profileForm.addEventListener('submit',event=>{
 
 const combatLog=createCombatLog();
 const refreshCombatLog=attachCombatLog(field('combat-log'),combatLog);
-setCombatObserver((game,event)=>combatLog.record(game,event));
+engine.setCombatObserver((game,event)=>combatLog.record(game,event));
 const value=id=>field(id).value;
 const number=id=>field(id).valueAsNumber;
 const choice=id=>field(id).querySelector('input:checked').value;
@@ -480,7 +495,12 @@ function refresh() {
   options('formation',choicesFor(type,house.specialization==='shieldbearer' && !field('engineer').checked));
   field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[type][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
   field('ai-duel').disabled=!canStartAIDuel();
-  field('training').disabled=!canStartTraining();
+  field('training').disabled=field('trial-a').disabled=field('trial-b').disabled=!canStartTraining();
+  const trial=trialStatus(game,showAllTroops && field('unit-hitboxes').checked);
+  for (const id of ['trial-time','trial-board']) {
+    field(id).hidden=!trial;
+    if (field(id).textContent!==trial) field(id).textContent=trial;
+  }
   field('step').disabled=!solo || session.timeScale!==0 || game.winner!==null;
   field('simulation-time').textContent=game.time.toFixed(2).replace('.',',')+' s';
   field('blue-ai').disabled=field('red-ai').disabled=!solo;
@@ -527,7 +547,10 @@ const actions={
   deploy:()=>deployment(false),
   cooldown:({game})=>resetTowers(game,choice('tower'),'cooldown'),
   owner:({game})=>resetTowers(game,choice('tower'),'owner'),
-  clear:({game})=>clearBoard(game),
+  clear:({game})=>{
+    if (stopTrial(game)) engine.setRetreatExperiment(game,false);
+    return clearBoard(game);
+  },
   order:issueManualOrder
 };
 for (const [action,button] of actionButtons) button.onclick=()=>{
@@ -583,10 +606,9 @@ field('step').onclick=stepPausedSolo;
 const selectedScene=()=>formationScenes[field('scene').selectedIndex];
 field('scene').onchange=()=>{field('scene-hint').textContent=selectedScene().hint;};
 field('scene').onchange();
-field('training').onclick=()=>{
-  const scene=selectedScene();
+function runTraining(scene,setup) {
   startTraining(game=>{
-    placeFormationScene(game,scene);
+    setup(game,scene);
     refresh();
     field('unit-hitboxes').checked=true;
     field('relief').checked=true;
@@ -595,6 +617,17 @@ field('training').onclick=()=>{
     field('status').dataset.error='false';
   });
   refresh();
+}
+field('training').onclick=()=>runTraining(selectedScene(),placeFormationScene);
+const selectedRetreat=()=>retreatScenes[field('retreat-scene').selectedIndex];
+field('retreat-scene').onchange=()=>{field('retreat-hint').textContent=selectedRetreat().hint;};
+field('retreat-scene').onchange();
+for (const [id,enabled] of [['trial-a',false],['trial-b',true]]) field(id).onclick=()=>{
+  runTraining(selectedRetreat(),(game,scene)=>{
+    const observe=trackTrial(game,scene.label,enabled);
+    engine.setRetreatExperiment(game,enabled,observe);
+    placeRetreatScene(game,scene,engine,executeOrder);
+  });
 };
 field('controlled').onchange=()=>{setControlledTeam(Number(choice('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;

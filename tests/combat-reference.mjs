@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
 import {attackScenarios} from './combat-attack.mjs';
 import {defenseScenarios} from './combat-defense.mjs';
+import {developmentOrders,trainingPlacement} from '../dev/admin/training-placement.mjs';
 
 const dist=new URL('../dist/',import.meta.url);
 const source=async name=>(await readFile(new URL(name,dist),'utf8')).replaceAll('\r\n','\n');
@@ -11,13 +12,18 @@ export const dt=.05, seed=42;
 
 // The order handler and step must share the same engine, including its private WeakMaps.
 // Combat and optional movement probes leave the economy and waves unchanged.
-export async function loadEngines({disableBlockProtection=false,observeMovement=code=>code}={}) {
+export async function loadEngines({disableBlockProtection=false,observeMovement=code=>code,transform,training=false}={}) {
   const {createCombatLog}=await import('../dev/admin/combat-log.js');
   const {instrumentCombat}=await import('../dev/admin/combat-instrumentation.mjs');
-  const orders=await source('duel-orders.js');
+  let orders=await source('duel-orders.js');
+  let game=await source('game.js');
+  if (training) {
+    orders=developmentOrders(orders);
+    game=trainingPlacement(game);
+  }
+  if (transform) game=transform(game);
   const specifier=orders.match(/from ['"](\.\/game\.js(?:\?[^'"]+)?)['"]/)?.[1];
   assert.ok(specifier,'Cannot resolve game module used by duel-orders.js');
-  const game=await source('game.js');
   const replace=(code,before,after)=>{
     assert.equal(code.split(before).length,2,`Missing or ambiguous combat probe: ${before}`);
     return code.replace(before,()=>after);
@@ -29,9 +35,9 @@ export async function loadEngines({disableBlockProtection=false,observeMovement=
       'if (melee && protectedUnits.has(target)) amount*=1;')
     : code;
   const observedUrl=moduleUrl(observeMovement(control(instrumentCombat(game,replace))));
-  const plainUrl=disableBlockProtection ? moduleUrl(control(game)) : new URL(specifier,dist);
+  const plainUrl=disableBlockProtection || training || transform ? moduleUrl(control(game)) : null;
   return {
-    plain:{engine:await import(plainUrl),...await import(disableBlockProtection
+    plain:{engine:await import(plainUrl??new URL(specifier,dist)),...await import(plainUrl
       ? moduleUrl(orders.replace(specifier,plainUrl)) : '../dist/duel-orders.js')},
     observed:{engine:await import(observedUrl),createCombatLog,...await import(moduleUrl(orders.replace(specifier,observedUrl)))}
   };

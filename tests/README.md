@@ -259,7 +259,7 @@ Dans cette mesure, les 64 tirs atteignent chacun la cible arrière avant le chan
 
 ### Formations sans recul individuel
 
-Version soumise à Bryan. Les [ouvertures en Assaut](../docs/design/movement-engine-architecture.md#ouvertures-locales-en-assaut) reposent sur les corps, le terrain et les déplacements admis. Le cavalier conserve sa conduite montée. Aucun réglage de dégâts ou de projectile ne change. Les [essais en console](../dev/admin/README.md#essais-de-formations) permettent d’observer le résultat pas à pas. Les réserves [4A, 4B et 5A](../docs/design/tactical-change-reserves.md) restent ouvertes.
+Version validée par Bryan, conservée dans `dc9ae50`. Les [ouvertures en Assaut](../docs/design/movement-engine-architecture.md#ouvertures-locales-en-assaut) reposent sur les corps, le terrain et les déplacements admis. Le cavalier conserve sa conduite montée. Aucun réglage de dégâts ou de projectile ne change. Les [essais en console](../dev/admin/README.md#essais-de-formations) permettent d’observer le résultat pas à pas. Les réserves [4A, 4B et 5A](../docs/design/tactical-change-reserves.md) restent ouvertes.
 
 Depuis la racine du dépôt avec Node 24, sur la carte classique sans vagues, graine de combat 42 et pas de 50 ms pour les comparaisons. Les trois bancs de formations rejouent les deux versions du moteur, ordinaire et instrumentée par le journal de combat. Ils comparent à chaque pas les instantanés invités et les places des escouades. Le premier essai d’une série change la seule formation, à effectif, niveau, spécialisation, posture, objectif et distance initiale au front comparables. Une variante change ensuite une condition annoncée.
 
@@ -363,6 +363,74 @@ La Colonne évacue le passage en 4,95 s. Aucun cavalier ne franchit la ligne de 
 Dans la mêlée dense à 50 ms, le surcoût mesuré atteint 11,2 %. La recherche d’ouvertures prend 0,0446 ms par pas et la séparation passe de 0,0476 à 0,0460 ms. Les 7 358 appels reçoivent au total 634 251 entrées des cellules voisines. Dans le petit combat, l’ajout de vingt soldats éloignés laisse les 3 572 entrées inchangées. Le pas de 200 ms exerce le balayage, qui passe de 0,0231 à 0,0249 ms dans la mêlée dense. À ce pas long, la relève peut bloquer l’accès que l’attaquant gagne à 50 ms. Les temps CPU varient selon la machine et la charge.
 
 La suite complète passe de 695 à 739 tests réussis. La caractérisation face à `dfb8f36` respecte le seuil depuis Z = 45 (dépassement à 6,10 s, infanterie à Z = 23,108). Depuis Z = 49, le dépassement reste hors du seuil historique à 8,05 s et Z = 19,437. Cet écart antérieur est conservé. Un [test invité](breach-contact.test.mjs) compare commande locale, rejeu, instantané filtré, delta et lecture des poses. Dans deux onglets du duel HTTP local, après un ordre invité en Assaut avec 22 fantassins par camp, les deux vues affichaient 14 défenseurs bleus à 1 min 51 s. La signalisation HTTPS publique n’est pas exercée par cet essai.
+
+## Refonte tactique · Étape 7B sur `test7b`
+
+### Expérience de recul individuel
+
+7A reste la référence validée. Le [prototype](../dev/admin/retreat-experiment.mjs) s’active uniquement pour la partie d’essai en solo ou pour une répétition du banc. Le [contrat expérimental](../docs/design/movement-engine-architecture.md#expérience-de-recul-individuel-en-solo) décrit son insertion dans le déplacement commun. La décision appartient à Bryan.
+
+Depuis la racine avec Node 24, lancer les vérifications et les mesures séparément.
+
+```powershell
+node --test tests/retreat-physics.test.mjs tests/retreat-orders.test.mjs tests/retreat-comparison.test.mjs dev/admin/admin.test.mjs
+node tests/retreat-comparison.mjs
+node tests/retreat-comparison.mjs --raw
+node tests/retreat-comparison.mjs --bench
+node --test
+node tests/movement-characterization.mjs
+```
+
+Le [banc](retreat-comparison.mjs) réutilise les [douze situations de la console](../dev/admin/retreat-scenes.js). Il ajoute un ordre pendant le recul et deux retours au poste, soit quinze comparaisons. Chaque situation conserve effectifs, identifiants, ordres, positions et graine de combat 42. Terrain plat, printemps clair, vagues suspendues, pas de 50 ms. Chaque version tourne avec et sans observation. Le témoin sans prototype et la copie désactivée doivent coïncider. Le banc compare les instantanés hôte et invité et les places à chaque pas. Les [tests de la console](../dev/admin/admin.test.mjs) confrontent aussi les poses, les PV et les reculs du terrain d’essai à ceux du banc.
+
+#### Lecture des combats
+
+Observer 20 s à partir de la situation prête. Le chronomètre de la console inclut les 2 s d’installation des piques ou les 7,25 s de préparation des groupes de neuf. Les temps ci-dessous partent de la fin de cette préparation. Le mode `--raw` ajoute les trajectoires et les événements de recul datés à l’heure du moteur. La première entrée mesure le centre d’un rouge vivant à Z ≥ 1, même après un détour. L’entrée centrale exige aussi |X| ≤ 0,58. Compter la chute du garde séparément de ces entrées.
+
+| Situation | Reculs du garde en 7B | Dérive maximale en Z en 7B | Mort du garde, 7A → 7B | Pertes bleues / rouges, 7A → 7B |
+|---|---:|---:|---|---|
+| Défenseur isolé | 3 | 0,766 | 6,35 → 6,45 s | 1 / 0 → 1 / 0 |
+| Appui de face | 0 | 0 | 6,35 → 6,35 s | 1 / 0 → 1 / 0 |
+| Appui de côté | 1 | 0,26 | 6,35 → 6,35 s | 1 / 0 → 1 / 0 |
+| Trois rangs | 0 | 0 | 6,35 → 6,35 s | 1 / 0 → 1 / 0 |
+| Attaque de flanc | 3 | 0,766 | 6,35 → 6,45 s | 1 / 0 → 1 / 0 |
+| Dos au mur | 0 | 0 | 6,35 → 6,35 s | 1 / 0 → 1 / 0 |
+| Pont simulé | 4 | 1,04 | 6,35 → 7,05 s | 1 / 0 → 1 / 0 |
+| Percée vers la réserve | 1 | 0,26 | 10,70 → 10,70 s | 2 / 0 → 2 / 0 |
+| Piques face à la charge | 0 | 0 | Survit aux deux essais | 0 / 3 → 0 / 3 |
+| Contact prolongé | 10 | 2,073 | Survit aux deux essais | 0 / 0 → 0 / 0 |
+| Neuf en Ligne | 1 | 0,26 | 6,10 s → survit | 1 / 2 → 0 / 2 |
+| Neuf en Bloc | 0 | 0 | Survit aux deux essais | 0 / 2 → 0 / 2 |
+
+**Percée.** En visant la réserve à cinq tuiles, les rouges passent à côté du garde à 1,15 s puis atteignent le couloir central à 2,30 s dans les deux versions. La réserve subit ses trois propres reculs à 3,35, 5,45 et 7,55 s au contact direct. Le seul franchissement créé par 7B survient dans le témoin artificiel sans frappe pendant 100 s. Première entrée à 8,95 s, entrée centrale à 12,85 s, déplacement latéral maximal du garde de 1,26 tuile. Dans les autres situations, aucune entrée avant 20 s. Un assaut dont la cible meurt peut s’arrêter à cet endroit.
+
+**Appuis et largeur.** Un camarade à 1,40 tuile bloque le recul en regardant le contact. Tourné de côté, il laisse le garde céder une fois. Le troisième rang ne change ni les pertes ni la survie. Ces appuis sont des escouades individuelles. À l’espacement natif de 1,16 tuile, un corps de diamètre 1,04 peut à lui seul bloquer le pas de 0,26 même de dos. Les piques plantées restent fixes. La charge montée ne compte pas comme pression d’infanterie.
+
+**Formations de neuf.** En Ligne, deux rouges frappent le centre à 0,15 s. En 7B, le pas achevé à 0,25 s permet aux voisins d’intervenir avant la chute du garde. Il finit avec 52 PV, ses voisins avec 8 et 4. La Ligne perd 140 → 116 PV et le dernier rouge tombe à 18,10 → 12,15 s. En Bloc, deux soldats se partagent les coups d’emblée. La perte reste de 108 PV et le dernier rouge tombe à 12,05 s. Ces deux géométries illustrent un avantage défensif local. Elles ne suffisent pas à établir une supériorité générale de la profondeur.
+
+**Ordres et oscillations.** Une inversion est un changement de sens en Z d’au moins 0,05 tuile depuis l’extrême précédent. Aucun va-et-vient répété pendant la pression. En 7B, la Ligne a une inversion au retour. Un ralliement à Z = 6 après 0,20 s interrompt le recul à 0,19 et provoque une inversion. Le garde reçoit l’ordre mais meurt bloqué dans les deux versions. Le [témoin des marches liées](retreat-orders.test.mjs) vérifie séparément une arrivée après fin du contact. Dans les deux essais prolongés supplémentaires, le banc enlève les attaquants à 20 s et suit dix secondes de retour, sans compter ce retrait comme une perte. Le garde déployé et celui arrivé par ordre reviennent dans la tolérance de 0,06 tuile à 21,30 s en 7B. Leurs postes restent inchangés en 7A.
+
+#### Coût de 7B
+
+Trois exécutions de `node tests/retreat-comparison.mjs --bench` sous Node 24.22.3. Chaque exécution alterne les trois versions, avec douze répétitions de chauffe et neuf chronométrées par version. Chaque répétition mesure cent pas de 50 ms de simulation, hors placement, journal, rendu et réseau. Le tableau donne la médiane des trois médianes en millisecondes par pas.
+
+| Combat | 7A | Prototype désactivé | 7B | Écart 7B − 7A |
+|---|---:|---:|---:|---:|
+| Deux contre un | 0,011098 | 0,011616 | 0,013654 | +0,002556 ms (+23,0 %) |
+| 216 fantassins | 0,563591 | 0,571716 | 0,585837 | +0,022246 ms (+3,9 %) |
+
+Sur le petit combat, les médianes vont de 0,011063 à 0,011573 ms en 7A et de 0,013407 à 0,014727 ms en 7B. Dans la mêlée dense, les intervalles se chevauchent (0,538164 à 0,587598 ms et 0,577415 à 0,589015 ms). L’état final des 216 fantassins est identique entre les variantes. Ce cas renseigne sur le coût des vérifications dans des rangs serrés. Il ne chiffre pas un pic de reculs simultanés. Les [consignes de reprise](../docs/design/reprise-7b.md) précisent les contrôles déjà effectués.
+
+#### Lecture par le joueur
+
+Rejouer les [situations en solo](../dev/admin/README.md#recul-individuel) sans les repères puis avec eux. Noter une réponse par situation avant de consulter les résultats. Un point par prédiction correcte sur les quatre suivantes.
+
+- Entre les deux orientations du second bleu, laquelle laisse reculer le garde ?
+- Le garde dos au mur va-t-il céder ?
+- L’entrée vers la réserve est-elle avancée par le recul ?
+- En Ligne, qui reçoit les coups après le premier cycle ?
+
+Comparer les deux scores sur quatre et relever les confusions entre recul, contournement, relève et retour au poste. Aucun score humain n’a été recueilli à ce stade. Une annotation lisible dans la console ne garantit pas la compréhension en partie normale.
 
 ## Recette du système tactique
 

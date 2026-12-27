@@ -1,6 +1,7 @@
 import {reliefMarkers, troops} from '../../dist/game.js';
 import {cavalryDebugVisible, drawCavalryDebug} from './cavalry-debug.js';
 import {drawCombatZones} from './combat-zones.js';
+import {drawRetreat} from './retreat-view.js';
 
 let showUnits=false, showSquads=false, showRelief=false, showCover=false, showRange=false;
 
@@ -44,6 +45,7 @@ function drawHitboxes(context,overlay,canvas,view,game,side,preview) {
   context.clearRect(0,0,width,height);
   if (showCover || showRange) drawCombatZones(context,view,game,scale,showCover,showRange);
   if (showRelief) drawRelief(context,view,game,side,preview?.showAllTroops,scale);
+  if (showUnits && preview?.showAllTroops) drawRetreat(context,view,game,scale,stroke);
   if (!showUnits && !showSquads && !cavalryDebugVisible()) return;
 
   // The battlefield camera is orthographic. Three projected points map the ground plane.

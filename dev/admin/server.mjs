@@ -4,6 +4,8 @@ import {pathToFileURL} from 'node:url';
 import {serveAsset, serveGame} from '../../server.mjs';
 import {DAY_MINUTES_PER_SECOND} from '../../dist/day-night.js';
 import {instrumentCombat} from './combat-instrumentation.mjs';
+import {developmentOrders,trainingPlacement} from './training-placement.mjs';
+import {withRetreat} from './retreat-experiment.mjs';
 
 const clientFiles=new Map([
   ['training-ground.js','text/javascript'],
@@ -11,6 +13,8 @@ const clientFiles=new Map([
   ['panel.css','text/css'],
   ['actions.js','text/javascript'],
   ['formation-scenes.js','text/javascript'],
+  ['retreat-scenes.js','text/javascript'],
+  ['retreat-view.js','text/javascript'],
   ['hitboxes.js','text/javascript'],
   ['combat-zones.js','text/javascript'],
   ['cavalry-debug.js','text/javascript'],
@@ -78,30 +82,12 @@ function developmentTerrain(source) {
   return "import {DEFAULT_MAP_SEED,distanceFromClearing} from '/dev/admin/training-ground.js';\n"+source;
 }
 
-function developmentOrders(source) {
-  // Only player orders on a solo board get the extra area. Never trust a
-  // flag on the incoming command, or change automatic AI deployments.
-  return replaceRequired(source,'true,{formation,spawn,engineer}]',
-    'true,{formation,spawn,engineer,devFreePlacement:game.devFreePlacement}]');
-}
-
 export function developmentGame(source) {
-  source=source.replaceAll('\r\n','\n');
+  source=withRetreat(trainingPlacement(source.replaceAll('\r\n','\n')));
   for (const [before,after] of [
     ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
     ['  else spawnWave(s);\n  return s;', '  return s;'],
     ['  advanceWeather(s,time);',`  ${frozenDay('s','time')}\n  advanceWeather(s,time);`],
-    [`if (!openGround(team,x,z,s)) return null;`,
-      `if (options.devFreePlacement
-      ? !onField(s,x,z) || insideCastle(s,x,z,0) || terrainBlocked(s,x,z,0)
-      : !openGround(team,x,z,s)) return null;`],
-    ['const {halfWidth,halfDepth}=battlefieldBounds(s.map), line=deploymentLine(s);',
-      `const freeArea=!tower && options.devFreePlacement;
-  const {halfWidth,halfDepth}=freeArea ? movementBounds(s.map) : battlefieldBounds(s.map);
-  const line=freeArea ? -halfDepth : deploymentLine(s);`],
-    ['clamp(Math.abs(z),line+radius+rowMargin', 'clamp(z*side,line+radius+rowMargin'],
-    ['if (!onBattlefield(s.map,px,pz,radius) || !clearPlacement(s,px,pz,radius)',
-      'if ((!freeArea && !onBattlefield(s.map,px,pz,radius)) || !clearPlacement(s,px,pz,radius)'],
     ['house.level>0 && s.recruitPoints[team]+timeTolerance>=squadCost(type,house)', 'house.level>0 && (s.devUnlimited?.[team] || s.recruitPoints[team]+timeTolerance>=squadCost(type,house))'],
     ['else s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));', 'else if (!s.devUnlimited?.[team]) s.recruitPoints[team]=Math.max(0,s.recruitPoints[team]-squadCost(type,house));'],
     ['s.recruitPoints[team]+=dt*RECRUIT_RATE;', 's.recruitPoints[team]+=dt*RECRUIT_RATE*(s.devPointMultiplier??1);'],

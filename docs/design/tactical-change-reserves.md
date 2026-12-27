@@ -2,7 +2,7 @@
 
 ## Reprise rapide
 
-**Étapes 4 et 5 validées avec réserves. Étape 6 validée. Étape 7A soumise à la revue de Bryan.** Les pistes ci-dessous restent à discuter avec lui. La validation d’une étape laisse ses réserves ouvertes jusqu’à une nouvelle décision explicite.
+**Étapes 4 et 5 validées avec réserves. Étapes 6 et 7A validées. Expérience 7B autorisée, décision en attente.** Les pistes ci-dessous restent à discuter avec Bryan. La validation d’une étape laisse ses réserves ouvertes jusqu’à une nouvelle décision explicite.
 
 | Étape | État | Sujet à reprendre |
 | --- | --- | --- |
@@ -13,9 +13,10 @@
 | 4 · Commandement | Validée avec réserves | [4A · Commandes](#4a--commandes) et [4B · Réactions](#4b--réactions) |
 | 5 · Relèves | Validée avec réserves | [5A · Bloc et Ligne en mêlée](#5a--bloc-et-ligne-en-mêlée) |
 | 6 · Couverture des boucliers | Validée | [Recette de l’étape 6](../../tests/README.md#couverture-des-boucliers) |
-| 7A · Formations sans recul | En attente de décision | [Résultats et référence](../../tests/README.md#formations-sans-recul-individuel) |
+| 7A · Formations sans recul | Validée | [Résultats et référence](../../tests/README.md#formations-sans-recul-individuel) et [observations différées](#revue-de-la-version-sans-recul) |
+| 7B · Recul individuel | Expérience en attente de décision | [Comparaison](../../tests/README.md#expérience-de-recul-individuel) et [essais en solo](../../dev/admin/README.md#recul-individuel) |
 
-**Branche.** Bryan demande expressément de travailler sur `tactical-change` jusqu’à la fin du plan, y compris pour la console. Cette exception remplace la branche `jib` indiquée dans les consignes locales. Vérifier `git status --short --branch` avant toute modification. À la rédaction, le travail des étapes précédentes comprend des fichiers modifiés et non suivis. Utiliser le même dossier de travail. Une copie du seul commit `baf6777` ne contient pas ces changements.
+**Branches.** La référence 7A est `dc9ae50` sur `tactical-change`. Après l’interruption, Bryan a demandé de conserver l’expérience et son [document de reprise](reprise-7b.md) dans un commit sur une nouvelle branche `test7b` et de la pousser. Cette autorisation concerne cette sauvegarde. Ne pas fusionner dans `tactical-change` ni basculer sur `jib`. Vérifier `git status --short --branch` et préserver le travail local avant toute intervention.
 
 **Références.** Le [plan de refonte du combat tactique](https://chatgpt.com/space/page_5732853ccd5c8191b8ab1da59c62baef) définit l’ordre des étapes. Le [contrat du moteur](movement-engine-architecture.md) décrit le comportement en place. Lire la section concernée et les [recettes de test](../../tests/README.md) avant de proposer un changement. Avancer une étape à la fois et soumettre les décisions de conception à Bryan.
 
@@ -87,4 +88,6 @@ Pour la reprise, lire le [contrat des boucliers](movement-engine-architecture.md
 
 ## Revue de la version sans recul
 
-Bryan a demandé la réalisation de 7A. Les comparaisons de la Ligne et du Bloc éclairent les observations 4B et 5A. Les commandes de posture, les réactions propres à Engager et la résolution des relèves restent inchangées. Les trois réserves restent ouvertes. Repartir des [essais de formations](../../dev/admin/README.md#essais-de-formations) et du [contrat des ouvertures](movement-engine-architecture.md#ouvertures-locales-en-assaut). Attendre l’accord explicite de Bryan avant toute expérience de recul individuel. L’étape 7 reste à valider.
+Bryan a validé 7A et signalé des comportements qui dépendent de la situation. Il souhaite les reprendre au cas par cas après la refonte. Les cas précis restent à décrire avec lui. Les comparaisons de la Ligne et du Bloc éclairent les observations 4B et 5A. Les trois réserves 4A, 4B et 5A restent ouvertes. Repartir des [essais de formations](../../dev/admin/README.md#essais-de-formations) et du [contrat des ouvertures](movement-engine-architecture.md#ouvertures-locales-en-assaut).
+
+Bryan a autorisé l’expérience 7B. Le jeu reste en 7A pendant la revue. Décider ensemble si le recul apporte un choix tactique compréhensible, préserve les ordres et garde un coût acceptable. En cas de décision défavorable, retirer le prototype avant de valider l’étape 7.
