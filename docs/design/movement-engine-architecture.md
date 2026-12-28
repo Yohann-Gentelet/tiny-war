@@ -11,7 +11,7 @@ Ce document décrit les contrats du moteur de Tiny War issus du chantier de cons
 | Types, rôles et plafonds | `game.js` fournit les statistiques de base et par niveau. `specializations.js` fournit les statistiques effectives, les cibles d’escorte ou de manœuvre et les interruptions de rôle. `fight` combine vitesse effective, plafond d’escorte, coefficient de formation et cadence de bataillon applicable. [`troops`](../../dist/game.js) · [Rôles](../../dist/specializations.js) |
 | Formations et places | `formations.js` définit compatibilité, rigidité, rythme, géométrie des places et affectation. `game.js` gère les identités de rang, l’ancre, la rotation, les cibles effectives et la cohésion. En marche de Colonne, `column-path.js` échantillonne une trace bornée et propose des places dans les virages. [Patrons](../../dist/formations.js) · [`orderedSlot`](../../dist/game.js) · [Trace](../../dist/column-path.js) |
 | Navigation et passages | `allied-passage.js` choisit les détours de formation, les offsets de serpentin ou le guidage local et la récupération après passage. Dans `game.js`, `moveTroop` choisit le détour local, prend en compte la portée et compose le vecteur guidé lorsque la situation autorise le guidage de foule. [`updateAlliedPassages`](../../dist/allied-passage.js) · [`moveTroop`](../../dist/game.js) |
-| Locomotion et résolution physique | L’infanterie et les archers utilisent le déplacement direct. `mounted-motion.js` intègre la cavalerie par sous-pas. `game.js` valide les propositions, résout les contacts, projette sur le terrain, calcule la propulsion retenue et l’utilise pour la charge. [Intégrateur](../../dist/mounted-motion.js) · [`stopBlockedRanks`, `sweepMountedContacts`](../../dist/game.js) · [`separateUnits`](../../dist/game.js) |
+| Locomotion et résolution physique | L’infanterie et les archers à pied utilisent le déplacement direct. `mounted-motion.js` intègre la cavalerie et les archers montés par sous-pas. `game.js` valide les propositions, résout les contacts, projette sur le terrain, calcule la propulsion retenue et l’utilise pour la charge. [Intégrateur](../../dist/mounted-motion.js) · [`stopBlockedRanks`, `sweepMountedContacts`](../../dist/game.js) · [`separateUnits`](../../dist/game.js) |
 | Vue invitée et observation | `snapshot` publie l’état autorisé par `teamView`, qui filtre les nouveaux déploiements adverses pendant la préparation. `guest-playback.js` interpole les poses par identifiant et les caps par le plus court angle, puis repart d’un nouvel instantané à chaque transition de phase. La console et le banc insèrent leurs observations dans des copies instrumentées. [`snapshot`](../../dist/game.js) · [Interpolation](../../dist/guest-playback.js) · [`developmentGame`](../../dev/admin/server.mjs) |
 
 ## Cycle de déplacement d’une unité
@@ -26,11 +26,23 @@ Ce document décrit les contrats du moteur de Tiny War issus du chantier de cons
 
 ### Placement en préparation
 
+Pour tous les types, le joueur pose une escouade immobile, au camp ou à une tour. Dans [`duel-orders.js`](../../dist/duel-orders.js), `previewPlayerDeployment` et l’ordre `deploy` utilisent `playerDeploymentArgs`. L’hôte impose la tenue de position sans accepter de posture ni de destination du client. L’ancienne exception des archers à pied conservée dans `ca0cb82` est supprimée. Le port d’un arc ne change pas la commande de placement.
+
+En bataille, le joueur sélectionne l’escouade puis clique sur un ennemi visible (`attack`), ou fait glisser l’escouade sur lui (`redirect`). La défense à portée, les ordres automatiques de l’IA et les vagues de milice restent gérés par le moteur. [Tests du déploiement joueur](../../test/match-phases.test.js) · [Ciblage monté](../../test/horse-archer.test.js)
+
 `moveStagedSquads` applique une translation commune aux nouvelles escouades sélectionnées et à leurs alliées liées. L’aperçu et l’ordre utilisent la même validation d’emprise dans la zone de déploiement d’origine. Un refus conserve toutes les poses. La reformation et la fusion utilisent les patrons et l’affectation des rangs existants pour poser les unités directement. Ces modifications conservent les identifiants des unités et se terminent pendant la préparation. [Placement et formations](../../dist/game.js)
 
 ### De la formation à la conduite
 
+L’ordre `splitSquad` valide les effectifs par type et spécialisation, puis les emprises des deux groupes. L’escouade mère garde son identifiant, ses ordres et son Link. Elle adopte Free si sa formation n’est plus compatible. Le détachement reçoit un identifiant indépendant et la formation Free. En bataille, les rangs et le ralliement font converger les unités depuis leur pose courante. En préparation, le placement réutilise les règles de la zone d’origine.
+
 Les places nominales sont relatives à l’ancre et sont associées aux membres par leur identifiant. `orderedSlot` résout leur position sur le terrain à partir du patron orienté ou de la trace de Colonne active. Le consommateur tient aussi compte des offsets de serpentin, des cibles de passage ou de récupération applicables et des limites du terrain. Le suivi d’un rang en rotation mesure le déplacement de sa place sur le pas lorsque l’affectation, le patron et la trace concordent. Les autres cas utilisent la vitesse d’ancre disponible. À la fin effective d’un ralliement, l’ancre peut avoir parcouru une distance pendant le pas tout en transmettant une vitesse terminale nulle. [`advanceAnchor`](../../dist/game.js) · [`orderedSlot`, `command`](../../dist/game.js)
+
+Pour Circle, [`circlePassages`](../../dist/allied-passage.js) utilise les cibles de passage pour écarter temporairement un arc de chaque anneau dans la direction du passage allié. Les places nominales restent affectées. La fin du passage, un combat, un changement d’ordre ou un blocage rendent la main au suivi normal des rangs. Dans [game.js](../../dist/game.js), `yieldToRanks` respecte le centre libre d’un cercle immobile et `updateSquads` oriente les membres hors combat selon leur position finale par rapport à l’ancre.
+
+Avant la recherche de passages, `followCircles` mémorise les positions relatives des alliés abrités hors combat. Le suivi emprunte les cibles de passage et le plafond d’allure commun. Les cibles sont calculées après l’avancée des ancres pour que l’ordre de déploiement n’influe pas sur la marche. Les unités conservent leur locomotion et leurs contraintes de contact. Un ordre indépendant reste prioritaire. Le suivi ne modifie pas les liens de bataillon et reste local à la simulation hôte.
+
+En bataille, une reformation montée se termine quand la place et le cap de formation de chaque cavalier sont atteints. Sur des rangs fixes, les cavaliers rejoignent d’abord leurs places puis utilisent le pivot monté commun. Une fois dans la tolérance angulaire, le cap reste stable. Passer en Libre libère les places et conserve les caps individuels. [Reformation et suivi des rangs](../../dist/game.js)
 
 ### De la conduite à la locomotion
 
@@ -63,10 +75,18 @@ Sur les cartes générées, le contour de déplacement inclut le terrain découv
 
 | Besoin | Point d’extension existant |
 |---|---|
-| Type utilisant une locomotion existante | Catalogue `troops`, progression `upgrades` et statistiques dérivées dans `game.js`. Le chemin direct couvre les unités autres que `cavalry`. |
+| Type utilisant une locomotion existante | Catalogue `troops`, progression `upgrades` et statistiques dérivées dans `game.js`. `isMounted` sélectionne le chemin monté de la cavalerie et de l’archer monté. |
 | Forme, espacement, compatibilité ou cadence de rang | Catalogue et fonctions de patron dans `formations.js`. Les ordres et états de rang restent traités par `game.js`. Une nouvelle règle de trace ou de passage relève du module qui en est propriétaire. |
 | Aptitude modifiant vitesse, portée, mobilité, escorte ou cible de manœuvre | Fonctions de rôle de `specializations.js`, consultées par `fight`. Le rôle fournit les paramètres, une cible ou une interruption au moteur. |
-| Cinématique individuelle distincte | L’implémentation actuelle sélectionne le chemin monté par des tests explicites sur `type==='cavalry'`. Ajouter une deuxième cinématique ou partager le chemin monté avec un nouveau type demande une décision explicite dans le moteur commun, avec traitement de l’intégration, du balayage, de l’interruption et du bilan. |
+| Cinématique individuelle distincte | Étendre `isMounted` engage l’intégration, le balayage, les interruptions et le bilan de mouvement existants. La charge garde ses propres conditions d’éligibilité. |
+
+### Archer monté
+
+La carte **Horse Archer** s’ouvre avec **6** et suit le placement commun. L’unité utilise Free, Line, Column et Skein, les formations de la cavalerie. Link impose l’allure commune. Merge combine les escouades de même type et de même posture. Split conserve l’identité et les propriétés de chaque cavalier. Les statistiques réglables et leurs gains par niveau se trouvent dans `horseArcher` et `upgrades`. [Compatibilités](../../dist/formations.js) · [Règles](../../dist/game.js)
+
+Le choix de cible utilise la visibilité, les priorités d’ordre et les bonus de hauteur des archers. Un ordre de marche ou de formation pilote toujours la monture pendant le tir. En engagement libre, un archer monté en avance cherche à remettre de la distance quand une cible approche. Son déplacement d’évitement suit les mêmes contraintes de terrain, d’accélération et de braquage. [`command`, `moveTroop`](../../dist/game.js) · [`roleMoveTarget`](../../dist/specializations.js)
+
+L’hôte publie le cap de visée et les temps de bandage et de lâcher pour animer le buste et la corde indépendamment de la foulée. La flèche reprend la trajectoire, le temps de vol, l’interception et la résolution de l’archerie existante. La précision diminue avec la vitesse motrice retenue. [Combat](../../dist/game.js) · [Rendu](../../dist/art.js)
 
 **Mécanismes à réutiliser.** La nouvelle unité passe par les mêmes entrées d’ordre, le choix de cible et de portée, les détours et le guidage éligible, l’affectation et le suivi de rang, les validations du terrain et des contacts, la séparation, le bilan de propulsion et la publication d’instantanés. Ces responsabilités restent dans leurs composants respectifs. Le rendu et les capacités d’unité consomment les résultats du moteur.
 

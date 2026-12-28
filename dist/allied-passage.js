@@ -1,4 +1,4 @@
-import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=catapult3';
+import {assignSlots, formationSlots, isCrowdFormation} from './formations.js?v=horse-archer1';
 
 const searchAt=new WeakMap();
 const softPassages=new WeakMap();
@@ -263,9 +263,94 @@ function followDetour(plan,mover,blocker,time) {
   }
 }
 
+// Spread only the arc facing the crossing. Every ring opens along the same
+// ray. The original ranks stay assigned and become the targets on closure.
+function openCircle(ring,gate,{rankPosition,fits}) {
+  const {squad}=ring, targets=new Map();
+  for (const [i,unit] of ring.members.entries()) {
+    if (!unit) continue;
+    const rank=rankPosition(squad,i);
+    const x=rank.x-squad.x, z=rank.z-squad.z;
+    const angle=Math.atan2(x*gate.dz-z*gate.dx,x*gate.dx+z*gate.dz);
+    const radius=Math.hypot(x,z);
+    const span=Math.min(Math.PI/2,5/radius);
+    if (Math.abs(angle)>=span) continue;
+    const weight=1-Math.abs(angle)/span;
+    const shift=weight*gate.width;
+    const turn=angle+(angle<0 ? -1 : 1)*shift/(radius+shift);
+    const side=(radius+shift)*Math.sin(turn), along=(radius+shift)*Math.cos(turn);
+    const point={x:squad.x+along*gate.dx+side*gate.dz,z:squad.z+along*gate.dz-side*gate.dx};
+    if (!fits(rank,point,ring.radius)) return false;
+    targets.set(unit.id,point);
+  }
+  ring.passageTargets=targets;
+  return true;
+}
+
+function circlePassages(game,groups,options) {
+  for (const ring of groups) {
+    const {squad,state}=ring;
+    if (squad.formation!=='circle' || squad.ids.length<3 || ring.passageTargets || state.passage || ring.converging) {
+      delete state.gate;
+      continue;
+    }
+    const radii=squad.slots.map(([x,z])=>Math.hypot(x,z));
+    const inner=Math.min(...radii), outer=Math.max(...radii);
+    const distance=p=>Math.hypot(p.x-squad.x,p.z-squad.z);
+    let active=false;
+    for (const mover of groups) {
+      if (mover===ring || mover.squad.team!==squad.team || !mover.goal || mover.state.passage
+        || mover.passageTargets || mover.converging || mover.squad.formation==='circle') continue;
+      const clearance=ring.radius+mover.radius;
+      const entering=distance(mover.goal)<inner-clearance;
+      // Only a departure from the interior may pause a marching Circle.
+      // Its normal anchor resumes once the last ally is clear.
+      if (ring.goal && entering) continue;
+      const continuing=state.gate?.id===mover.squad.id && state.gate.slots===squad.slots
+        && !goalChanged(mover.goal,state.gate.goal);
+      const members=mover.members.filter(Boolean);
+      if (!entering && !continuing && distance(mover.center)>=inner) continue;
+      const remaining=Math.max(...members.map(unit=>entering
+        ? distance(unit)-inner+clearance : outer+clearance-distance(unit)));
+      if (remaining<=.01 || !members.some(unit=>distance(unit)<outer+clearance+LOOK_AHEAD)
+        || !options.mayPass(ring) || !options.mayPass(mover)) continue;
+      let gate=state.gate;
+      if (!continuing) {
+        const from=entering ? mover.center : mover.goal, length=distance(from);
+        if (length<.01) continue;
+        gate={id:mover.squad.id,goal:{...mover.goal},slots:squad.slots,width:clearance+.8,
+          dx:(from.x-squad.x)/length,dz:(from.z-squad.z)/length,best:Infinity};
+      }
+      if (remaining<gate.best-.04) {
+        gate.best=remaining;
+        gate.progressAt=game.time;
+      }
+      // If the center is full, close and leave the original rally in charge.
+      if (game.time-gate.progressAt>STALL_TIME) { active=true; continue; }
+      if (!openCircle(ring,gate,options)) continue;
+      state.gate=gate;
+      active=true;
+      mover.state.crossingCircle=true;
+      mover.passageTargets=new Map();
+      mover.passageMoving=true;
+      for (const unit of members) {
+        const x=unit.x-squad.x, z=unit.z-squad.z;
+        const side=x*gate.dz-z*gate.dx, along=x*gate.dx+z*gate.dz;
+        const approach=entering ? outer+clearance : inner-clearance;
+        const align=Math.abs(side)>.65 && (entering ? along>outer : along<inner);
+        const target=align ? {x:squad.x+approach*gate.dx,z:squad.z+approach*gate.dz} : mover.goal;
+        mover.passageTargets.set(unit.id,target);
+      }
+      break;
+    }
+    if (!active) delete state.gate;
+  }
+}
+
 // Plans are transient and authoritative. Only unit positions and ordinary ranks enter snapshots.
 export function updateAlliedPassages(game,groups,bySquad,options) {
   const {mayPass}=options;
+  circlePassages(game,groups,options);
   for (const group of groups) {
     const plan=group.state.passage;
     if (plan) {

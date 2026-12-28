@@ -265,6 +265,7 @@ test('instant generation uses the normal formation and does not spend the origin
   assert.ok(deploySquad(game,0,placement,true).ok);
   const squad=game.squads.at(-1), units=game.units.filter(unit=>unit.squad===squad.id);
   assert.equal(squad.formation,'line');
+  assert.ok(squad.hold && units.every(unit=>unit.hold && unit.order===undefined));
   assert.equal(units.length,squadSize(type,4));
   assert.ok(units.every(unit=>unit.level===4 && unit.role==='pikeman'));
   assert.deepEqual(house.stock,reserve);
@@ -356,7 +357,8 @@ test('cavalry debug shows curved movement and allows short pivots before stabili
     `from '${name.startsWith('mounted-motion.js') ? motionUrl : new URL(name,base).href}'`));
   const engine=await import(gameUrl), plain=await import('../../dist/game.js');
   const {setCavalryDebug,drawCavalryDebug}=await import(moduleUrl(
-    debugReply.body.replace('../../dist/game.js',gameUrl)));
+    debugReply.body.replace(/from '\.\.\/\.\.\/dist\/([^']+)'/g,(_,name)=>
+      `from '${name==='game.js' ? gameUrl : new URL(name,base).href}'`)));
   setCavalryDebug({trail:true,target:true,velocity:true,turn:true});
   t.after(()=>setCavalryDebug({}));
   const matches=[engine,plain].map(api=>{
