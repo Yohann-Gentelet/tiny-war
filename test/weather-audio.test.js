@@ -272,6 +272,32 @@ test('calm river ambience follows the channel and uses the sound controls',()=>{
   assert.ok(rms>.04 && rms<.12);
 });
 
+test('village walkers replace military footsteps with quieter cloth takes on the movement channel',()=>{
+  function walk(type,village) {
+    const {audio,sources,gains}=audioScene();
+    audio.setActive(true);
+    audio.setListener({x:0,z:0},1,4,[]);
+    const unit={id:1,type,hp:1,x:0,z:0};
+    for (let i=0;i<=80;i++) {
+      unit.z=i*.03;
+      audio.updateBattleAudio({time:i/20,units:[unit]},()=> 'earth',village);
+    }
+    const steps=sources.slice(3);
+    assert.ok(steps.length>=2);
+    assert.ok(steps.every(s=>s.output.output.output.gain===gains[5]));
+    return steps;
+  }
+  const boots=walk('soldier',false);
+  for (const type of ['soldier','archer']) {
+    const steps=walk(type,true);
+    assert.equal(steps.length,boots.length);
+    for (const [i,step] of steps.entries()) {
+      assert.equal(step.buffer.duration,recordings.villageStep[0].length/24000);
+      assert.ok(step.output.gain.value<boots[i].output.gain.value);
+    }
+  }
+});
+
 test('moving infantry and cavalry sound different, with louder steps near the camera',()=>{
   function march(type,zoom,focusX=0,side=1,speed=type==='cavalry' ? 3.8 : 1.9) {
     const {audio,context,sources,gains,pans}=audioScene();

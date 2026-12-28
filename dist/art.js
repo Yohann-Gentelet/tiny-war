@@ -1,16 +1,19 @@
 import * as T from './three.module.min.js';
 import {sunPosition} from './day-night.js?v=seasons4';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {PIKE_SETUP, specializedTroopStats} from './specializations.js?v=catapult3';
-import {W,H,castleZ,deploymentLine,laneEdge,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=match-ready1';
+import {PIKE_SETUP, specializedTroopStats} from './specializations.js?v=horse-archer1';
+import {W,H,castleZ,deploymentLine,matchTime,TOWER_CAPTURE_TIME,TOWER_COOLDOWN,towersUnlocked,orderTrajectories,pathToOrder,rallySquadKey,sameTroopGroup,troops} from './game.js?v=horse-archer1';
 import {battlefieldElevation,battlefieldOutline,battlefieldSize,castleScale,elevationPace,forestFringe,forestTrees,landform,MAX_TERRAIN_HEIGHT,movementMargin,perimeterDistances,perlin,rotateBattlefieldPoint,towerBuildingX,towerScale,vegetationCover} from './terrain.js?v=forest-zones1';
 import {onRiverbed,riverbedHeight} from './rivers.js?v=outer-relief1';
 import {riverFlowAttributes} from './river-flow.js?v=channel-flow1';
 import {snowCoverAt} from './weather.js?v=storm-forecast1';
-import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=wind-waves1';
+import {battlefieldWindGLSL,createLightningTimeline,createWeatherBlend,overcastGLSL} from './weather-art.js?v=horse-archer1';
 import {createPrecipitation} from './precipitation.js?v=forest-zones1';
 import {riversideFlowers,wildflowerMix,wildflowerShapes} from './wildflowers.js?v=riverbanks1';
 import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from './catapult.js?v=forest-zones1';
+import {isSiege,ramCycle,ramWheelRadius} from './siege.js?v=battering-ram1';
+import {hasBow,isMounted,mountedBowDrawTime} from './troop-types.js?v=horse-archer1';
+import {angleDifference} from './mounted-motion.js?v=movement2';
 import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=forest-zones1';
 import {buildVillageArchitecture} from './village-architecture.js?v=forest-zones1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from './map-camera.js?v=village-camera1';
@@ -153,11 +156,13 @@ function overviewTroopGeometry(team,type,militia,villager,cargo) {
     part(box,facePaint,0,1.02,0,.41,.42,.41);
     part(box,cloth,0,1.23,-.025,.47,.19,.49);
     villageCargo(part,cargo);
-  } else if (type==='cavalry') {
+  } else if (isMounted(type)) {
     part(simplifiedHorseBody,horsePaint,0,.60,0,.42,.55,.80);
     part(box,horsePaint,0,.97,.55,.41,.62,.56);
     part(box,paint,0,1.10,-.18,.59,.63,.54);
-    part(box,knightSteel,0,1.61,-.19,.47,.45,.44);
+    const bowman=hasBow(type);
+    part(box,bowman ? paint : knightSteel,0,1.61,-.19,.47,.45,.44);
+    if (bowman) part(bow,timberPaint,.38,1.29,-.06,.9,.82,.9);
   } else {
     part(box,paint,0,.54,0,.56,.91,.49);
     if (type==='archer') {
@@ -175,7 +180,7 @@ function overviewTroopGeometry(team,type,militia,villager,cargo) {
   return geometry;
 }
 
-function troopModel(team,type,role,villager,cargo) {
+function troopModel(team,type,role,villager,cargo,riding=false) {
   const figure = new T.Group();
   const paint=role==='militia' ? militiaPaint[team] : soldierPaint[team];
   function part(geometry, x, y, z, width, height, depth, material=paint, parent=figure) {
@@ -194,10 +199,11 @@ function troopModel(team,type,role,villager,cargo) {
     return pivot;
   }
   if (type==='catapult') return {figure,rig:catapultRig(team,part,joint)};
-  if (type === 'cavalry') {
+  if (type==='batteringRam') return {figure,rig:batteringRamRig(team,part,joint)};
+  if (isMounted(type)) {
     const legs=[];
     const head=joint(0,.82,.32), tail=joint(0,.60,-.65);
-    const rider=joint(0,.93,-.18), weapon=joint(.32,1.25,-.18,rider);
+    const rider=joint(0,.93,-.18);
     for (const side of [-1,1]) {
       for (const z of [-.40,.38]) {
         const x=side*.23;
@@ -219,6 +225,15 @@ function troopModel(team,type,role,villager,cargo) {
     part(horseBody,0,1.15,.397,.106,.37,.13,manePaint,head).rotation.x=.38;
     part(horseBody,0,.47,-.74,.11,.38,.16,manePaint,tail).rotation.x=-.40;
 
+    if (hasBow(type)) {
+      const {figure:bowman,rig:bowRig}=troopModel(team,'archer',undefined,undefined,undefined,true);
+      bowman.scale.setScalar(.85);
+      bowman.position.y=-.19;
+      rider.add(bowman);
+      return {figure,rig:{legs,head,tail,rider,bowRig}};
+    }
+
+    const weapon=joint(.32,1.25,-.18,rider);
     part(tunic,0,1.13,-.18,.52,.49,.43,paint,rider);
     part(shoulderPlate,0,1.35,-.18,.61,.18,.44,knightSteel,rider);
     part(box,-.24,1.20,-.05,.15,.18,.28,knightSteel,rider).rotation.x=-.24;
@@ -245,7 +260,7 @@ function troopModel(team,type,role,villager,cargo) {
   const left=joint(-.27,.63,0,torso), right=joint(.27,.63,0,torso);
   const rig={torso,head,left,right,feet:[]};
   const archer=type==='archer', lightBoots=archer || role==='militia' || villager;
-  for (const side of [-1,1]) {
+  if (!riding) for (const side of [-1,1]) {
     const x=side*(lightBoots ? .14 : .15);
     const foot=joint(x,0,0);
     if (lightBoots) part(box,x,.12,.08,.23,.23,.31,knightDark,foot);
@@ -350,6 +365,30 @@ function troopModel(team,type,role,villager,cargo) {
   return {figure,rig};
 }
 
+function siegeWheel(part,joint,side,x,z,radius) {
+  const wheel=joint(side*x,radius,z);
+  part(wheelShape,side*x,radius,z,.18,radius,radius,knightDark,wheel);
+  part(wheelShape,side*(x+.094),radius,z,.025,radius*.84,radius*.84,timberPaint,wheel);
+  part(wheelShape,side*(x+.123),radius,z,.08,radius*.27,radius*.27,metalPaint,wheel);
+  for (let spoke=0;spoke<4;spoke++) {
+    part(box,side*(x+.114),radius,z,.033,radius*1.58,.056,ropePaint,wheel).rotation.x=spoke*Math.PI/4;
+  }
+  return wheel;
+}
+
+function siegeCrew(team,joint) {
+  const pivot=joint(0,0,0);
+  const {figure,rig}=troopModel(team,'soldier','siegeCrew');
+  pivot.add(figure);
+  figure.scale.setScalar(.78);
+  return {pivot,figure,rig};
+}
+
+function poseSiegeCrew(rig,pose,unit,gait,offset,reducedMotion) {
+  poseFootTroop(rig,{gait:reducedMotion ? 0 : gait,phase:pose.phase+offset,
+    idle:0,strike:0,brace:0,attackAge:Infinity},'siegeCrew',unit);
+}
+
 function catapultRig(team,part,joint) {
   const wheels=[], crew=[];
   for (const side of [-1,1]) {
@@ -360,19 +399,8 @@ function catapultRig(team,part,joint) {
     part(box,side*.88,.60,0,.07,.07,2.22,knightDark);
     for (const end of [-1,1]) {
       const z=end*.78;
-      const wheel=joint(side*.94,.38,z);
-      wheels.push(wheel);
-      part(wheelShape,side*.94,.38,z,.18,.38,.38,knightDark,wheel);
-      part(wheelShape,side*1.034,.38,z,.025,.32,.32,timberPaint,wheel);
-      part(wheelShape,side*1.063,.38,z,.08,.102,.102,metalPaint,wheel);
-      for (let spoke=0;spoke<4;spoke++) {
-        part(box,side*1.054,.38,z,.033,.60,.056,ropePaint,wheel).rotation.x=spoke*Math.PI/4;
-      }
-
-      const pivot=joint(0,0,0);
-      const {figure,rig}=troopModel(team,'soldier','siegeCrew');
-      pivot.add(figure);
-      figure.scale.setScalar(.78);
+      wheels.push(siegeWheel(part,joint,side,.94,z,.38));
+      const {pivot,figure,rig}=siegeCrew(team,joint);
       const loader=side<0 && end<0, cutter=side>0 && end<0;
       const payload=loader ? new T.Group() : undefined;
       if (payload) {
@@ -433,8 +461,7 @@ function poseCatapult({wheels,crew,arm,stone,ropeEnd},pose,unit,time,reducedMoti
       T.MathUtils.lerp(front*.78,front>0 ? .23 : -1.26,visit));
     const workHeading=front>0 ? -side*Math.PI/2 : -side*.8;
     pivot.rotation.y=workHeading*visit;
-    poseFootTroop(rig,{gait:reducedMotion ? 0 : stepping,phase:pose.phase+front,
-      idle:0,strike:0,brace:0,attackAge:Infinity},'siegeCrew',unit);
+    poseSiegeCrew(rig,pose,unit,stepping,front,reducedMotion);
     const pushing=(1-visit)*(cycling ? 0 : pose.gait);
     const working=ease(.38,.57)*(1-ease(recoil,recoil+.2));
     const cutting=cutter ? ease(cut-.16,cut)*(1-ease(cut,release+.07)) : 0;
@@ -447,14 +474,79 @@ function poseCatapult({wheels,crew,arm,stone,ropeEnd},pose,unit,time,reducedMoti
   }
 }
 
-function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
+function batteringRamRig(team,part,joint) {
+  const wheels=[], crew=[];
+  for (const side of [-1,1]) {
+    part(box,side*.86,.52,0,.22,.21,2.77,timberPaint);
+    part(box,side*.82,1.52,0,.17,.19,2.82,timberPaint);
+    for (const front of [-1,1]) {
+      const z=front*1.02;
+      wheels.push(siegeWheel(part,joint,side,.96,z,ramWheelRadius));
+      part(box,side*.82,1.04,z,.18,1.16,.19,timberPaint);
+      part(box,side*.82,.96,z*.57,.12,.87,.13,timberPaint).rotation.x=front*.73;
+    }
+    part(box,side*.55,1.90,0,1.30,.13,2.66,timberPaint).rotation.z=-side*.58;
+    for (let row=0;row<4;row++) {
+      const x=.16+row*.27;
+      part(box,side*x,2.24-x*.65,0,.31,.09,2.81,row===3 ? soldierPaint[team] : knightDark)
+        .rotation.z=-side*.58;
+    }
+    for (const z of [-.78,0,.78]) {
+      const {pivot,rig}=siegeCrew(team,joint);
+      crew.push({side,z,pivot,rig});
+      part(box,side*1.02,.76,z,.42,.085,.085,timberPaint);
+    }
+  }
+  part(box,0,2.20,0,.12,.13,2.88,metalPaint);
+  const slings=[], log=joint(0,.92,0);
+  for (const z of [-.76,.71]) {
+    part(wheelShape,0,1.80,z,1.54,.06,.06,knightDark);
+    const sling=joint(0,1.80,z);
+    part(box,0,1.35,z,.07,.87,.08,ropePaint,sling);
+    slings.push(sling);
+    part(wheelShape,0,.92,z,.14,.245,.245,knightDark,log).rotation.y=Math.PI/2;
+  }
+  part(wheelShape,0,.92,.24,2.98,.22,.22,timberPaint,log).rotation.y=Math.PI/2;
+  part(wheelShape,0,.92,1.73,.35,.245,.245,knightDark,log).rotation.y=Math.PI/2;
+  return {wheels,crew,slings,log};
+}
+
+function poseBatteringRam({wheels,crew,slings,log},pose,unit,time,reducedMotion) {
+  const age=time-(unit.siegeAt??Infinity);
+  const {pull,swing,impact,end}=ramCycle;
+  const ease=(from,to)=>T.MathUtils.smoothstep(age,from,to);
+  const draw=ease(pull,swing), recoil=ease(impact,end);
+  const fall=T.MathUtils.clamp((age-swing)/(impact-swing),0,1);
+  const angle=.66*draw-1.10*(1-Math.cos(fall*Math.PI/2))+.44*recoil;
+  const travel=-.88*Math.sin(angle);
+  for (const sling of slings) sling.rotation.x=angle;
+  log.position.set(0,1.80-.88*Math.cos(angle),travel);
+  for (const wheel of wheels) wheel.rotation.x=reducedMotion ? 0 : pose.roll;
+
+  const work=ease(0,pull)*(1-recoil);
+  const step=ease(0,.09)*(1-ease(.18,pull))+ease(impact,impact+.12)*(1-ease(end-.15,end));
+  const gait=age>=0 && age<end ? step*.65 : pose.gait;
+  for (const {side,z,pivot,rig} of crew) {
+    pivot.position.set(side*(1.28-.28*work),0,z+travel);
+    pivot.rotation.y=-side*Math.PI/2*work;
+    poseSiegeCrew(rig,pose,unit,gait,z+side,reducedMotion);
+    const arms=.48*pose.gait*(1-work)+(.62+.25*Math.abs(angle))*work;
+    rig.left.rotation.x-=arms;
+    rig.right.rotation.x-=arms;
+    rig.torso.rotation.x+=.12*pose.gait*(1-work)+(.22-.36*angle)*work;
+  }
+}
+
+export function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted,circle=false) {
   const base=troops[unit.type];
   const fullSpeed=base.speed;
   if (time!==pose.sampleTime) {
     const elapsed=time-(pose.sampleTime??time);
-    const distance=Math.hypot(unit.x-(pose.x??unit.x),unit.z-(pose.z??unit.z));
+    const dx=unit.x-(pose.x??unit.x), dz=unit.z-(pose.z??unit.z);
+    const distance=Math.hypot(dx,dz);
     const speed=elapsed>0 && elapsed<.25 ? distance/elapsed : 0;
     pose.pace=speed<7 ? T.MathUtils.smoothstep(speed,.25,fullSpeed) : 0;
+    pose.travelHeading=circle && speed>.25 && speed<7 ? Math.atan2(dx,dz) : undefined;
     pose.sampleTime=time;
   }
   // The cooldown resets on a strike, including in a guest's buffered view.
@@ -465,6 +557,15 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
   pose.hit=unit.hit;
   pose.engineerReady=unit.engineerReady;
   const elapsed=Math.min(.1,animationTime-(pose.animationTime??animationTime));
+  if (circle && !unit.staged && unit.role!=='shieldbearer') {
+    const target=pose.travelHeading??unit.heading;
+    const previous=pose.visualHeading??pose.heading??unit.heading;
+    const delta=Math.atan2(Math.sin(target-previous),Math.cos(target-previous));
+    pose.visualHeading=reducedMotion || Math.abs(delta)<.002 ? target : previous+delta*(1-Math.exp(-elapsed*18));
+  } else {
+    pose.travelHeading=undefined;
+    pose.visualHeading=undefined;
+  }
   const previousBrace=pose.brace??0;
   pose.brace=unit.planted ? 1 : 0;
   if (unit.role==='pikeman' && !reducedMotion && !unit.planted) {
@@ -472,6 +573,10 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
     if (pose.brace<.002) pose.brace=0;
   }
   const escorting=unit.escort!==undefined;
+  const bowChanged=pose.bowDrawAt!==unit.bowDrawAt || pose.bowShotAt!==unit.bowShotAt || pose.bowAim!==unit.bowAim;
+  pose.bowDrawAt=unit.bowDrawAt;
+  pose.bowShotAt=unit.bowShotAt;
+  pose.bowAim=unit.bowAim;
   const changed=pose.reducedMotion!==reducedMotion || pose.escorting!==escorting || pose.brace!==previousBrace
     || (!reducedMotion && (elapsed>0 || attacked || built));
   pose.escorting=escorting;
@@ -482,16 +587,18 @@ function advanceTroop(pose,unit,time,animationTime,reducedMotion,mounted) {
   const age=animationTime-(pose.strikeAt??-Infinity);
   pose.attackAge=reducedMotion || age<0 ? Infinity : age;
   // Plant the feet before full extension and keep them planted through the strike.
-  const plant=T.MathUtils.smoothstep(age,0,.05)*(1-T.MathUtils.smoothstep(age,.20,.33));
+  const plant=unit.type==='horseArcher' ? 0
+    : T.MathUtils.smoothstep(age,0,.05)*(1-T.MathUtils.smoothstep(age,.20,.33));
   pose.gait=pose.travelGait*(1-plant)*(1-pose.brace);
   const cycles=mounted ? .9+1.55*pose.gait : .65+1.2*pose.gait;
   pose.phase=((pose.phase??unit.id*.83)+elapsed*cycles*Math.PI*2)%(Math.PI*2);
   pose.strike=reducedMotion ? 0 : T.MathUtils.smoothstep(age,.015,.075)*(1-T.MathUtils.smoothstep(age,.075,.33));
   pose.idle=reducedMotion ? 0 : Math.sin(animationTime*2.7+unit.id*1.7);
-  return changed;
+  return changed || bowChanged;
 }
 
-function poseCavalry({head,tail,rider,weapon,legs},{gait,phase,idle,strike}) {
+function poseCavalry({head,tail,rider,weapon,legs,bowRig},{gait,phase,idle,strike,animationTime},unit,reducedMotion) {
+  if (bowRig) strike=0;
   const stride=Math.sin(phase);
   for (const {hip,knee,front,offset} of legs) {
     const step=phase+offset;
@@ -502,8 +609,34 @@ function poseCavalry({head,tail,rider,weapon,legs},{gait,phase,idle,strike}) {
   tail.rotation.x=-gait*(.30+.17*stride);
   tail.rotation.z=.17*idle*(1-.65*gait);
   rider.rotation.x=gait*(.13-.09*stride)+.29*strike;
-  weapon.rotation.x=-.10*gait*stride-.18*strike;
-  weapon.position.z=.27*strike;
+  if (bowRig) {
+    const drawAge=animationTime-(unit.bowDrawAt??Infinity);
+    const shotAge=animationTime-(unit.bowShotAt??-Infinity);
+    const drawing=drawAge>=0;
+    const aim=reducedMotion ? Number(drawing)
+      : drawing ? T.MathUtils.smoothstep(drawAge,0,.09) : 1-T.MathUtils.smoothstep(shotAge,.04,.32);
+    const draw=drawing ? T.MathUtils.smoothstep(drawAge,0,mountedBowDrawTime) : 0;
+    rider.rotation.y=angleDifference(unit.bowAim??unit.heading,unit.heading)*aim;
+    bowRig.torso.rotation.set(reducedMotion ? 0 : .04*gait*stride,0,0);
+    poseBow(bowRig,aim,draw,.45*gait*stride);
+  } else {
+    weapon.rotation.x=-.10*gait*stride-.18*strike;
+    weapon.position.z=.27*strike;
+  }
+}
+
+function poseBow({torso,left,right,string,halfString},aim,draw,stride) {
+  const pull=.29*draw;
+  const angle=Math.atan2(pull,halfString);
+  string[0].rotation.x=-angle;
+  string[1].rotation.x=angle;
+  string[0].scale.y=string[1].scale.y=Math.hypot(pull,halfString)/halfString;
+  torso.rotation.y-=.40*aim;
+  const shoulderHeight=.20+.12*aim;
+  right.rotation.x=-.12*stride-.43*aim+.16*draw;
+  right.position.set(.27-.13*aim,shoulderHeight,.27*aim);
+  left.rotation.x=.12*stride-.35*aim;
+  left.position.set(-.27+.32*aim,shoulderHeight,-.17*draw);
 }
 
 function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,role,unit) {
@@ -547,17 +680,7 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
     // At release, the drawn string snaps straight before the archer lowers the bow.
     const aim=1-T.MathUtils.smoothstep(attackAge,.10,.43);
     const draw=1-T.MathUtils.smoothstep(attackAge,.025,.12);
-    const pull=.29*draw;
-    const angle=Math.atan2(pull,halfString);
-    string[0].rotation.x=-angle;
-    string[1].rotation.x=angle;
-    string[0].scale.y=string[1].scale.y=Math.hypot(pull,halfString)/halfString;
-    torso.rotation.y-=.40*aim;
-    const shoulderHeight=.20+.12*aim;
-    right.rotation.x=-.12*stride-.43*aim+.16*draw;
-    right.position.set(.27-.13*aim,shoulderHeight,.27*aim);
-    left.rotation.x=.12*stride-.35*aim;
-    left.position.set(-.27+.32*aim,shoulderHeight,-.17*draw);
+    poseBow({torso,left,right,string,halfString},aim,draw,stride);
     return;
   }
 
@@ -2298,7 +2421,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  const selectedRing=teamRings.length-1;
  const holdRings=troopPart(holdRing,arrowPaint);
  function troopShape(team,type,role,villager,cargo) {
-   const siege=type==='catapult';
+   const siege=isSiege(type);
    const overview=troopDetail==='overview' && !siege;
    const key=[troopDetail,team,type,overview ? role==='militia' : role,villager,cargo].join('|');
    if (troopShapes.has(key)) return troopShapes.get(key);
@@ -2357,6 +2480,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
  function drawTroops(s,side,preview,selection,terrainChanged,now) {
    const selectedSquads=new Set(selection?.map(squad=>squad.id));
+   const calmCircles=new Set((s.squads??[]).filter(squad=>squad.formation==='circle' && !squad.engaged).map(squad=>squad.id));
    troopFrame++;
    if (s.time<troopTime) {
      troopPoses.clear();
@@ -2381,8 +2505,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    let outlined=false;
    for (const unit of s.units) {
      const role=unit.militia ? 'militia' : unit.role;
-     const mounted=unit.type==='cavalry';
-     const siege=unit.type==='catapult';
+     const mounted=isMounted(unit.type);
+     const siege=isSiege(unit.type);
      let pose=troopPoses.get(unit.id);
      if (!pose) {
        pose={body:new T.Matrix4(),ring:new T.Matrix4(),teamRing:new T.Matrix4(),revision:0,positionRevision:0};
@@ -2402,10 +2526,13 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
      const {parts,joints,rig}=shape;
      pose.frame=troopFrame;
-     const animated=rig && advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted);
+     const circle=calmCircles.has(unit.squad);
+     const animated=(rig || circle) && advanceTroop(pose,unit,s.time,troopAnimationTime,reduce,mounted,circle);
+     const heading=circle ? pose.visualHeading??unit.heading : unit.heading;
      if (siege) {
        const travel=unit.siegeAt===undefined && pose.x!==undefined ? Math.hypot(unit.x-pose.x,unit.z-pose.z) : 0;
-       pose.roll=((pose.roll??0)+travel/.38)%(2*Math.PI);
+       const wheelRadius=unit.type==='batteringRam' ? ramWheelRadius : .38;
+       pose.roll=((pose.roll??0)+travel/wheelRadius)%(2*Math.PI);
      }
      const bob=rig && mounted ? pose.gait*(.08+.08*Math.cos(pose.phase)) : 0;
      const tilt=rig && mounted ? .10*pose.gait*Math.sin(pose.phase) : 0;
@@ -2424,21 +2551,22 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        pose.teamRing.set(radius,0,0,x, riseX,1,riseZ,pose.height+.16, 0,0,radius,z, 0,0,0,1);
        pose.positionRevision++;
      }
-     const bodyChanged=moved || unit.heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
-     if (unit.staged && (moved || unit.heading!==pose.heading)) renderer.shadowMap.needsUpdate=true;
+     const bodyChanged=moved || heading!==pose.heading || tilt!==pose.tilt || bob!==pose.bob;
+     if (unit.staged && (moved || heading!==pose.heading)) renderer.shadowMap.needsUpdate=true;
      if (bodyChanged) {
-       pose.heading=unit.heading;
+       pose.heading=heading;
        pose.tilt=tilt;
        pose.bob=bob;
        dummy.position.set(unit.x,pose.height+.12+bob,unit.z);
-       dummy.rotation.set(tilt,unit.heading,0,'YXZ');
+       dummy.rotation.set(tilt,heading,0,'YXZ');
        dummy.scale.set(1,1,1);
        dummy.updateMatrix();
        pose.body.copy(dummy.matrix);
      }
      if (rig && (animated || bodyChanged || pose.shape!==shape || siege)) {
-       if (mounted) poseCavalry(rig,pose);
-       else if (siege) poseCatapult(rig,pose,unit,troopAnimationTime,reduce);
+       if (mounted) poseCavalry(rig,pose,unit,reduce);
+       else if (unit.type==='catapult') poseCatapult(rig,pose,unit,troopAnimationTime,reduce);
+       else if (unit.type==='batteringRam') poseBatteringRam(rig,pose,unit,troopAnimationTime,reduce);
        else poseFootTroop(rig,pose,role,unit);
        const matrices=pose.joints??=[];
        for (let index=0;index<joints.length;index++) {
@@ -2464,7 +2592,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        addTroopPart(batch,transform,matrix,pose.revision,maskRing,mark);
      }
      if (!layoutVillage) {
-       if (unit.type==='archer' && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
+       if (hasBow(unit.type) && unit.hold) addTroopPart(holdRings,pose.ring,undefined,pose.positionRevision);
        addTroopPart(teamRings[ring],pose.teamRing,undefined,pose.positionRevision);
      }
    }
@@ -2748,14 +2876,13 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    }
    batches.clear();
  }
- function sliceOutline(outline,axis,offset) {
-   const across=axis==='x' ? 'z' : 'x';
+ function sliceOutline(outline,offset) {
    const edges=[];
    for (const [index,start] of outline.entries()) {
      const end=outline[(index+1)%outline.length];
-     if ((start[axis]>offset)===(end[axis]>offset)) continue;
-     const fraction=(offset-start[axis])/(end[axis]-start[axis]);
-     edges.push(start[across]+fraction*(end[across]-start[across]));
+     if ((start.z>offset)===(end.z>offset)) continue;
+     const fraction=(offset-start.z)/(end.z-start.z);
+     edges.push(start.x+fraction*(end.x-start.x));
    }
    edges.sort((a,b)=>a-b);
    const spans=[];
@@ -2837,7 +2964,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      const limit=deploymentLine(s);
      for (const side of [-1,1]) {
        const z=side*limit;
-       for (const [left,right] of sliceOutline(layoutOutline,'z',z)) {
+       for (const [left,right] of sliceOutline(layoutOutline,z)) {
          for (let x=left+.45;x<right-.45;x+=1.1) tile(x,groundY(x,z)+.12,z,.72,.04,.22,colors[side===1?0:1]);
        }
      }
@@ -2877,14 +3004,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  const blocked=part(arena,captureRing.clone(),fieldPaint('#f09d83'),0,.15,0,1.5,1,1.5);
  const orderGoal=part(arena,captureRing.clone(),previewPaint,0,.17,0,2,1,2);
  blocked.frustumCulled=orderGoal.frustumCulled=false;
- const laneGuides=new T.Group();
- const lanePaint=new T.LineDashedMaterial({color:'#fff3ae',dashSize:1.55,gapSize:1.05,transparent:true,opacity:.75});
- for (let i=0;i<2;i++) {
-   const geometry=new T.BufferGeometry();
-   const line=new T.LineSegments(geometry,lanePaint);
-   laneGuides.add(line);
- }
- arena.add(laneGuides);
  function groundPath(from,to,visit) {
    const dx=to.x-from.x, dz=to.z-from.z;
    const count=surface ? Math.max(1,Math.ceil(Math.hypot(dx,dz))) : 1;
@@ -2984,27 +3103,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    }
    orderGeometry.instanceCount=count;
  }
- function updateLaneGuides(s,side) {
-   const sign=side ? -1 : 1, limit=deploymentLine(s);
-   laneGuides.children.forEach((line,index)=>{
-     const x=(index===0 ? -1 : 1)*laneEdge(s)*sign;
-     const points=[];
-     for (const [left,right] of sliceOutline(layoutOutline,'x',x)) {
-       const start=side ? left : Math.max(left,limit);
-       const end=side ? Math.min(right,-limit) : right;
-       if (end<=start) continue;
-       let previous=new T.Vector3(x,groundY(x,start)+.18,start);
-       groundPath({x,z:start},{x,z:end},(x,z)=>{
-         const next=new T.Vector3(x,groundY(x,z)+.18,z);
-         points.push(previous,next);
-         previous=next;
-       });
-     }
-     line.geometry.dispose();
-     line.geometry=new T.BufferGeometry().setFromPoints(points);
-     line.computeLineDistances();
-   });
- }
  function placeRing(mesh,x,z) {
    mesh.position.x=x;
    mesh.position.z=z;
@@ -3020,7 +3118,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  let drawnRoute;
  function drawPreview(s,preview) {
-   const {positions=[],route:points,barricade,blocked:invalid,goal,lanes,turn,resize}=preview;
+   const {positions=[],route:points,barricade,blocked:invalid,goal,turn,resize}=preview;
    turnArrow.visible=Boolean(turn);
    if (turn) {
      const dx=Math.sin(turn.heading)*turn.length, dz=Math.cos(turn.heading)*turn.length;
@@ -3029,7 +3127,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      turnArrow.setDirection(turnDirection.set(dx,dy,dz).normalize());
      turnArrow.setLength(Math.hypot(dx,dy,dz),1.3,.8);
    }
-   laneGuides.visible=Boolean(lanes);
    orderGoal.visible=Boolean(goal && !goal.target);
    if (orderGoal.visible) placeRing(orderGoal,goal.x,goal.z);
    route.visible=Boolean(points?.length>1);
@@ -3374,7 +3471,6 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    if (side!==facing || changed || resizePending) {
      facing=side;
      resize(side);
-     if (!village) updateLaneGuides(s,side);
    }
    const pixelsPerTile=renderer.domElement.width/viewWidth;
    const nextSceneryLevel=sceneryLevelAt(pixelsPerTile,sceneryLevel);
@@ -3427,7 +3523,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const blendedWeather=weatherBlend.draw(targetWeather,now);
    weatherAudio?.setWeather(blendedWeather.rain,blendedWeather.stormRain,windTime.value);
    const cover=snowCoverAt(s);
-   weatherAudio?.updateBattleAudio(s,(x,z)=>footstepSurface(x,z,cover,blendedWeather.rain));
+   weatherAudio?.updateBattleAudio(s,(x,z)=>footstepSurface(x,z,cover,blendedWeather.rain),village);
    const weather=showElevation ? clearWeather : blendedWeather;
    if (s.weather?.kind!=='thunderstorm') stormStartedAt=undefined;
    else if (stormStartedAt===undefined) {
@@ -3544,11 +3640,11 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const touchRadius=e.pointerType==='touch' ? 18*halfWidth/(activeZoom*bounds.width) : 0;
    arena.updateWorldMatrix(true,false);
    for (const troop of units) {
-     const mounted=troop.type==='cavalry', siege=troop.type==='catapult';
+     const mounted=isMounted(troop.type), siege=isSiege(troop.type);
      const height=siege ? 1.05 : mounted ? .95 : .8;
      troopPoint.set(troop.x,groundY(troop.x,troop.z)+height,troop.z).applyMatrix4(arena.matrixWorld);
      const d=ray.ray.distanceSqToPoint(troopPoint);
-     const radius=Math.max(touchRadius,(siege ? troops.catapult.radius : mounted ? .95 : .76)+padding);
+     const radius=Math.max(touchRadius,(siege ? troops[troop.type].radius : mounted ? .95 : .76)+padding);
      if (d>=distance || d>radius**2) continue;
      closest=troop;
      distance=d;

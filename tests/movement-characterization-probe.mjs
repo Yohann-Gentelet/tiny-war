@@ -119,10 +119,10 @@ function instrumentEngine(code) {
     ['      interruptMomentum(u,membership);\n      moves.delete(u);',`      probe?.unit(u,'refusal','role-stops');
       interruptMomentum(u,membership);
       moves.delete(u);`],
-    [`    const fits=(from,to)=>passageFits(s,from,to,cavalry.radius);
+    [`    const fits=(from,to)=>passageFits(s,from,to,radiusOf(u));
     moves.set(u,mountedStep(u,speed,goal,dt,fits,path));`,
       `    const fits=(from,to)=>{
-      const terrain=passageFits(s,from,to,cavalry.radius);
+      const terrain=passageFits(s,from,to,radiusOf(u));
       if (!terrain) probe?.unit(u,'arcRefusal','terrain');
       return terrain;
     };

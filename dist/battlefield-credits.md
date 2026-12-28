@@ -11,7 +11,7 @@ The melee beds combine sword clashes, wooden impacts and equipment sounds from t
 
 ## Movement
 
-- HaelDB, [Footsteps Leather, Cloth, Armor](https://opengameart.org/content/footsteps-leather-cloth-armor) supplies boots and equipment.
+- HaelDB, [Footsteps Leather, Cloth, Armor](https://opengameart.org/content/footsteps-leather-cloth-armor) supplies boots and equipment. Village walkers use only the four cloth takes, with softer attacks and reduced high frequencies.
 - TinyWorlds, [Different steps](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) supplies dirt, leaves and gravel textures.
 - aglinder, [Footsteps Water 01](https://freesound.org/people/aglinder/sounds/265582/) and xkeril, [Footsteps on snow](https://freesound.org/people/xkeril/sounds/611277/) supply water and snow.
 - gbnelso, [HorseGallop1](https://freesound.org/people/gbnelso/sounds/684446/) supplies individual hoofbeats. bruno.auzet, [6 horses gallop](https://freesound.org/people/bruno.auzet/sounds/527430/) supplies the group pass.

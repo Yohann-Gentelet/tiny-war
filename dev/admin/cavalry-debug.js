@@ -1,4 +1,5 @@
 import {setCavalryObserver} from '../../dist/game.js';
+import {isMounted} from '../../dist/troop-types.js';
 
 export const cavalryIndicators=[
   ['trail','Historique des trajectoires','#49e9ff'],
@@ -46,7 +47,7 @@ const observer={
       samples=new WeakMap();
     }
     for (const unit of game.units) {
-      if (unit.type!=='cavalry') continue;
+      if (!isMounted(unit.type)) continue;
       let sample=samples.get(unit);
       if (!sample) samples.set(unit,sample={trail:[],last:-Infinity});
       const intent=intents.get(unit);
@@ -124,7 +125,7 @@ export function drawCavalryDebug(context,view,game,scale,stroke) {
   context.lineWidth=3;
   context.fillStyle='#ffad72';
   for (const squad of game.squads) {
-    if (squad.type!=='cavalry') continue;
+    if (!isMounted(squad.type)) continue;
     const point=view.project(squad.x,squad.z,2);
     if (!point) continue;
     const label=phases[squad.chargePhase]??'Hors charge';

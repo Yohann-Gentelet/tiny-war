@@ -19,7 +19,7 @@ export function instrumentCombat(source,replace) {
     ['{height=1,missed=false,qualified=true,source}={})', '{height=1,missed=false,qualified=true,source,aimedTarget,missChance}={})'],
     ['source:source?.id,sourceSquad:source?.squad});', `source:source?.id,sourceSquad:source?.squad});
   if (combatObserver) projectileDetails.set(s.arrows.at(-1),{
-    ...attackDetail(source,source ? troopStats('archer',source.level).attack : damage,damage,0,'projectile',team),
+    ...attackDetail(source,source ? troopStats(source.type,source.level).attack : damage,damage,0,'projectile',team),
     aimedTarget:combatant(aimedTarget,1-team), missChance, firedAt:s.time
   });`],
     ['missed:missChance>0 && Math.random()<missChance,qualified:!u.militia,source:u',
