@@ -4,27 +4,43 @@ import {
   applyVillageAction, createVillageStore, newVillageProfile, recordVillageBattle,
   validVillageProfile, VILLAGE_PROFILE_KEY
 } from '../dist/village-profile.js';
-import {generateMap} from '../dist/terrain.js';
+import {castleScale,generateMap,movementMargin,onBattlefield} from '../dist/terrain.js';
+import {CITY_RADIUS} from '../dist/village-wards.js';
 import {createVillageView,villageBuildings,villagePoints,villagePosition} from '../dist/village-map.js';
 
-test('the village view uses the battlefield map for the saved seed while its actors and weather advance',()=>{
-  const draw=createVillageView(), profile=newVillageProfile(4174);
+function checkVillageMap(map,seed) {
+  const battle=generateMap(seed);
+  assert.deepEqual({...map,castleDepth:battle.castleDepth},battle);
+  const radius=CITY_RADIUS*castleScale(map)+20;
+  for (let i=0;i<120;i++) {
+    const angle=i*Math.PI/60;
+    assert.ok(onBattlefield(map,radius*Math.cos(angle),map.castleDepth+radius*Math.sin(angle),movementMargin(map)),
+      `village outskirts reach the map edge for seed ${seed}`);
+  }
+}
+
+test('the village sits inland on the saved map while its actors and weather advance',()=>{
+  const draw=createVillageView(()=>690/1440), profile={...newVillageProfile(4174),marks:10};
   const view=draw(1000,profile,null), map=view.map;
-  assert.deepEqual(map,generateMap(profile.seed));
+  checkVillageMap(map,profile.seed);
   assert.equal(view.towers.length,0);
-  assert.equal(view.units.filter(unit=>unit.activity).length,7);
-  const before={...view.units[0]};
+  assert.ok(view.units.filter(unit=>unit.activity).length>=340);
+  const before={...view.units[0]}, layout=view.layout;
   assert.equal(draw(1050,profile,0).map,map);
+  assert.equal(view.layout,layout);
   assert.notDeepEqual(view.units[0],before);
   assert.equal(view.units.filter(unit=>unit.type==='archer').length,3);
   assert.equal(new Set(view.units.map(unit=>unit.id)).size,view.units.length);
   const {x,depth,height}=villageBuildings.castle;
   assert.ok(villagePosition(map,x,depth,height).z>map.castleDepth);
-  assert.deepEqual(draw(1100,{...profile,seed:9907},null).map,generateMap(9907));
+  const other=draw(1100,{...profile,seed:9907},null);
+  checkVillageMap(other.map,9907);
+  assert.notDeepEqual(other.layout.locations,layout.locations);
+  assert.deepEqual(draw(1200,profile,null).layout.locations,layout.locations);
 });
 
 test('residents arrive, work in place, and carry supplies to their next stop',()=>{
-  const draw=createVillageView(), profile=newVillageProfile(4174);
+  const draw=createVillageView(()=>690/1440), profile={...newVillageProfile(4174),marks:10};
   const previous=new Map(), visits=new Map();
   for (let frame=0;frame<=720;frame++) {
     for (const {id,x,z,heading,activity,cargo} of draw(frame*100,profile,null).units) {

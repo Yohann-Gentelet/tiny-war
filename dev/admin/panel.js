@@ -13,7 +13,7 @@ import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
-import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS} from '../../dist/village-profile.js?v=village1';
+import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS,villageLevels} from '../../dist/village-profile.js?v=growth1';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte',
   batteringRam:'Bélier',horseArcher:'Archers montés'};
@@ -210,6 +210,14 @@ villagePanel.innerHTML=`
   <summary>Console du village</summary>
     <div class="tiny-dev-content">
       <fieldset>
+        <legend>Aperçu du village</legend>
+        <label>Niveau du village<select id="dev-village-level">
+          <option value="">Automatique (profil)</option>
+          ${villageLevels.map(({level,name})=>`<option value="${level}">${level} · ${name}</option>`).join('')}
+        </select></label>
+        <small>Le changement de niveau ne modifie pas le profil.</small>
+      </fieldset>
+      <fieldset>
         <legend>Caméra du village</legend>
         <textarea id="dev-camera-pose" aria-label="Réglages de la caméra" rows="4" readonly>En attente de la caméra…</textarea>
         <button type="button" id="dev-camera-copy" disabled>Copier les réglages</button>
@@ -238,6 +246,12 @@ villagePanel.innerHTML=`
       </form>
     </div>`;
 document.body.append(villagePanel);
+
+const villageLevel=villagePanel.querySelector('#dev-village-level');
+villageLevel.onchange=()=>{
+  const stage=villageLevels.find(item=>item.level===Number(villageLevel.value));
+  window.dispatchEvent(new CustomEvent('dev-village-preview',{detail:stage??null}));
+};
 
 const cameraPose=villagePanel.querySelector('#dev-camera-pose');
 const copyCamera=villagePanel.querySelector('#dev-camera-copy');

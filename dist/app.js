@@ -6,7 +6,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=horse-archer1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
 import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=player-placement1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=village-view1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=growth1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=horse-archer1';
 import {soldierSignal} from './soldier-signals.js?v=horse-archer1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
@@ -16,9 +16,9 @@ import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js
 import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=horse-archer1';
+import {createHomeVillage} from './home-village.js?v=growth1';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
-import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
+import {createVillageStore,recordVillageBattle,villageProgress} from './village-profile.js?v=growth1';
 
 const el = id => document.getElementById(id);
 const homeRoot=el('home-village'), battleRoot=el('battle');
@@ -462,7 +462,7 @@ function showVillage() {
   endGesture();
   battleRoot.hidden=true;
   villageField.prepend(board);
-  board.setAttribute('aria-label','Village map. Scroll to zoom. Hold Space and left-drag to pan or right-drag to rotate and tilt. Middle-drag or drag with a finger to pan when zoomed in.');
+  board.setAttribute('aria-label','Village map. Select a villager to see their day. Drag to pan. Scroll to zoom. Hold Space and right-drag to rotate and tilt.');
   placeCameraControls(true);
   renderer?.setElevationVisible(false);
   home.open();
@@ -571,6 +571,7 @@ function rematch() {
 }
 function result() {
   const firstResult=!ended;
+  const previousLevel=villageProgress(villageStore.profile).level;
   ended = true;
   if (firstResult && (!opponent || villageSolo)) {
     const outcome=game.winner===2 ? 'draw' : game.winner===team ? 'victory' : 'defeat';
@@ -578,8 +579,10 @@ function result() {
   }
   if (opponent) {
     const level=AI_DIFFICULTIES[opponent.difficulty]?.label;
+    const progress=villageProgress(villageStore.profile);
+    const growth=progress.level>previousLevel && `Level ${progress.level} · ${progress.name}`;
     dialog(game.winner === 2 ? 'Draw' : game.winner === 0 ? 'Victory' : 'Defeat',
-      [level && `${level} opponent`, villageSolo && '+1 service mark'].filter(Boolean).join(' · '));
+      [level && `${level} opponent`, villageSolo && '+1 service mark',growth].filter(Boolean).join(' · '));
     action('Rematch', startSolo);
     action('Village',showVillage);
     return;
@@ -1271,8 +1274,7 @@ board.onpointerdown=e=>{
     return;
   }
   if (!homeRoot.hidden) {
-    if (!canMoveCamera() || !e.isPrimary || gesture || renderer.zoomLevel()===1
-      || (e.button!==1 && (e.pointerType!=='touch' || e.button!==0))) return;
+    if (!canMoveCamera() || !e.isPrimary || gesture || (e.button!==0 && e.button!==1)) return;
     e.preventDefault();
     gesture={id:e.pointerId,pointerType:e.pointerType,button:e.button,x:e.clientX,y:e.clientY,panning:true};
     board.setPointerCapture(e.pointerId);
@@ -1407,7 +1409,12 @@ function resizePreview(e) {
   return previewFormationResize(game,team,unit.squad,point.x-turn.x,point.z-turn.z);
 }
 function finishGesture(e) {
-  if (gesture.camera || !homeRoot.hidden) suppressClick=true;
+  if (gesture.camera || !homeRoot.hidden) {
+    suppressClick=true;
+    if (!homeRoot.hidden && !gesture.camera && !gesture.moved && e.button===0) {
+      home.inspect(e,renderer);
+    }
+  }
   else if (gesture.button===0 && e.button===0) {
     const {moved,unit,box,waypoints,reposition}=gesture;
     const point=unit ? pointAt(e) : null;

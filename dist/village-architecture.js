@@ -1,19 +1,24 @@
-import {KEEP_FLAG_HEIGHT,VILLAGE_GATE_DEPTH,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePoints} from './village-map.js?v=forest-zones1';
+import {archeryTargets,campfire,KEEP_FLAG_HEIGHT,villageBuildings,villageCottages,villagePoints} from './village-map.js?v=growth1';
+import {VILLAGE_GATE_DEPTH,citadelWall as wall,citadelTowers,cityGate,lotPosition,plot,
+  villagePlots,villageRandom,wardStalls,wardWells} from './village-wards.js?v=wards2';
+export {CITY_RADIUS} from './village-wards.js?v=wards2';
 
 const masonry=['#aaa48f','#bbb29a','#9b9583','#aaa18b','#b2aa95'];
 const trim='#c7bda4', mortar='#827a69', shade='#37332b';
 const oak='#77583d', timber='#4b392d', plaster='#bc9e7b';
-const cobbles=['#a69b83','#9d947d','#b0a38c','#978e7b','#aea08b'];
+const cobbles=['#b5ab96','#aba28f','#bdb29b','#a89e8d','#b8ac98'];
+const paving=['#9d9688','#a69f91','#a29b8c','#aca597','#a69e8e'];
 const dirt=['#968366','#a09072','#938068'];
+const roofs=['#a85339','#7c4840','#a06545','#b4754d','#546779','#8b4937','#56635e'];
+const facades=['#d1b995','#bf996f','#b4a58c','#dbc49f'];
 
-// Positive depth faces the town gate. The keep and service yard share an inner ward.
-export function buildVillageArchitecture(place,ground,banner) {
-  const gate=VILLAGE_GATE_DEPTH, wing=VILLAGE_HALF_WIDTH;
-  const wall=[
-    [-1.46,gate],[-3.63,gate],[-6.06,5.17],[-7.76,3.98],[-wing,2.1],[-wing,-.84],
-    [-7.88,-3.96],[-6.36,-6.34],[-3.85,-8.23],[-.2,-8.55],[3.23,-8.19],
-    [6.25,-6.28],[7.89,-4.06],[wing,-.91],[wing,1.92],[7.54,4.07],[5.86,5.29],[3.40,gate],[1.46,gate]
-  ];
+// Keep the gate on the central axis while the two halves of the citadel
+// trade sides. The same reflection applies to doors, props and roof angles.
+export function buildVillageArchitecture(emit,ground,banner,layout) {
+  const {perimeter,streets,lots,homes,hand,level,plots}=layout;
+  const gate=VILLAGE_GATE_DEPTH;
+  const greens=[], torches=[];
+  let place=emit;
 
   function pave(from,to,width,colors,endWidth=width) {
     const dx=to[0]-from[0], dz=to[1]-from[1], length=Math.hypot(dx,dz);
@@ -84,11 +89,21 @@ export function buildVillageArchitecture(place,ground,banner) {
     }
   }
 
+  function torch(x,z) {
+    const y=ground(x,z);
+    place(x,y+.13,z,.19,.25,.19,masonry[2]);
+    place(x,y+.61,z,.086,.89,.086,timber,false);
+    place(x,y+1,z,.16,.15,.16,'#433934',false,0,'round');
+    place(x,y+1.08,z,.23,.058,.23,'#846139',false,0,'round');
+    torches.push({x,depth:z});
+  }
+
   function gatehouse(x,z,span,h,color) {
     const base=Math.max(ground(x-span,z),ground(x+span,z),ground(x,z));
     const radius=span-.53, spring=h*.43;
     for (const side of [-1,1]) {
       const pier=x+side*span;
+      torch(x+side*(radius+.12),z+.75);
       tower(pier,z,1.12,h,base,true);
       place(pier,base+h-.85,z+.57,.28,.59,.049,color,false);
       place(x+side*(radius+.1),base+spring/2,z,.24,spring,.84,masonry[1]);
@@ -138,9 +153,9 @@ export function buildVillageArchitecture(place,ground,banner) {
       for (const level of [1.93,3.42]) {
         const y=terrace+level, col=x+side*.96;
         place(col,y,front+.029,.29,.49,.082,trim);
-        place(col,y+.027,front+.078,.161,.40,.035,shade,false);
+        place(col,y+.027,front+.078,.161,.40,.035,shade,false,0,'pane');
         place(col,y-.23,front+.105,.37,.11,.21,masonry[1]);
-        place(side*(w/2+.021),y,z-.29,.046,.44,.17,shade,false);
+        place(side*(w/2+.021),y,z-.29,.046,.44,.17,shade,false,0,'pane');
       }
       place(x+side*.68,terrace+2.55,front+.068,.23,1.03,.076,banner,false);
       place(x+side*.68,terrace+3.09,front+.08,.38,.050,.13,oak,false);
@@ -163,7 +178,18 @@ export function buildVillageArchitecture(place,ground,banner) {
     place(x,base+(KEEP_FLAG_HEIGHT-1.86),z,.105,2.18,.105,timber,false);
   }
 
-  function house(id,{x,depth:z,width:w,length:d,wallHeight:h,roofHeight:r,roof,facing=1,plaster:walls=plaster}) {
+  function rotatedPlace(cx,cz,yaw) {
+    if (!yaw) return place;
+    const c=Math.cos(yaw), s=Math.sin(yaw);
+    return (x,y,z,w,h,d,color,snowy,angle=0,shape)=>{
+      const dx=x-cx, dz=z-cz;
+      const orientation=Array.isArray(angle) ? [s*angle[2],angle[1],c*angle[2]] : yaw+angle;
+      place(cx+c*dx-s*dz,y,cz+s*dx+c*dz,w,h,d,color,snowy,orientation,shape);
+    };
+  }
+
+  function house(id,{x,depth:z,width:w,length:d,wallHeight:h,roofHeight:r,roof,facing=1,plaster:walls=plaster,yaw}) {
+    const place=rotatedPlace(x,z,yaw);
     const base=ground(x,z);
     const stable=id==='stables', workshop=id==='workshop', cottage=id==='cottage';
     const front=z+facing*d/2, bottom=base+.12, eave=bottom+h;
@@ -184,11 +210,11 @@ export function buildVillageArchitecture(place,ground,banner) {
       if (!stable) {
         const wx=x+side*w*.32;
         place(wx,wy,front+facing*.030,.245,.224,.066,timber,false);
-        place(wx,wy,front+facing*.072,.137,.145,.024,shade,false);
+        place(wx,wy,front+facing*.072,.137,.145,.024,shade,false,0,'pane');
         place(wx,wy-.12,front+facing*.076,.274,.044,.11,oak);
         if (cottage) {
           place(wx,wy+.05,z-facing*(d/2+.033),.159,.163,.058,timber,false);
-          place(wx,wy+.05,z-facing*(d/2+.073),.091,.101,.027,shade,false);
+          place(wx,wy+.05,z-facing*(d/2+.073),.091,.101,.027,shade,false,0,'pane');
         }
       }
       place(end,bottom+h*.52,z,.052,.18,.23,shade,false);
@@ -222,7 +248,7 @@ export function buildVillageArchitecture(place,ground,banner) {
     place(x,base+.47,z-1.03,.88,1.30,.66,masonry[1],true,undefined,'round');
     place(x,base+1.75,front,.83,3.06,.82,masonry[0]);
     place(x,base+2.54,front,.95,.1,.91,trim);
-    place(x,base+2.79,front+.417,.29,.36,.044,shade,false);
+    place(x,base+2.79,front+.417,.29,.36,.044,shade,false,0,'pane');
     place(x,base+2.79,front+.448,.055,.34,.034,mortar);
     place(x,base+3.29,front,1.01,.71,.99,'#576064',true,undefined,'spire');
     place(x,base+3.74,front,.042,.28,.042,oak,false);
@@ -230,7 +256,7 @@ export function buildVillageArchitecture(place,ground,banner) {
     place(x,base+.52,front+.421,.46,.74,.07,trim);
     place(x,base+.46,front+.467,.32,.64,.06,timber,false);
     for (const depth of [.35,1.00,1.53]) {
-      place(x+.561,base+.82,depth,.041,.37,.137,shade,false);
+      place(x+.561,base+.82,depth,.041,.37,.137,shade,false,0,'pane');
       place(x+.587,base+.62,depth,.12,.064,.23,trim);
     }
     for (const [dx,dz] of [[-.91,-.80],[-1.01,-.21],[.90,-.88]]) {
@@ -240,7 +266,8 @@ export function buildVillageArchitecture(place,ground,banner) {
     }
   }
 
-  function well(x,z) {
+  function well(x,z,yaw=0) {
+    const place=rotatedPlace(x,z,yaw);
     const base=ground(x,z);
     place(x,base+.20,z,.87,.40,.87,masonry[2],true,undefined,'ring');
     place(x,base+.40,z,.94,.13,.94,trim,true,undefined,'ring');
@@ -252,7 +279,8 @@ export function buildVillageArchitecture(place,ground,banner) {
     place(x,base+1.29,z,1.12,.29,.86,'#79614d',true,undefined,'gable');
   }
 
-  function stall(x,z,cloth) {
+  function stall(x,z,cloth,yaw=0,goods) {
+    const place=rotatedPlace(x,z,yaw);
     const base=ground(x,z);
     for (const i of [-1,1]) for (const j of [-1,1]) {
       place(x+i*.49,base+.46,z+j*.31,.062,.92,.063,oak);
@@ -261,7 +289,22 @@ export function buildVillageArchitecture(place,ground,banner) {
     for (let i=0;i<5;i++) {
       const offset=x+(i-2)*.216;
       place(offset,base+.94,z,.22,.28,.84,i%2 ? '#cbbb9b' : cloth,false,undefined,'gable');
-      place(offset,base+.513,z+.17,.128,.10,.14,i%2 ? '#b98556' : '#858455',false,undefined,'round');
+      const item=(height,w,h,d,color,shape)=>place(offset,base+height,z+.17,w,h,d,color,false,0,shape);
+      switch (goods) {
+        case 'apples': item(.54,.16,.15,.16,i%2 ? '#a9bd50' : '#c9472f','round'); break;
+        case 'cheese': item(.53,.19,.13,.2,'#efc166','round'); break;
+        case 'fish': item(.51,.105,.08,.28,'#9cb7be'); break;
+        case 'cloth': item(.54,.17,.15,.28,i%2 ? '#395876' : '#a05978'); break;
+        case 'tools':
+          item(.5,.04,.05,.33,oak);
+          item(.54,.14,.08,.07,'#555967');
+          break;
+        case 'flowers':
+          item(.55,.14,.17,.17,'#64814a','round');
+          item(.66,.13,.1,.13,i%2 ? '#f0ce62' : '#bb6c92','round');
+          break;
+        default: item(.513,.128,.10,.14,i%2 ? '#b98556' : '#858455','round');
+      }
     }
   }
 
@@ -274,7 +317,8 @@ export function buildVillageArchitecture(place,ground,banner) {
     for (const height of [.13,.29]) place(x,ground(x,z)+height,z,length,.063,.071,oak,true,yaw);
   }
 
-  function beds(x,z) {
+  function beds(x,z,paired=false) {
+    if (!paired) greens.push([x,z,1.26,1.36]);
     const base=ground(x,z);
     place(x,base+.052,z,.83,.15,.96,oak);
     place(x,base+.121,z,.73,.027,.86,'#6d5641',false);
@@ -302,61 +346,527 @@ export function buildVillageArchitecture(place,ground,banner) {
     place(x,base+.42,z-.13,.44,.22,.37,'#a0895c');
   }
 
-  wall.slice(0,-1).forEach((start,i)=>curtain(start,wall[i+1],i,1.03));
-  for (const i of [2,5,7,9,11,13,16]) tower(...wall[i],1.09,1.68,undefined,true);
-  gatehouse(0,gate,1.38,2.30,banner);
-  curtain([-8.16,-2.14],[-1.15,-2.28],1,1.32);
-  curtain([1.15,-2.28],[8.12,-2.45],3,1.32);
-  gatehouse(0,-2.28,1.07,2.56,banner);
-
-  pave([0,5.98],[0,-2.84],1.33,cobbles,1.75);
-  pave([0,5.95],[.34,9.12],1.56,dirt,.89);
-  pave([-3.32,2.83],[2.65,2.70],2.20,cobbles,1.91);
-  pave([-6.05,2.59],[-5.17,2.55],.53,dirt);
-  pave([-5.17,2.55],[-4.58,3.13],.52,dirt);
-  pave([-4.58,3.13],[-3.32,3.12],.55,dirt);
-  pave([2.58,2.76],[6.88,3.23],.84,dirt,.55);
-  pave([-5.25,.17],[-.51,.03],.67,cobbles);
-  pave([.48,.19],[6.06,.36],.66,cobbles,.51);
-  pave([-5.16,-3.03],[5.21,-3.05],.87,cobbles);
-  pave([1.66,-1.80],[5.68,-1.82],.54,dirt,.43);
-
-  keep();
-  for (const [id,building] of Object.entries(villageBuildings)) {
-    if (id!=='castle') house(id,building);
+  function outerWall() {
+    for (const [i,[x,z]] of perimeter.entries()) {
+      if (i) curtain(perimeter[i-1],[x,z],i,1.55);
+      if (!i || i===perimeter.length-1) continue;
+      const roofed=i%3===1, y=ground(x,z);
+      tower(x,z,1.32,2.5,y,!roofed);
+      if (roofed) {
+        place(x,y+3.26,z,1.85,1.65,1.85,'#445868',true,0,'spire');
+        place(x,y+4.1,z,.1,.22,.1,'#e1ba68');
+        place(x,y+1.79,z+.68,.38,.9,.055,banner,false);
+      }
+    }
+    gatehouse(0,cityGate,1.6,3.05,banner);
+    place(0,ground(0,cityGate)+3.6,cityGate,3.57,.96,1.55,'#495969',true,0,'gable');
   }
-  for (const cottage of villageCottages) house('cottage',cottage);
-  church();
 
-  house('hall',{x:-4.19,depth:-5.62,width:2.21,length:1.04,wallHeight:1.36,roofHeight:.80,roof:'#646767',plaster:'#aca28a'});
-  house('store',{x:4.16,depth:-5.71,width:1.79,length:1.12,wallHeight:.85,roofHeight:.52,roof:'#79654d'});
-  well(villagePoints.well.x,villagePoints.well.depth);
-  well(2.60,-3.66);
-  stall(villagePoints.market.x,villagePoints.market.depth,'#9b6150');
-  stall(1.67,2.92,'#677776');
-  stall(-2.02,.52,'#a48557');
-  bench(-3.76,1.24);
+  function belfry(x,z) {
+    const y=ground(x,z);
+    tower(x,z,1.4,3.24,y);
+    place(x,y+3.75,z,1.06,1.03,1.06,masonry[1]);
+    for (const sign of [-1,1]) {
+      place(x,y+3.8,z+sign*.54,.36,.63,.04,shade,false,0,'pane');
+      place(x+sign*.54,y+3.8,z,.04,.63,.36,shade,false,0,'pane');
+    }
+    place(x,y+4.28,z,1.35,.15,1.35,trim);
+    place(x,y+5.25,z,1.56,1.95,1.56,'#486679',true,0,'spire');
+    place(x,y+6.25,z,.13,.32,.13,'#dcac52');
+  }
 
-  for (const x of [3.26,3.75,4.24]) {
-    const z=-2.02, y=ground(x,z);
+  function cypress(x,z,h,lawn=true) {
+    if (lawn) greens.push([x,z,1.05,1.05]);
+    const y=ground(x,z);
+    place(x,y+.34,z,.15,.68,.15,timber);
+    place(x,y+h*.52,z,.68,h*.65,.68,'#38543e',true,.4,'round');
+    place(x,y+h*.8,z,.55,h*.46,.55,'#577344',true,.4,'spire');
+  }
+
+  function grove(x,z) {
+    greens.push([x,z,2.52,2.38]);
+    const y=ground(x,z);
+    for (const side of [-1,1]) {
+      const u=x+side*.54, v=z+side*.38;
+      if (random()<.3) {
+        cypress(u,v,1.6+random(),false);
+        continue;
+      }
+      const h=1.14+random()*.72;
+      place(u,y+h*.45,v,.17,h*.9,.17,timber);
+      const leaf=pick(['#728e43','#527745','#9a9c45','#668348']);
+      for (const [dx,dz,dy,size] of [[-.23,.06,0,.94],[.26,-.13,.14,.93],[0,0,.48,.86]]) {
+        place(u+dx,y+h+dy,v+dz,size,.88,size,leaf,true,undefined,'round');
+      }
+    }
+  }
+
+  // A block shares side walls, but each household has its own door and roof.
+  const random=villageRandom(layout.seed^0x985ca0d5);
+  const localRoofs=roofs.concat(Array(4).fill(roofs[layout.seed%roofs.length]));
+  const pick=list=>list[Math.floor(random()*list.length)];
+  function townhouses(x,z,width,depth,yaw,count) {
+    const draw=rotatedPlace(x,z,yaw), base=ground(x,z);
+    let left=x-width/2;
+    for (let i=0;i<count;i++) {
+      const remaining=count-i;
+      const w=(x+width/2-left)/remaining*(remaining===1 ? 1 : .9+.2*random());
+      const cx=left+w/2, d=depth*(.84+.16*random()), front=z+d/2;
+      left+=w;
+      const h=.60+random()*.28, eave=base+h, roof=pick(localRoofs);
+      const gable=random()<.46, r=(gable ? .37 : .26)+random()*.15;
+      draw(cx,base+.04,z,w,.16,d+.03,masonry[2]);
+      draw(cx,base+h/2+.05,z,w,h-.1,d,pick(facades));
+      draw(cx,eave-.035,z,w,.07,d+.055,timber,false);
+      if (gable) {
+        draw(cx,eave+r/2,z,d+.16,r,w,roof,true,Math.PI/2,'gable');
+        draw(cx,eave+.12,front+.085,.13,.14,.026,shade,false,0,'pane');
+      } else {
+        draw(cx,eave+r/2,z,w,r,d+.16,roof,true,0,'gable');
+        draw(cx,eave+r,z,w,.048,.067,roof);
+      }
+      for (const sign of [-1,1]) {
+        draw(cx+sign*(w/2-.03),base+h/2,front+.012,.06,h,.045,timber,false);
+        draw(cx+sign*w*.23,eave-.22,z-d/2-.02,.13,.19,.05,shade,false);
+        if (sign<0 ? i===0 : i===count-1) {
+          draw(cx+sign*w/2,eave-.28,z,.04,.22,.15,timber,false);
+        }
+      }
+      draw(cx-.13,base+.29,front+.025,.29,.49,.06,timber,false);
+      draw(cx+.18,base+.41,front+.036,.14,.18,.05,shade,false,0,'pane');
+      if (random()<.34) {
+        draw(cx+w*.23,eave+r,z-.11,.14,.46,.16,masonry[2]);
+        draw(cx+w*.23,eave+r+.23,z-.11,.18,.07,.2,trim);
+      }
+    }
+  }
+
+  function wardVenue(id,lot) {
+    const {x,depth:z,yaw}=lot, base=ground(x,z);
+    // Local +z faces the street. Leave the middle of the apron clear for visitors.
+    function part(dx,y,dz,w,h,d,color,shape,snowy=true) {
+      const [px,pz]=lotPosition(lot,dx,dz);
+      place(px,base+y,pz,w,h,d,color,snowy,yaw,shape);
+    }
+    function shop(roof,h=1.05,w=1.94,walls='#dec9a5') {
+      const [cx,cz]=lotPosition(lot,0,-.46);
+      house(id,{x:cx,depth:cz,width:w,length:1.2,yaw,roof,plaster:walls,wallHeight:h,roofHeight:.51});
+    }
+    function seat(dx,dz) {
+      for (const side of [-1,1]) part(dx+side*.26,.13,dz,.08,.26,.25,timber);
+      part(dx,.27,dz,.76,.08,.27,oak);
+      part(dx,.42,dz-.11,.76,.22,.07,oak);
+    }
+    function counter(color) {
+      part(.76,.21,.6,.72,.42,.4,oak);
+      for (let i=0;i<5;i++) {
+        const cloth=i%2 ? '#f2dda7' : color, dx=.76+(i-2)*.19;
+        part(dx,1.02,.52,.19,.075,.82,cloth,undefined,false);
+        part(dx,.94,.92,.19,.16,.05,cloth,undefined,false);
+      }
+    }
+    function tree(dx,dz,size,fruit=false) {
+      part(dx,.51,dz,.18,1.02,.18,timber);
+      for (const [a,b,y,leaf] of [[-.26,.04,1,'#597b45'],[.25,-.08,1.13,'#769349'],[0,0,1.47,'#88a655']]) {
+        part(dx+a*size,y*size,dz+b,.8*size,.68*size,.8*size,leaf,'round');
+      }
+      if (fruit) for (const [a,b] of [[-.35,.34],[.19,.28],[.39,-.32],[-.2,-.28]]) {
+        part(dx+a,1.18,dz+b,.12,.14,.12,'#ba4730','round');
+      }
+    }
+    function clothesline(dx,color) {
+      for (const dz of [.32,1.1]) part(dx,.53,dz,.055,1.06,.055,oak);
+      part(dx,1.03,.71,.04,.04,.85,timber);
+      for (let i=0;i<3;i++) {
+        part(dx,.8,.46+i*.25,.09,i===1 ? .57 : .46,.22,i===1 ? '#ecdcbf' : color);
+      }
+    }
+
+    if (id==='green' || id==='orchard') {
+      greens.push([x,z,2.46,2.43,yaw]);
+      part(0,.01,0,2.46,.045,2.43,'#819356');
+    }
+    part(0,.025,.81,.56,.05,1.02,trim);
+    switch (id) {
+      case 'inn':
+        shop('#954331',1.54,2.19);
+        part(0,1.02,.19,2.16,.11,.14,timber);
+        for (const dx of [-.65,0,.65]) part(dx,1.3,.22,.24,.31,.06,'#efbd65','pane',false);
+        for (const dz of [.42,.97]) seat(.72,dz);
+        part(.72,.37,.69,.88,.11,.3,oak);
+        for (const dx of [-.92,-.53]) {
+          part(dx,.27,.54,.35,.54,.35,oak,'round');
+          for (const y of [.12,.4]) part(dx,y,.54,.37,.05,.37,shade,'ring');
+        }
+        break;
+      case 'granary':
+        shop('#aa7442',1.17,2.24,'#ad8151');
+        part(0,.55,.2,.77,.91,.08,timber);
+        for (const dx of [-.85,-.56,.56,.85]) {
+          part(dx,.26,.65,.29,.49,.39,'#d7b879','round');
+          part(dx,.54,.65,.16,.1,.18,'#b59259','round');
+        }
+        for (const y of [.35,.77]) part(0,y,.25,.78,.08,.05,oak);
+        break;
+      case 'bakery':
+        shop('#bf5c37');
+        counter('#bb5231');
+        for (const dx of [.52,.75,.98]) part(dx,.5,.61,.18,.15,.32,'#efb957','round',false);
+        part(-.77,.36,.63,.77,.72,.72,'#a86348','round');
+        part(-.77,.75,.63,.59,.19,.56,'#c27d52','round');
+        part(-.77,.32,.99,.43,.33,.06,shade);
+        part(-.77,.26,1.03,.33,.13,.04,'#ff9945',undefined,false);
+        break;
+      case 'green':
+        tree(0,-.48,1.35);
+        for (const dx of [-.77,.77]) seat(dx,.42);
+        part(-.79,.52,1,.08,1,.08,timber);
+        part(-.79,.84,1,.73,.47,.09,oak);
+        for (const dx of [-.95,-.66]) part(dx,.85,1.06,.2,.29,.03,'#ecdcbf');
+        break;
+      case 'washhouse':
+        for (const dx of [-.92,.92]) for (const dz of [-.95,.06]) part(dx,.55,dz,.09,1.1,.09,oak);
+        part(0,1.27,-.45,2.32,.48,1.46,'#597587','gable');
+        for (const dx of [-.54,.54]) {
+          part(dx,.24,-.43,.95,.48,.92,masonry[0],'ring');
+          part(dx,.36,-.43,.74,.05,.72,'#5993a3','round',false);
+        }
+        clothesline(.97,'#f3edcd');
+        seat(-.73,.62);
+        break;
+      case 'doctor':
+        shop('#397268',1.18);
+        seat(-.77,.61);
+        part(.83,.69,.69,.085,1.38,.085,timber);
+        part(.83,1.19,.72,.66,.65,.09,'#f6ead3');
+        part(.83,1.19,.78,.44,.14,.04,'#31715d');
+        part(.83,1.19,.78,.14,.44,.04,'#31715d');
+        break;
+      case 'apothecary':
+        shop('#526744');
+        counter('#5b875a');
+        greens.push([...lotPosition(lot,-.75,.66),1.02,1.05,yaw]);
+        for (const dx of [.53,.75,.97]) part(dx,.55,.6,.17,.26,.17,'#528a7c','round');
+        part(-.75,.12,.66,.78,.24,.8,oak);
+        for (const dx of [-.96,-.73,-.5]) for (const dz of [.4,.65,.9]) {
+          part(dx,.32,dz,.2,.26,.22,'#70894a','round');
+          part(dx,.47,dz,.13,.14,.12,dz===.65 ? '#fff1bb' : '#aa86bf','round');
+        }
+        break;
+      case 'school':
+        shop('#55677d',1.11,2.2);
+        part(0,1.86,-.46,.59,.62,.59,oak);
+        part(0,1.95,-.15,.42,.38,.04,shade);
+        part(0,1.91,-.1,.24,.22,.17,'#dca55b','round');
+        part(0,2.39,-.46,.82,.59,.82,'#425c72','spire');
+        for (const dx of [-.77,.77]) seat(dx,.65);
+        break;
+      case 'orchard':
+        tree(-.62,-.69,1,true);
+        tree(.62,-.56,1.04,true);
+        tree(-.71,.55,.86,true);
+        part(.75,.16,.65,.69,.32,.5,oak);
+        for (const dx of [.53,.75,.97]) part(dx,.36,.65,.2,.15,.23,'#c1492a','round');
+        break;
+      case 'smithy':
+        shop('#485262',1,2.07,'#948876');
+        part(-.8,.29,.64,.7,.58,.68,mortar);
+        part(-.8,.6,.64,.58,.06,.52,'#f78835',undefined,false);
+        part(.68,.21,.6,.43,.42,.41,timber);
+        part(.68,.51,.6,.24,.2,.23,'#444748');
+        part(.68,.64,.6,.64,.1,.28,'#363e42');
+        break;
+      case 'weaver':
+        shop('#8e5147',1.17);
+        clothesline(-.86,'#327e96');
+        counter('#974e75');
+        for (const [i,color] of ['#337e99','#c88a44','#9a506d'].entries()) {
+          part(.75,.49+i*.095,.6,.63,.1,.33,color);
+        }
+        break;
+      case 'pottery':
+        shop('#a05d3b',.94);
+        part(-.76,.49,.64,.79,.98,.79,'#a45939','round');
+        part(-.76,1.04,.64,.59,.21,.59,'#bf7849','ring');
+        part(-.76,.31,1,.39,.39,.11,shade);
+        for (const dx of [.59,1]) for (const dz of [.47,.91]) {
+          part(dx,.2,dz,.33,.36,.33,'#bd704e','round');
+          part(dx,.4,dz,.23,.11,.23,'#de9662','ring');
+        }
+        break;
+    }
+  }
+
+  function outerWards() {
+    outerWall();
+    const {occupied,vacant}=villagePlots(layout);
+    for (const {from,to,width,paved} of streets) pave(from,to,width,paved ? cobbles : paving);
+    pave([0,cityGate],[.7,22.2],1.85,dirt,1.15);
+
+    for (const [id,lot] of Object.entries({...lots,...homes})) {
+      const {x,depth:z,width,length,yaw}=lot;
+      if (homes[id]) {
+        const [cx,cz]=lotPosition(lot,0,-.24);
+        house('cottage',{x:cx,depth:cz,yaw,width:1.26,length:.86,wallHeight:.69,
+          roofHeight:.43,roof:pick(localRoofs)});
+      } else if (wardWells.includes(id)) well(x,z,yaw);
+      else if (wardStalls[id]) stall(x,z,lot.cloth,yaw,lot.goods);
+      else {
+        wardVenue(id,lot);
+        const side=id==='green' ? 1 : -1;
+        torch(...lotPosition(lot,side*(width/2-.1),length/2-.09));
+      }
+    }
+
+    // Leave room for gardens and small groves before filling the blocks.
+    // The bells are spaced across districts and visible over the rooftops.
+    const bells=[];
+    for (let i=0;i<600 && bells.length<3;i++) {
+      const x=(random()-.5)*40, z=(random()-.5)*31;
+      const site=plot(x,z,1.9,1.9);
+      if (!vacant(site) || bells.some(([a,b])=>Math.hypot(x-a,z-b)<13)) continue;
+      occupied.push(site);
+      bells.push([x,z]);
+      belfry(x,z);
+    }
+    // Grow larger gardens around the green and orchard, then scatter
+    // smaller plots in the surrounding alleys.
+    const gardens=4+Math.floor(random()*8);
+    for (let i=0;i<gardens;i++) {
+      const anchor=[lots.orchard,lots.green][i];
+      const x=anchor?.x??(random()-.5)*39, z=anchor?.depth??(random()-.5)*30;
+      for (let j=0;j<36;j++) {
+        const u=x+random()*8-4, v=z+random()*8-4;
+        const large=j<22, site=large ? plot(u,v,2.65,2.5) : plot(u,v,1.27,1.37);
+        if (!vacant(site)) continue;
+        occupied.push(site);
+        if (large) grove(u,v);
+        else if (random()<.48) beds(u,v);
+        else cypress(u,v,1.25+random()*1.8);
+      }
+    }
+    // Fit connected blocks first, then tuck individual houses into irregular gaps.
+    const blocks=[];
+    const attempts=6200+Math.floor(random()*8500);
+    for (let attempt=0;attempt<attempts;attempt++) {
+      const road=pick(streets), t=random(), side=random()<.5 ? 1 : -1;
+      const count=attempt<attempts*.17 ? pick([2,3,3,4]) : attempt<attempts*.38 ? 2 : 1;
+      const width=count*(.74+random()*.42), depth=.69+random()*.46;
+      const offset=side*((road.width+depth)/2+.13+random()**2*5.25);
+      const x=road.from[0]+t*road.dx-road.dz*offset/road.length;
+      const z=road.from[1]+t*road.dz+road.dx*offset/road.length;
+      const yaw=road.angle+(side>0 ? Math.PI : 0)+(random()-.5)*(count>1 ? .48 : .95);
+      const site=plot(x,z,width+.04,depth+.19,yaw);
+      if (!vacant(site)) continue;
+      occupied.push(site);
+      blocks.push({x,z,width,depth,yaw});
+      townhouses(x,z,width,depth,yaw,count);
+    }
+    // Extend existing blocks at the ends and across their backyards before planting trees.
+    for (const {x,z,width,depth,yaw} of blocks) {
+      const c=Math.cos(yaw), s=Math.sin(yaw);
+      for (const sign of [-1,1]) {
+        const along=sign*(width/2+.43), back=depth/2+.56;
+        for (const [dx,dz,angle] of [[along,0,yaw],[sign*(width/2-.38),-back,yaw+Math.PI]]) {
+          const cx=x+c*dx-s*dz, cz=z+s*dx+c*dz;
+          const site=plot(cx,cz,.8,.86,angle);
+          if (!vacant(site)) continue;
+          occupied.push(site);
+          townhouses(cx,cz,.76,.68,angle,1);
+        }
+      }
+    }
+    for (let i=0;i<1400;i++) {
+      const x=(random()-.5)*46, z=(random()-.5)*34;
+      const site=plot(x,z,1.08,1.1);
+      if (!vacant(site)) continue;
+      const garden=plot(x,z,1.27,1.37);
+      if (random()<.35 && vacant(garden)) {
+        occupied.push(garden);
+        beds(x,z);
+      } else {
+        occupied.push(site);
+        cypress(x,z,1.18+random()*1.63);
+      }
+    }
+  }
+
+  function tent(id,{x,depth:z,width:w,length:d,height,yaw}) {
+    const put=rotatedPlace(x,z,yaw);
+    const y=ground(x,z), h=height-.22, front=z+d/2;
+    const canvas=id==='castle' ? '#f2d89e' : '#dbb47c';
+    const band={castle:banner,archery:'#ad6042',barracks:'#517789',stables:'#976445'}[id]??'#87674b';
+    // The wedge runs front to back. Reinforced canvas bands wrap both slopes.
+    put(x,y+h/2,z,d,h,w,canvas,true,Math.PI/2,'gable');
+    for (const sign of [-1,1]) {
+      put(x,y+h/2,z+sign*d*.37,.14,h+.028,w+.045,band,false,Math.PI/2,'gable');
+      for (const end of [-1,1]) {
+        const u=x+sign*(w/2+.10), v=z+end*d*.38;
+        put(u,y+.105,v,.075,.22,.075,timber);
+      }
+    }
+    put(x,y+h*.34,front+.02,.05,h*.68,w*.52,band,false,Math.PI/2,'gable');
+    put(x,y+h*.3,front+.052,.055,h*.60,w*.41,'#382923',false,Math.PI/2,'gable');
+    put(x,y+h,z,.075,.073,d+.27,oak);
+    put(x,y+h*.5,z-d/2-.022,.061,h,.056,oak);
+    put(x,y+.034,front+.24,w*.39,.045,.41,band,false);
+    if (id==='castle') {
+      put(x,y+h+.21,z,.05,.55,.05,oak);
+      put(x+.27,y+h+.34,z,.54,.245,.04,banner,false);
+      put(x+.27,y+h+.34,z,.075,.245,.049,'#fff0c7',false);
+    }
+  }
+
+  function hearth() {
+    const {x,depth:z}=campfire, y=ground(x,z);
+    place(x,y+.012,z,2.38,.038,2.12,'#977854',true,0,'round');
+    place(x,y+.052,z,1.08,.06,1.08,'#453831',false,0,'round');
+    for (let i=0;i<11;i++) {
+      const a=i*Math.PI*2/11;
+      place(x+.51*Math.cos(a),y+.116,z+.51*Math.sin(a),.22,.19+.045*(i%2),.27,masonry[i%5],false,a,'round');
+    }
+    for (const sign of [-1,1]) {
+      place(x,y+.15,z+sign*.115,.71,.13,.14,timber,false,sign*.46);
+      place(x-.96,y+.145,z+sign*.42,.23,.25,.71,oak,true,-sign*.38);
+    }
+    torches.push({...campfire,campfire:true});
+  }
+
+  function settlement() {
+    if (level<=2) hearth();
+    for (const id of Object.keys(villageBuildings)) {
+      const building=plots[id];
+      if (!building) continue;
+      if (level===1 || level===2 && (id==='workshop' || id==='research')) tent(id,building);
+      else house(id,building);
+    }
+    if (level===1) {
+      for (const [x,z] of [[-2.61,-3.96],[-3.14,-4.58],[2.67,-4.4],[4.32,1.84],[-4.34,2.35]]) {
+        cypress(x,z,1.7+random()*1.7,false);
+      }
+      return;
+    }
+    well(villagePoints.well.x,villagePoints.well.depth);
+    pave([-5.1,-3],[5.1,-3],.65,dirt);
+    pave([0,-3],[0,3.8],.72,dirt);
+    pave([0,.31],[5.9,.37],.62,dirt);
+    pave([0,2.64],[5.52,3.21],.67,dirt);
+    fence(5.58,-3.46,1.26,0);
+    fence(6.23,-3.99,1.17,Math.PI/2);
+    cart(5.92,-3.04);
+    if (level===2) {
+      for (const x of [-2,2]) cypress(x,3.44,2,false);
+      return;
+    }
+
+    // A timber lookout rises over the hall before the stone keep is built.
+    const hall=plots.castle, z=hall.depth, y=ground(0,z);
+    place(0,y+2.55,z,1.02,1.12,.97,oak);
+    place(0,y+2.87,z+.49,.76,.22,.04,shade,false,0,'pane');
+    place(0,y+3.45,z,1.33,.81,1.24,hall.roof,true,0,'spire');
+    place(0,y+3.92,z,.07,.29,.07,'#e1ba64');
+    pave([0,2.64],[-5.25,3.04],.79,dirt);
+    pave([-5.15,.2],[0,.31],.59,dirt);
+    church();
+    for (const cottage of villageCottages.slice(0,6)) house('cottage',cottage);
+    stall(villagePoints.market.x,villagePoints.market.depth,'#9b6150');
+    const {x,depth}=villagePoints.gardens;
+    for (const side of [-1,1]) {
+      beds(x+side*.45,depth-side*.13,true);
+      fence(side*3.65,5.51,3.74,0);
+      torch(side*1.35,-3.7);
+      torch(side*.94,4.23);
+      cypress(side*6.86,-1.25,2.37,false);
+    }
+    torch(-3.13,.71);
+    bench(-3.76,1.24);
+  }
+
+  if (level===5) outerWards();
+  const firstGreen=greens.length, firstTorch=torches.length;
+  if (hand<0) {
+    place=(x,y,z,w,h,d,color,snowy,angle,shape)=>{
+      const yaw=Array.isArray(angle) ? [-angle[0],angle[1],angle[2]] : -(angle??0);
+      emit(-x,y,z,w,h,d,color,snowy,yaw,shape);
+    };
+  }
+  function citadel() {
+    wall.slice(0,-1).forEach((start,i)=>curtain(start,wall[i+1],i,1.03));
+    for (const i of citadelTowers) tower(...wall[i],1.09,1.68,undefined,true);
+    gatehouse(0,gate,1.38,2.30,banner);
+    curtain([-8.16,-2.14],[-1.15,-2.28],1,1.32);
+    curtain([1.15,-2.28],[8.12,-2.45],3,1.32);
+    gatehouse(0,-2.28,1.07,2.56,banner);
+
+    pave([0,5.98],[0,-2.84],1.33,cobbles,1.75);
+    pave([-3.32,2.83],[2.65,2.70],2.20,cobbles,1.91);
+    pave([-6.05,2.59],[-5.17,2.55],.53,paving);
+    pave([-5.17,2.55],[-4.58,3.13],.52,paving);
+    pave([-4.58,3.13],[-3.32,3.12],.55,paving);
+    pave([2.58,2.76],[6.88,3.23],.84,paving,.55);
+    pave([-5.25,.17],[-.51,.03],.67,cobbles);
+    pave([.48,.19],[6.06,.36],.66,cobbles,.51);
+    pave([-5.16,-3.03],[5.21,-3.05],.87,cobbles);
+    pave([1.66,-1.80],[5.68,-1.82],.54,paving,.43);
+
+    keep();
+    for (const [id,building] of Object.entries(villageBuildings)) {
+      if (id!=='castle') house(id,building);
+    }
+    for (const [i,cottage] of villageCottages.entries()) {
+      const yaw=[0,.12,-.19,-.12,0,.24,-.48,.29,.46,-.38,.22][i];
+      if (!cottage.chimney && random()<.24) cypress(cottage.x,cottage.depth,1.3+random());
+      else house('cottage',{...cottage,roof:pick(localRoofs),yaw});
+    }
+    townhouses(-2.87,-1.06,2.4,.95,.08,3);
+    townhouses(-6.87,-3.47,1.96,.79,-1.12,2);
+    townhouses(6.96,-3.4,1.92,.8,1.2,2);
+    townhouses(5.04,-.78,1.11,1.13,-.09,1);
+    townhouses(-3.98,-6.84,1.83,.77,-.32,2);
+    townhouses(3.96,-6.85,1.85,.78,.28,2);
+    church();
+
+    house('hall',{x:-4.19,depth:-5.62,width:2.21,length:1.04,wallHeight:1.36,roofHeight:.80,roof:'#646767',plaster:'#aca28a'});
+    house('store',{x:4.16,depth:-5.71,width:1.79,length:1.12,wallHeight:.85,roofHeight:.52,roof:'#79654d'});
+    well(villagePoints.well.x,villagePoints.well.depth);
+    well(2.60,-3.66);
+    stall(villagePoints.market.x,villagePoints.market.depth,'#9b6150');
+    stall(1.67,2.92,'#677776');
+    stall(-2.02,.52,'#a48557');
+    bench(-3.76,1.24);
+    for (const [x,z] of [[-.94,4.23],[.94,4.23],[.97,1.44],[-1.42,2.77],
+      [-3.13,.71],[3.95,2.74],[-1.66,-3.49],[1.66,-3.49]]) torch(x,z);
+
+    fence(-3.94,5.66,1.09,0);
+    fence(3.74,5.63,1.20,0);
+    fence(7.20,.52,1.22,Math.PI/2);
+    fence(5.58,-3.46,1.26,0);
+    fence(6.23,-3.99,1.17,Math.PI/2);
+    const {x:gardenX,depth:gardenDepth}=villagePoints.gardens;
+    greens.push([gardenX,gardenDepth,2.24,1.66]);
+    beds(gardenX+.45,gardenDepth-.13,true);
+    beds(gardenX-.45,gardenDepth+.13,true);
+    for (const [x,z] of [[-3.45,5.27],[3.70,5.29],[6.81,.49],[-6.56,-1.03]]) beds(x,z);
+    for (const [x,z] of [[-3.59,2.16],[5.92,-3.04]]) cart(x,z);
+    if (level===5) cart(1.82,19.45);
+    for (const [x,z] of [[-5.67,-3.33],[5.92,-4.48],[6.12,-4.63],[5.78,.44],[-1.94,1.34],[3.05,2.37],[1.88,5.40]]) {
+      const y=ground(x,z);
+      place(x,y+.18,z,.29,.36,.29,oak,true,undefined,'round');
+      for (const height of [.08,.25]) place(x,y+height,z,.306,.046,.306,timber,false,undefined,'round');
+    }
+  }
+  if (level>=4) citadel();
+  else settlement();
+  for (const [x,z] of archeryTargets(level)) {
+    const y=ground(x,z);
     place(x,y+.27,z,.081,.52,.082,oak);
     place(x,y+.52,z,.34,.34,.080,'#c5ab73',true,undefined,'target');
     place(x,y+.52,z+.051,.18,.18,.036,'#905944',false,undefined,'target');
   }
-
-  fence(-3.94,5.66,1.09,0);
-  fence(3.74,5.63,1.20,0);
-  fence(7.20,.52,1.22,Math.PI/2);
-  fence(5.58,-3.46,1.26,0);
-  fence(6.23,-3.99,1.17,Math.PI/2);
-  const {x:gardenX,depth:gardenDepth}=villagePoints.gardens;
-  beds(gardenX+.45,gardenDepth-.13);
-  beds(gardenX-.45,gardenDepth+.13);
-  for (const [x,z] of [[-3.45,5.27],[3.70,5.29],[6.81,.49],[-6.56,-1.03]]) beds(x,z);
-  for (const [x,z] of [[-3.59,2.16],[4.51,2.60],[5.92,-3.04]]) cart(x,z);
-  for (const [x,z] of [[-5.67,-3.33],[5.92,-4.48],[6.12,-4.63],[5.78,.44],[-1.94,1.34],[3.05,2.37],[1.88,5.40]]) {
-    const y=ground(x,z);
-    place(x,y+.18,z,.29,.36,.29,oak,true,undefined,'round');
-    for (const height of [.08,.25]) place(x,y+height,z,.306,.046,.306,timber,false,undefined,'round');
+  if (hand<0) {
+    for (const green of greens.slice(firstGreen)) green[0]*=-1;
+    for (const torch of torches.slice(firstTorch)) torch.x*=-1;
   }
+  const boundary=level===5 ? perimeter : level===4 ? wall.map(([x,z])=>[x*hand,z]) : null;
+  return {perimeter:boundary,greens,torches};
 }

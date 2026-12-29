@@ -173,6 +173,7 @@ export function developmentApp(source) {
   const adaptedHead=head.replace('const team = inviteId ? 1 : 0;','const team = inviteId ? 1 : 0;\nlet controlledTeam=team, roomConnecting=false;');
   if (adaptedHead===head) throw new Error('Camp réseau introuvable.');
   return `import {bindControlledTeam, bindMatchControls, isAIControlled, showAllTroops, simulationSteps} from '/dev/admin/session.js';\nimport {deleteSquad} from '/dev/admin/actions.js';\n`+adaptedHead+`
+window.addEventListener('dev-village-preview',event=>home.previewLevel(event.detail));
 bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
   canStartSolo: () => !mapLoading && !roomConnecting && !ready && !disconnectReason,

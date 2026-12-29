@@ -14,8 +14,9 @@ import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from 
 import {isSiege,ramCycle,ramWheelRadius} from './siege.js?v=battering-ram1';
 import {hasBow,isMounted,mountedBowDrawTime} from './troop-types.js?v=horse-archer1';
 import {angleDifference} from './mounted-motion.js?v=movement2';
-import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=forest-zones1';
-import {buildVillageArchitecture} from './village-architecture.js?v=forest-zones1';
+import {KEEP_FLAG_HEIGHT,villageBuildings,villagePosition} from './village-map.js?v=growth1';
+import {buildVillageArchitecture,CITY_RADIUS} from './village-architecture.js?v=growth1';
+import {createVillageLights,villageLightLevel} from './village-lights.js?v=growth1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,villageCameraDefault,zoomCamera} from './map-camera.js?v=village-view1';
 const box = new T.BoxGeometry();
 export const CITY_KEEP_SETBACK=1.52;
@@ -41,7 +42,8 @@ const knightDark = new T.MeshLambertMaterial({color:'#293640',flatShading:true})
 const timberPaint = new T.MeshLambertMaterial({color:'#73543a',flatShading:true});
 const facePaint = new T.MeshLambertMaterial({color:'#d6aa79',flatShading:true});
 const villageClothes=Object.fromEntries(Object.entries({
-  ochre:'#c19858',green:'#80945d',blue:'#718aab',rust:'#b77456'
+  ochre:'#e1ad51',green:'#83a954',blue:'#659ad0',rust:'#cf6a45',plum:'#a36c9d',
+  teal:'#359b98',ivory:'#f3dfb2',baker:'#d58551',doctor:'#348979',smith:'#835145'
 }).map(([name,color])=>[name,new T.MeshLambertMaterial({color,flatShading:true})]));
 const horsePaint = new T.MeshLambertMaterial({color:'#704a36',flatShading:true});
 const manePaint = new T.MeshLambertMaterial({color:'#382820',flatShading:true});
@@ -129,9 +131,20 @@ function villageCargo(part,cargo) {
   if (cargo==='bucket') {
     part(villageShapes.round,timberPaint,.22,.38,.30,.31,.32,.31);
     part(villageShapes.round,metalPaint,.22,.51,.30,.33,.06,.33);
-  } else if (cargo==='basket') {
+  } else if (cargo==='cloth') {
+    for (let i=0;i<3;i++) part(box,i===1 ? villageClothes.blue : villageClothes.ivory,i*.024,.45+.09*i,.35,.48,.083,.32);
+  } else if (cargo==='sack' || cargo==='pots') {
+    const paint=cargo==='sack' ? villageClothes.ochre : villageClothes.rust;
+    part(villageShapes.round,paint,0,.54,.35,.42,.34,.39);
+    part(villageShapes.ring,paint,0,.74,.35,.24,.1,.24);
+  } else if (cargo==='satchel') {
+    part(box,timberPaint,.22,.41,.31,.36,.33,.2);
+    part(box,metalPaint,.22,.47,.42,.1,.08,.04);
+  } else if (cargo) {
     part(box,timberPaint,0,.49,.33,.40,.22,.31);
-    part(box,villageClothes.green,0,.61,.33,.34,.08,.23);
+    const paint=cargo==='tools' ? knightSteel : cargo==='bread' ? villageClothes.ochre
+      : cargo==='apples' ? villageClothes.rust : villageClothes.green;
+    for (const x of [-.11,.1]) part(box,paint,x,.63,.33,.16,cargo==='herbs' ? .26 : .13,.24);
   }
 }
 
@@ -272,7 +285,24 @@ function troopModel(team,type,role,villager,cargo,riding=false) {
     part(tunic,0,.49,0,.53,.62,.44,cloth,torso);
     part(box,0,.42,.225,.45,.19,.046,timberPaint,torso);
     part(greatHelm,0,1.02,0,.83,.94,.77,facePaint,head);
-    part(hood,0,1.18,-.034,.84,.59,.79,cloth,head);
+    const cap=villager==='baker' || villager==='doctor' ? villageClothes.ivory : cloth;
+    part(hood,0,1.18,-.034,.84,.59,.79,cap,head);
+    for (const x of [-.09,.09]) part(box,x,1.055,.231,.043,.045,.04,knightDark,head);
+    if (villager==='baker' || villager==='smith') {
+      part(box,0,.5,.24,.37,.52,.06,villager==='smith' ? knightDark : villageClothes.ivory,torso);
+      if (villager==='baker') part(villageShapes.round,0,1.32,0,.57,.17,.55,cap,head);
+    }
+    if (villager==='doctor') {
+      part(box,0,.59,.24,.24,.07,.04,cap,torso);
+      part(box,0,.59,.24,.07,.24,.04,cap,torso);
+    }
+    if (villager==='green' || villager==='ochre') {
+      part(villageShapes.round,0,1.19,0,.77,.08,.73,villageClothes.ochre,head);
+    }
+    if (villager==='smith' && !cargo) {
+      part(box,.31,.42,.19,.065,.07,.49,timberPaint,right);
+      part(box,.31,.42,.39,.18,.23,.14,knightSteel,right);
+    }
     for (const [side,arm] of [[-1,left],[1,right]]) {
       part(box,side*.26,.56,.052,.16,.30,.17,cloth,arm);
       part(box,side*.27,.42,.081,.14,.15,.15,facePaint,arm);
@@ -657,11 +687,29 @@ function poseFootTroop({torso,head,left,right,feet,string,halfString,pike},pose,
   right.rotation.x=-.24*stride;
 
   if (unit.villager) {
-    if (unit.cargo==='basket') left.rotation.x=right.rotation.x=-.85;
-    if (unit.cargo==='bucket') right.rotation.x=-.5;
-    if (unit.cargo && !unit.activity.moving) {
-      torso.rotation.x=.19+.12*idle;
+    const {gesture,exchange}=unit.activity;
+    const beat=pose.reducedMotion ? 0 : Math.sin(phase);
+    if (gesture==='speak' || gesture==='teach') {
+      right.rotation.x=-1.24-.48*idle;
+      torso.rotation.y+=.21*idle;
+      head.rotation.x+=.12*beat;
+    } else if (gesture==='listen' || gesture==='rest') {
+      head.rotation.y+=gesture==='rest' ? .5*idle : 0;
+      head.rotation.x+=gesture==='listen' ? .18*beat : 0;
+    } else if (gesture==='hammer') {
+      const lift=(1+beat)*.5;
+      right.rotation.x=-.32-1.6*lift;
+      torso.rotation.x+=.38*(1-lift);
       head.rotation.x+=.22;
+    } else if (gesture==='work') {
+      torso.rotation.x+=.21+.19*idle;
+      head.rotation.x+=.21;
+      right.rotation.x=-.86-.43*beat;
+      left.rotation.x=-.74+.28*beat;
+    }
+    if (exchange || unit.cargo) {
+      right.rotation.x=unit.cargo==='bucket' ? -.5 : -1;
+      if (unit.cargo!=='bucket' && unit.cargo!=='satchel') left.rotation.x=-1;
     }
     return;
   }
@@ -1123,6 +1171,47 @@ function grassTexture(colors,random) {
  return texture;
 }
 
+function pavementGeometry({perimeter,greens}) {
+ if (!perimeter) return new T.BufferGeometry();
+ // One continuous paved surface follows the wall. Openings expose the seasonal grass.
+ const shape=new T.Shape(perimeter.map(([x,z])=>new T.Vector2(x,z)));
+ for (const [x,z,w,d,yaw=0] of greens) {
+   const center=new T.Vector2(x,z);
+   const corners=[[-1,-1],[-1,1],[1,1],[1,-1]].map(([u,v])=>
+     new T.Vector2(x+u*w/2,z+v*d/2).rotateAround(center,yaw));
+   shape.holes.push(new T.Path(corners));
+ }
+ return new T.ShapeGeometry(shape).rotateX(-Math.PI/2);
+}
+
+function cityPavement(plan,snowCover) {
+ const canvas=document.createElement('canvas');
+ canvas.width=canvas.height=256;
+ const pen=canvas.getContext('2d');
+ const stones=['#938e84','#85837c','#9c988e','#908b80','#8a877e','#979187','#8f8e87'];
+ pen.fillStyle='#69675f';
+ pen.fillRect(0,0,256,256);
+ const widths=[24,32,40,32,24,40,40,24];
+ for (let row=0;row<16;row++) {
+   let x=-(row*13%24);
+   for (let i=0;i<widths.length;i++) {
+     const w=widths[(i+row)%widths.length];
+     pen.fillStyle=stones[(row*3+i*5+row*i*i)%stones.length];
+     pen.fillRect(x,row*16,w-1,15);
+     if (x<0) pen.fillRect(x+256,row*16,w-1,15);
+     x+=w;
+   }
+ }
+ const texture=new T.CanvasTexture(canvas);
+ texture.colorSpace=T.SRGBColorSpace;
+ texture.wrapS=texture.wrapT=T.RepeatWrapping;
+ texture.repeat.set(.2,.2);
+ texture.magFilter=T.NearestFilter;
+ const floor=new T.Mesh(pavementGeometry(plan),terrainMaterial(texture,snowCover));
+ floor.receiveShadow=true;
+ return floor;
+}
+
 const riverSurfaceEpsilon=.008;
 
 function terrainMaterial(grass,snowCover,stone,{leafLitter=false}={}) {
@@ -1537,8 +1626,9 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  // Keep static batches local so both the view and shadow cameras can skip distant forest.
  const sceneryCellSize=128;
  const tilePaint=new T.MeshLambertMaterial(), snowyTilePaint=snowyBoxMaterial(snowCover);
- function tile(x,y,z,w,h,d,color,snowy=false,orientation,geometry=box,levels=allSceneryLevels) {
-   const material=snowy ? snowyTilePaint : tilePaint;
+ const panePaint=new T.MeshLambertMaterial({emissive:0xffac49,emissiveIntensity:0});
+ function tile(x,y,z,w,h,d,color,snowy=false,orientation,geometry=box,levels=allSceneryLevels,
+   material=snowy ? snowyTilePaint : tilePaint) {
    // Replacement silhouettes have their own batches. Parts that carry through
    // to full detail can share one mesh with a shorter instance count at low zoom.
    const replacement=levels===sceneryOverview || levels===sceneryStandard ? levels : 0;
@@ -1561,11 +1651,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  // The scene root, the scenery group and its batches stay at the origin. Opting
  // them out lets three.js skip about a thousand matrix updates on every frame.
  scene.matrixAutoUpdate=scenery.matrixAutoUpdate=false;
- const villageChimneys=[
-   {building:villageBuildings.workshop,requiresUpgrade:false},
-   {building:villageBuildings.archery,requiresUpgrade:true},
-   ...villageCottages.filter(cottage=>cottage.chimney).map(building=>({building,requiresUpgrade:false}))
- ].map(({building,requiresUpgrade},index)=>{
+ const villageChimneys=[];
+ function addVillageChimney(index) {
    const group=new T.Group();
    const brick=new T.MeshLambertMaterial({color:'#877566'});
    const stack=part(group,box,brick,0,.15,0,.19,.53,.21);
@@ -1579,8 +1666,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      return puff;
    });
    arena.add(group);
-   return {building,requiresUpgrade,index,group,smoke};
- });
+   villageChimneys.push({index,group,smoke});
+ }
  const naturalOutside=outside.material;
  const forestTint=new T.Color('#d4dbdf');
  const stone=grassTexture(['#8b816d','#928773','#817865','#9b8e79','#777563'],rand);
@@ -1612,6 +1699,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  scene.add(relief,water);
  let surface, cosine=1, sine=0;
  function groundY(x,z) {
+   if (layoutVillage) return sceneryHeight(x*cosine+z*sine,z*cosine-x*sine);
    return surface ? surface.heightAt(x*cosine+z*sine,z*cosine-x*sine) : 0;
  }
  function footstepSurface(x,z,cover,rain) {
@@ -1630,7 +1718,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  let reliefX=[], reliefZ=[];
  function sceneryHeight(x,z) {
    if (!surface) return 0;
-   if (Math.abs(x)<surface.halfWidth && Math.abs(z)<surface.halfDepth) return surface.heightAt(x,z);
+   if (!layoutVillage && Math.abs(x)<surface.halfWidth && Math.abs(z)<surface.halfDepth) return surface.heightAt(x,z);
    if (!layoutRelief) return 0;
    const col=reliefCell(reliefX,x), row=reliefCell(reliefZ,z), stride=reliefX.length;
    const dx=T.MathUtils.clamp((x-reliefX[col])/(reliefX[col+1]-reliefX[col]),0,1);
@@ -1699,6 +1787,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    reliefZ=Array.from({length:rows+2*zOffsets.length},(_,i)=>coordinate(i-zOffsets.length,rows,halfDepth,zOffsets));
    const low=new T.Color('#ffffff'), high=new T.Color('#dad4a7'), shade=new T.Color(), tint=new T.Color();
    const silt=new T.Color('#bda987');
+   // Grade only the home scene's mesh. The shared battlefield elevation stays intact.
+   const cityX=map.castleDepth*sine, cityZ=map.castleDepth*cosine;
+   const cityHeight=layoutVillage ? Math.max(surface.heightAt(cityX,cityZ),(river?.level??0)+.5) : 0;
+   const cityRadius=villageRadius*layoutScale+spacing;
    const meadowTint=layoutVegetation.meadow, noiseSeed=map.seed^0x7d42ee6b;
    for (let row=-zOffsets.length;row<rows+zOffsets.length;row++) {
      for (let column=-xOffsets.length;column<columns+xOffsets.length;column++) {
@@ -1711,6 +1803,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        if (outer) {
          height=landform(map,x,z);
          if (river) height=riverbedHeight(height,river.banks[index],river.level);
+       }
+       if (layoutVillage) {
+         const distance=Math.hypot(x-cityX,z-cityZ);
+         height=T.MathUtils.lerp(cityHeight,height,T.MathUtils.smoothstep(distance,cityRadius,cityRadius+20));
        }
        const vertex=positions.length/3;
        depths.push(waterDepths[index]);
@@ -1969,7 +2065,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    const map=s.map, angle=map?.angle??0, cellSize=4;
    const noiseSeed=(map?.seed??367)^0x7d42ee6b;
    const castles=[0,1].map(team=>({
-     x:0,z:castleZ(s,team),radius:(layoutVillage && team===0 ? VILLAGE_HALF_WIDTH+.2 : 5.4)*castleScale(map)
+     x:0,z:castleZ(s,team),radius:(layoutVillage && team===0 ? villageRadius : 5.4)*castleScale(map)
    }));
    const footprints=castles.concat(s.towers.map(tower=>({
      x:towerBuildingX(map,tower.x),z:tower.z,radius:1.55*towerScale(map)
@@ -2034,7 +2130,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        && elevationPace(map,site,site,padding)>0;
    }
    // Trees come from the shared forest layout, which the rules also use for concealment.
-   const village=layoutVillage ? {blueCastleRadius:VILLAGE_HALF_WIDTH+.2} : undefined;
+   const village=layoutVillage ? {blueCastleRadius:villageRadius} : undefined;
    for (const {x,z,size,style,distant} of forestTrees(map,backdropRadius,village)) {
      markPlant(x,z);
      if (distant) distantTree(x,z,size,style);
@@ -2373,14 +2469,33 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    flag.position.set(0,base+4.44*scale,z+keepDepth*front*scale);
    flag.scale.set(1.08*scale,.65*scale,1.08*scale);
  }
- function expandedVillage(map,scale) {
+ let cityFloor, villageLights, citySeed, cityLevel;
+ function expandedVillage(map,scale,layout) {
    const home=map.castleDepth;
    const ground=(x,depth)=>groundY(x*scale,home-depth*scale)/scale;
    const place=(x,y,depth,width,height,length,color,snowy=true,orientation,shape)=>{
      tile(x*scale,y*scale,home-depth*scale,width*scale,height*scale,length*scale,color,snowy,orientation,
-       villageShapes[shape]??box);
+       villageShapes[shape]??box,allSceneryLevels,shape==='pane' ? panePaint : undefined);
    };
-   buildVillageArchitecture(place,ground,colors[0]);
+   const plan=buildVillageArchitecture(place,ground,colors[0],layout);
+   if (!cityFloor) {
+     cityFloor=cityPavement(plan,snowCover);
+     arena.add(cityFloor);
+   } else if (citySeed!==layout.seed || cityLevel!==layout.level) {
+     cityFloor.geometry.dispose();
+     cityFloor.geometry=pavementGeometry(plan);
+   }
+   if (cityLevel!==layout.level) {
+     villageLights?.dispose();
+     villageLights=createVillageLights(plan.torches);
+     cityFloor.add(villageLights.group);
+   } else villageLights.relocate(plan.torches);
+   while (villageChimneys.length<layout.chimneys.length) addVillageChimney(villageChimneys.length);
+   cityLevel=layout.level;
+   citySeed=layout.seed;
+   cityFloor.visible=true;
+   cityFloor.scale.setScalar(scale);
+   cityFloor.position.set(0,(ground(0,0)+.018)*scale,home);
    const {x,depth}=villageBuildings.castle;
    const flag=castleFlags[0];
    flag.position.set(x*scale,(ground(x,depth)+KEEP_FLAG_HEIGHT)*scale,home-depth*scale);
@@ -2534,7 +2649,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        const wheelRadius=unit.type==='batteringRam' ? ramWheelRadius : .38;
        pose.roll=((pose.roll??0)+travel/wheelRadius)%(2*Math.PI);
      }
-     const bob=rig && mounted ? pose.gait*(.08+.08*Math.cos(pose.phase)) : 0;
+     const bob=rig && mounted ? pose.gait*(.08+.08*Math.cos(pose.phase))
+       : !rig && !reduce && unit.activity?.moving ? .04*(1+Math.sin(s.time*15+unit.id)) : 0;
      const tilt=rig && mounted ? .10*pose.gait*Math.sin(pose.phase) : 0;
      const moved=terrainChanged || unit.x!==pose.x || unit.z!==pose.z || unit.type!==pose.type;
      if (moved) {
@@ -2559,7 +2675,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        pose.bob=bob;
        dummy.position.set(unit.x,pose.height+.12+bob,unit.z);
        dummy.rotation.set(tilt,heading,0,'YXZ');
-       dummy.scale.set(1,1,1);
+       dummy.scale.setScalar(unit.villager ? (unit.activity.job==='Pupil' ? .84 : 1.12) : 1);
        dummy.updateMatrix();
        pose.body.copy(dummy.matrix);
      }
@@ -2890,16 +3006,19 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    return spans;
  }
  let layoutSeed=null, layoutRelief, layoutRiverbeds, layoutSeason, layoutVillage=false;
+ let villageRadius, villageLevel;
  let layoutWidth=W, layoutDepth=H, layoutScale=1, layoutOutline;
  let layoutVegetation=defaultVegetation, borderDistanceAt;
  function drawLayout(s,village) {
    if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutRiverbeds===s.map?.riverbeds
-     && layoutSeason===s.season && layoutVillage===village) return false;
+     && layoutSeason===s.season && layoutVillage===village && (!village || villageLevel===s.layout.level)) return false;
    layoutSeed=s.map?.seed;
    layoutRelief=s.map?.relief;
    layoutRiverbeds=s.map?.riverbeds;
    layoutSeason=s.season;
    layoutVillage=village;
+   villageLevel=village ? s.layout.level : 0;
+   villageRadius=villageLevel===1 ? 5.6 : villageLevel<5 ? 9.5 : CITY_RADIUS;
    layoutVegetation=vegetationPalettes.get(layoutSeason)??defaultVegetation;
    arena.rotation.y=maskArena.rotation.y=s.map?.angle??0;
    cosine=Math.cos(arena.rotation.y);
@@ -2949,7 +3068,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    for (const parent of [scenery,structures]) {
      for (const mesh of parent.children) {
        if (mesh.geometry!==box && mesh.geometry!==taperedWood && !villageGeometries.has(mesh.geometry)) mesh.geometry.dispose();
-       if (mesh.material!==tilePaint && mesh.material!==snowyTilePaint) mesh.material.dispose();
+       if (mesh.material!==tilePaint && mesh.material!==snowyTilePaint && mesh.material!==panePaint) mesh.material.dispose();
        mesh.dispose?.();
      }
      parent.clear();
@@ -2970,19 +3089,20 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
      emitScenery(structures,false);
    }
+   castleFlags[0].visible=!layoutVillage || villageLevel>=4;
    castleFlags[1].visible=!layoutVillage;
-   if (layoutVillage) expandedVillage(s.map,layoutScale);
+   if (layoutVillage) expandedVillage(s.map,layoutScale,s.layout);
    else {
+     if (cityFloor) cityFloor.visible=false;
      fortifiedCity(0,castleZ(s),layoutScale);
      fortifiedCity(1,castleZ(s,1),layoutScale);
    }
-   for (const {building,group} of villageChimneys) {
+   for (const {index,group} of villageChimneys) {
      group.visible=false;
-     if (!layoutVillage) continue;
-     const {x,depth,chimney:[offsetX,offsetDepth,height]}=building;
-     const chimney=villagePosition(s.map,x+offsetX,depth+offsetDepth,height);
-     const house=villagePosition(s.map,x,depth);
-     group.position.set(chimney.x,groundY(house.x,house.z)+chimney.y,chimney.z);
+     if (!layoutVillage || !s.layout.chimneys[index]) continue;
+     const {x,depth,height}=s.layout.chimneys[index];
+     const chimney=villagePosition(s.map,x,depth,height);
+     group.position.set(chimney.x,groundY(chimney.x,chimney.z)+chimney.y,chimney.z);
      group.scale.setScalar(layoutScale);
    }
    emitScenery(structures);
@@ -3329,8 +3449,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        pose.centerY=(pivot.y-framingY)*baseZoom/halfHeight-frameY;
      }
    }
-   if (layoutVillage) limitCameraPan(pose,Math.abs(villageCameraDefault.centerX),Math.abs(villageCameraDefault.centerY));
-   else limitCameraPan(pose);
+   // The outer wards can span several phone screens even at the initial zoom.
+   const reach=layoutVillage ? villageRadius*layoutScale*baseZoom : 0;
+   limitCameraPan(pose,reach/halfWidth+Math.abs(frameX),reach/halfHeight+Math.abs(frameY));
    activeZoom=pose.zoom*baseZoom;
    viewWidth=2*halfWidth/activeZoom;
    const viewHeight=2*halfHeight/activeZoom;
@@ -3352,7 +3473,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const ground=pickGround();
    if (ground) {
      const sideSign=facing===1 ? -1 : 1;
-     effects.setFocusPlane(ground,viewX,viewZ,layoutVillage ? layoutScale*11 : focusRange/activeZoom);
+     effects.setFocusPlane(ground,viewX,viewZ,layoutVillage ? layoutScale*villageRadius : focusRange/activeZoom);
      meadowFocus.copy(ground);
      weatherAudio?.setListener(ground,sideSign,activeZoom,audibleTrees,halfWidth/activeZoom,surface?.river);
    }
@@ -3373,13 +3494,17 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const span=Math.max(fieldHeight*h/usableHeight,(layoutWidth+13)/ratio);
    halfWidth=span*ratio/2;
    halfHeight=span/2;
-   // Keep the citadel's closest pins separated even when the outer wards extend offscreen.
+   // Start close to the campfire, then leave headroom for the keep and flag.
    const sidePanel=w>760 || (w>=600 && h<=500);
    const minPitch=w>760 ? 27 : 21;
-   const pitch=Math.max(minPitch,Math.min(w/(sidePanel ? 29 : 18.7),h/30));
+   const room=sidePanel ? w-250 : w;
+   let pitch=Math.max(minPitch,Math.min(w/(sidePanel ? 29 : 18.7),h/30));
+   if (villageLevel===1) pitch=Math.min(room/10.8,h/10.6);
+   if (villageLevel===2 || villageLevel===3) pitch=Math.max(minPitch,Math.min(room/20,h/18));
+   if (villageLevel===4) pitch=Math.min(Math.max(minPitch,room/20),h/23);
    villageZoom=span*pitch/(layoutScale*h);
    villageFrameX=sidePanel ? Math.min(.4,244/w) : 0;
-   villageFrameY=sidePanel ? (h<500 ? .16 : -.02) : -.14;
+   villageFrameY=sidePanel ? (h<500 ? .16 : villageLevel<5 ? .08 : -.02) : -.14;
    framingY=(topInset-bottomInset)*halfHeight/h;
    focusY=-framingY/halfHeight;
    focusRange=fieldHeight/(2*framingProjection);
@@ -3412,7 +3537,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    cameraTarget.set(0,0,0);
    if (layoutVillage) {
      const z=castleZ(landscapeState);
-     arena.localToWorld(cameraTarget.set(0,groundY(0,z)+layoutScale*1.72,z+layoutScale*.65));
+     const focusHeight=villageLevel<=2 ? .72 : 1.72;
+     arena.localToWorld(cameraTarget.set(0,groundY(0,z)+layoutScale*focusHeight,z+layoutScale*.65));
    }
    cameraDirection.set(viewX*Math.cos(tilt),Math.sin(tilt),viewZ*Math.cos(tilt));
    camera.position.copy(cameraTarget).addScaledVector(cameraDirection,camera.isPerspectiveCamera ? perspectiveDistance : cameraDistance);
@@ -3491,8 +3617,9 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    drawPreview(s,preview);
    drawRallies(s,side);
    const now=performance.now()/1000;
-   for (const {requiresUpgrade,index,group,smoke} of villageChimneys) {
-     const visible=village && (!requiresUpgrade || s.lodgeLevel===2);
+   for (const {index,group,smoke} of villageChimneys) {
+     const chimney=village && s.layout.chimneys[index];
+     const visible=!!chimney && (!chimney.upgrade || s.lodgeLevel===2);
      if (group.visible!==visible) renderer.shadowMap.needsUpdate=true;
      group.visible=visible;
      if (!visible) continue;
@@ -3503,7 +3630,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        puff.material.opacity=.32*(1-phase);
      }
    }
-   const nextDetail=troopDetailAt(pixelsPerTile,troopDetail);
+   // Use one batched silhouette per outfit while a whole ward is visible.
+   const nextDetail=troopDetailAt(village ? pixelsPerTile*.55 : pixelsPerTile,troopDetail);
    const detailChanged=nextDetail!==troopDetail;
    if (detailChanged) {
      // Restart gait sampling when returning from the static overview models.
@@ -3553,6 +3681,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    lightning.intensity=lightningPower*(flash?.intensity??0);
    if (changed || s.time!==lightTime || newLightStart || weather!==lightWeather || (!showElevation && weatherBlend.active)) {
      const daylight=lighting.update(s,weather);
+     panePaint.emissiveIntensity=village ? villageLightLevel(daylight) : 0;
      riverLighting.riverSun.value.copy(sun.position).normalize();
      riverLighting.riverSunlight.value.copy(sun.color).multiplyScalar(sun.intensity/2.35*(1-.65*weather.cloudCover));
      precipitation.setLight(lighting.ambientTint,daylight);
@@ -3561,6 +3690,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      lightStart=s.dayStart;
      lightWeather=weather;
    }
+   if (village) villageLights.update(panePaint.emissiveIntensity,now,layoutScale,reducedMotion.matches);
    const shadowGeometryChanged=changed || detailChanged || sceneryLevelChanged || newLightStart || timeRewound || s.time-shadowTime>=1/30
      || s.units.length!==shadowUnits || walls!==shadowWalls;
    if (shadowGeometryChanged && (sun.castShadow || flash)) {

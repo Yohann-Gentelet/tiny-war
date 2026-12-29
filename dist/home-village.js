@@ -1,12 +1,67 @@
 import {troopStats} from './game.js?v=horse-archer1';
-import {applyVillageAction} from './village-profile.js?v=village1';
+import {applyVillageAction,villageProgress} from './village-profile.js?v=growth1';
 import {AI_DIFFICULTIES} from './opponent.js?v=horse-archer1';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=forest-zones1';
+import {createVillageView,villageBuildings,villagePoints,villagePosition,villagePlotsAtLevel} from './village-map.js?v=growth1';
+import {wardPoints} from './village-wards.js?v=wards2';
+import {timeOfDay} from './day-night.js?v=seasons4';
 
-const locations=Object.entries({...villageBuildings,...villagePoints});
+const places={...villagePoints,...wardPoints};
+const locations=Object.entries({...villageBuildings,...places});
 // Each character is one pixel. Dots are transparent.
 const pinPalette={'+':'#ffe8b1','#':'#ebc476','-':'#c38d49'};
 const pinIcons={
+  tent:[
+    '............','.....+......','.....++++...','.....+......','....+++.....','...++#++....',
+    '...+#.#+....','..++#.#++...','.++#...#++..','.++#...#++..','----...----.','............'
+  ],
+  inn:[
+    '..........','.++++++...','.+#++#+...','.######++.','.######.#.',
+    '.######.#.','.######--.','.######...','.------...','..........'
+  ],
+  granary:[
+    '....++....','....##....','.++.#..++.','..##.###..','.++.##.++.',
+    '..##.###..','..+.##.+..','...###-...','....--....','....--....'
+  ],
+  bakery:[
+    '..........','..........','..++.++...','.+##+##++.','+###.##.#-',
+    '#########-','-#######--','.--------.','..........','..........'
+  ],
+  green:[
+    '....++....','...+##+...','..+####+..','.++#####+.','+########+',
+    '.###--###.','....##....','....##....','...----...','..........'
+  ],
+  washhouse:[
+    '...++.....','..+##+..+.','..+##+....','...--.....','++++++++++',
+    '.########.','.########.','..######..','..------..','..........'
+  ],
+  doctor:[
+    '..........','...++++...','...+##+...','.+++##+++.','.+######+.',
+    '.+######+.','.---##---.','...-##-...','...----...','..........'
+  ],
+  apothecary:[
+    '......++..','.....+#-..','....+#-...','...+#-....','++++++++++',
+    '.########.','.########.','..-####-..','...----...','..######..'
+  ],
+  school:[
+    '..........','+++....+++','+##+..+##+','+###++###+','+###++###+',
+    '+###++###+','+###++###+','----++----','....--....','..........'
+  ],
+  orchard:[
+    '.....+++..','....###...','..++.#.++.','.+#######+','+#########',
+    '+#########','.########.','.########.','..--##--..','..........'
+  ],
+  smithy:[
+    '.....++...','....+##+..','...+####+.','....###---','...+#-.-..',
+    '..+#-.....','.+#-......','+#-.......','--........','..........'
+  ],
+  weaver:[
+    '..++++++..','..------..','...++##...','...##++...','...++##...',
+    '...##++...','...++##--.','..++++++.-','..------.-','..........'
+  ],
+  pottery:[
+    '..++++++..','...####...','...####...','..+####+..','.+######+.',
+    '.#++++++#.','.########.','..######..','...----...','..........'
+  ],
   castle:[
     '............',
     '.++.+..+.++.',
@@ -204,20 +259,34 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
   const title=root.querySelector('#home-building-title');
   const content=root.querySelector('#home-building-content');
   const marks=root.querySelector('#home-marks');
+  const stage=node('div','','home-stage');
+  stage.setAttribute('aria-live','polite');
+  title.before(stage);
   const saveStatus=root.querySelector('#home-save-status');
   const villageView=createVillageView();
   const pins=root.querySelector('#home-buildings');
   const mapStatus=root.querySelector('#home-map-status');
   const buttons={};
   let selected='castle', trial=null, currentView, activityList, activityText;
+  let person, status, level;
+  const overhead=[];
+  const clock=node('span','','home-clock');
+  root.querySelector('.home-header').append(clock);
+
+  function showResident(unit) {
+    person={id:unit.id,...unit.activity};
+    render();
+  }
 
   for (const [id,{name}] of locations) {
     const button=action('',()=>{
       selected=id;
+      person=null;
       trial=null;
       render();
     });
-    button.className=villagePoints[id] ? 'home-pin home-place-pin' : 'home-pin';
+    button.className=places[id] ? 'home-pin home-place-pin' : 'home-pin';
+    if (wardPoints[id]) button.classList.add('home-ward-pin');
     const label=node('span',name,'home-pin-label');
     label.setAttribute('aria-hidden','true');
     button.append(pinIcon(id),label);
@@ -321,25 +390,52 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     const profile=store.profile;
     marks.textContent=`${profile.marks} ${profile.marks===1?'mark':'marks'}`;
     saveStatus.hidden=store.persistent;
-    const lodgeName=profile.lodgeLevel===2 ? 'Archery lodge II' : 'Archery lodge';
-    buttons.archery.lastElementChild.textContent=lodgeName;
-    buttons.archery.setAttribute('aria-label',lodgeName);
-    for (const [id,button] of Object.entries(buttons)) button.setAttribute('aria-pressed',String(id===selected));
+    const progress=previewStage??villageProgress(profile);
+    const plots=villagePlotsAtLevel(progress.level);
+    if (level!==progress.level) {
+      level=progress.level;
+      person=null;
+      if (!plots[selected]) selected='castle';
+      buttons.castle.firstElementChild.replaceWith(pinIcon(level===1 ? 'tent' : 'castle'));
+    }
+    const heading=`Level ${level} · ${progress.name}`;
+    if (stage.textContent!==heading) stage.textContent=heading;
+    for (const [id,button] of Object.entries(buttons)) {
+      const plot=plots[id];
+      button.hidden=!plot;
+      if (!plot) continue;
+      const name=id==='archery' && profile.lodgeLevel===2 ? 'Archery lodge II' : plot.name;
+      button.lastElementChild.textContent=name;
+      button.setAttribute('aria-label',name);
+      button.setAttribute('aria-pressed',String(!person && id===selected));
+    }
     if (trial) return;
     activityList=null;
     activityText=undefined;
     content.replaceChildren();
     const add=(...children)=>content.append(...children);
-    const point=villagePoints[selected];
+    if (person) {
+      title.textContent=person.name;
+      status=node('p','');
+      add(node('strong',person.job,'home-job'),status,action('Back',()=>{
+        person=null;
+        render();
+        title.focus({preventScroll:true});
+      }));
+      updateActivity();
+      return;
+    }
+    const point=places[selected];
     if (point) {
       title.textContent=point.name;
+      add(node('p',point.description));
       activityList=node('ul','','home-place-activity');
       activityList.setAttribute('aria-label','Village activity');
       add(activityList);
       updateActivity();
       return;
     }
-    title.textContent=selected==='archery' ? lodgeName : villageBuildings[selected].name;
+    title.textContent=buttons[selected].lastElementChild.textContent;
     switch (selected) {
       case 'castle':
         add(action('Solo battle',onSolo,{primary:true}));
@@ -366,6 +462,10 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
           supplies.setAttribute('aria-pressed',String(profile.supplies));
           add(supplies);
         }
+        if (progress.next) {
+          const remaining=progress.next.marks-progress.earned;
+          add(node('p',`Next level · ${progress.next.name} in ${remaining} solo ${remaining===1?'battle':'battles'}`,'home-milestone'));
+        }
         break;
       case 'archery':
         drillAction('long-shot');
@@ -384,7 +484,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
         }));
         break;
       case 'workshop':
-        if (profile.lodgeLevel===2) add(node('p','Solo supplies at the castle.'));
+        if (profile.lodgeLevel===2) add(node('p',`Solo supplies at the ${plots.castle.name.toLowerCase()}.`));
         else add(action('Upgrade lodge · 1 mark',()=>change('workshop'),{
           disabled:profile.marks<1,primary:true
         }));
@@ -393,27 +493,89 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
   }
 
   function updateActivity() {
+    if (person) {
+      const current=currentView.units.find(unit=>unit.id===person.id);
+      const task=current?.activity.task??'Resting at home';
+      if (status.textContent!==task) status.textContent=task;
+      return;
+    }
     if (!activityList) return;
-    const tasks=currentView?.units.flatMap(({activity})=>activity?.venue===selected
-      ? [`${activity.name} · ${activity.task}`] : [])??[];
-    if (!tasks.length) tasks.push('Quiet.');
-    const text=tasks.join('\n');
+    const visitors=currentView?.units.filter(unit=>unit.activity?.venue===selected)??[];
+    const text=visitors.map(unit=>unit.id+unit.activity.task).join('\n');
     if (text===activityText) return;
     activityText=text;
-    activityList.replaceChildren(...tasks.map(task=>node('li',task)));
+    activityList.hidden=!visitors.length;
+    activityList.replaceChildren(...visitors.map(unit=>{
+      const {name,job,task}=unit.activity;
+      const row=node('li','');
+      const link=action(name,()=>showResident(unit));
+      row.append(link,document.createTextNode(' · '+job),node('div',task));
+      return row;
+    }));
+  }
+
+  function drawResidents(renderer) {
+    const minute=Math.floor(timeOfDay(currentView));
+    const label=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+    if (label!==clock.textContent) clock.textContent=label;
+    const labels=[];
+    const zoomed=renderer.zoomLevel()>1.6;
+    for (const unit of currentView.units) {
+      const watching=person?.id===unit.id;
+      if (!watching && unit.activity?.gesture!=='speak') continue;
+      if (!watching && ((!zoomed && unit.activity.venue.startsWith('row')) || labels.length>=5)) continue;
+      const point=renderer.project(unit.x,unit.z,1.7);
+      if (point && (watching || !labels.some(other=>Math.hypot(point.x-other.x,point.y-other.y)<62))) {
+        labels.push({...point,text:watching ? person.name : '•••',watching});
+      }
+    }
+    for (const [index,{x,y,text,watching}] of labels.entries()) {
+      if (!overhead[index]) {
+        const tag=node('span','','home-speech');
+        tag.setAttribute('aria-hidden','true');
+        pins.append(tag);
+        overhead.push(tag);
+      }
+      const tag=overhead[index];
+      if (tag.textContent!==text) {
+        tag.textContent=text;
+        tag.classList.toggle('is-name',!!watching);
+      }
+      tag.style.transform=`translate(${Math.round(x)}px,${Math.round(y)-6}px) translate(-50%,-100%)`;
+      if (tag.hidden) tag.hidden=false;
+    }
+    for (let i=labels.length;i<overhead.length;i++) if (!overhead[i].hidden) overhead[i].hidden=true;
   }
 
   function draw(now,renderer) {
     const drillTime=trial && drills[trial.id].type==='archer' ? Math.max(0,now-trial.startedAt) : null;
-    currentView=villageView(now,store.profile,drillTime);
+    currentView=villageView(now,store.profile,drillTime,level);
     renderer.drawVillage(currentView);
     updateActivity();
     // Project every pin before moving any, and leave unmoved pins alone. A style
     // write between projections makes each canvas size read recompute the layout.
-    const points=locations.map(([,{x,depth,height}])=>{
+    const points=locations.map(([id])=>{
+      const plot=currentView.layout.locations[id];
+      if (!plot) return null;
+      const {x,depth,height}=plot;
       const position=villagePosition(currentView.map,x,depth,height);
       return renderer.project(position.x,position.z,position.y);
     });
+    // At low angles a tall chapel can eclipse the research house. Keep
+    // the primary controls anchored and slide the nearby place pin aside.
+    const gap=buttons.castle.offsetWidth+3;
+    for (const [i,[id]] of locations.entries()) {
+      const point=points[i];
+      if (!point || !villagePoints[id]) continue;
+      for (let j=0;j<i;j++) {
+        const other=points[j];
+        if (!other || Math.abs(point.x-other.x)>=gap || Math.abs(point.y-other.y)>=gap) continue;
+        if (Math.abs(point.x-other.x)>Math.abs(point.y-other.y)) {
+          point.x=other.x+(point.x<other.x ? -gap : gap);
+        } else point.y=other.y+(point.y<other.y ? -gap : gap);
+      }
+    }
+    drawResidents(renderer);
     for (const [index,[id]] of locations.entries()) {
       const button=buttons[id], point=points[index];
       if (button.hidden!==!point) button.hidden=!point;
@@ -424,21 +586,35 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     }
   }
 
+  let previewStage;
   store.subscribe(profile=>{
     if (trial?.id==='close-the-gap' && !profile.archeryResearch) trial=null;
     render();
   });
   return {
     draw,
+    previewLevel(stage) {
+      previewStage=stage;
+      selected='castle';
+      person=trial=null;
+      render();
+    },
+    inspect(event,renderer) {
+      if (!currentView || trial || !renderer) return;
+      const bounds=event.currentTarget.getBoundingClientRect();
+      const unit=renderer.troopAt(event,bounds,currentView.units,.35);
+      if (unit?.activity) showResident(unit);
+    },
     mapUnavailable() {
       root.classList.add('home-map-unavailable');
-      for (const button of Object.values(buttons)) button.hidden=false;
+      render();
       mapStatus.hidden=false;
     },
     open() {
       if (!root.hidden) return;
       root.hidden=false;
       selected='castle';
+      person=null;
       trial=null;
       render();
       title.focus({preventScroll:true});

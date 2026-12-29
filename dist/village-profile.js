@@ -4,6 +4,22 @@ export const VILLAGE_DRILLS=['long-shot','close-the-gap','striking-distance','ca
 const profileChange='tiny-war-village-profile-change';
 const battleResults=['victory','defeat','draw'];
 
+export const villageLevels=[
+  {level:1,name:'Camp',marks:0},
+  {level:2,name:'Hamlet',marks:1},
+  {level:3,name:'Village',marks:3},
+  {level:4,name:'Citadel',marks:6},
+  {level:5,name:'Fortified city',marks:10}
+];
+
+// Both permanent upgrades cost one mark. Counting them back in also gives
+// existing saves their full progress without a second counter to synchronize.
+export function villageProgress({marks=0,archeryResearch,lodgeLevel}) {
+  const earned=marks+Number(!!archeryResearch)+Number(lodgeLevel===2);
+  const stage=villageLevels.findLast(stage=>earned>=stage.marks);
+  return {...stage,earned,next:villageLevels[stage.level]};
+}
+
 export function newVillageProfile(seed=Math.floor(Math.random()*2**32)) {
   return {
     version:1, seed, marks:0, drills:[], archeryResearch:false, lodgeLevel:1,

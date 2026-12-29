@@ -4,6 +4,8 @@ Lancer `node --watch dev/admin/server.mjs`, puis ouvrir [le jeu de développemen
 
 ## Utilisation
 
+Dans **Console du village**, choisir **Niveau du village** pour afficher immédiatement chaque étape sur la même carte. Le choix reste local à cet onglet et ne dépense aucune marque. Revenir à **Automatique (profil)** ou actualiser la page pour retrouver le niveau acquis. Les achats et exercices restent actifs pendant l’aperçu.
+
 Dans **Console du village**, maintenir Espace et faire glisser avec le bouton droit pour tourner et incliner la caméra. **Copier les réglages** copie la rotation par rapport à l’orientation de référence de la carte, l’élévation au-dessus de l’horizon, le zoom, le centre, la projection et la taille de la vue. La copie ne change ni le profil ni la vue par défaut.
 
 En bataille, les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox) et **Camps** (contrôle des camps en solo). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.

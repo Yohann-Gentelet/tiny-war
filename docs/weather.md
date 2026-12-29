@@ -13,6 +13,10 @@ The host rolls a season for each match. Each whole-degree starting temperature i
 
 The host derives the default season, opening time and initial weather from the map seed. Daylight and the height of the sun change with the season. A full day–night cycle takes **20 match minutes**.
 
+The [home village](../dist/village-map.js) keeps the saved terrain and season. Each reload rolls a new time and seasonal forecast. When session storage is available, the tab remembers the last opening so the weather changes and the clock starts at least three in-game hours away.
+
+[Torches and windows](../dist/village-lights.js) brighten at dusk and fade at dawn. The camp and hamlet keep their central fire burning through the day. Each flame casts warm light on nearby villagers and buildings. The light flickers with the flame. Reduced motion keeps the light and flames steady and hides rising embers.
+
 In spring, summer and fall, the map seed selects **two or three flower types** and **one or two colors per type** from the seasonal pool. Spring draws from daisies, poppies, bellflowers and clover. Summer adds yarrow to that pool. Fall draws from daisies, bellflowers, clover and yarrow in late-season colors such as mauve, ivory, ochre and raspberry red. Red blooms are a possible draw in all three flowering seasons. Winter is flower-free.
 
 Loading the same seed and season reproduces the flower mix and placement for both players. For example, seed `184937` in spring has cream clover and violet bellflowers. Seed `0` has daisies and pink clover. Snow can hide blooms and covers fallen leaves where it settles on the terrain.
