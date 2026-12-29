@@ -79,6 +79,24 @@ test('only the development host gets the console and production serves the origi
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
 });
 
+test('the development host separates village controls from battle tabs and the combat log',async()=>{
+  const [page,script,style]=await Promise.all(
+    ['/','/dev/admin/panel.js','/dev/admin/panel.css'].map(path=>request(serveDevelopment,path))
+  );
+  assert.match(page.body,/id="home-village"[^>]*hidden[\s\S]*src="\/dev\/admin\/panel.js"/);
+  assert.doesNotMatch(script.body,/dev-tab-village/);
+  assert.match(script.body,/tiny-dev-village[\s\S]*<summary>Console du village<\/summary>[\s\S]*id="dev-village-form"/);
+  assert.match(script.body,/id="dev-camera-pose"[^>]*readonly/);
+  const art=await request(serveDevelopment,'/dist/__dev-art.js');
+  assert.match(art.body,/export let readVillageCamera/);
+  assert.match(art.body,/readVillageCamera=\(\)=>\(\{\s*\.\.\.villageCamera,/);
+  assert.doesNotMatch((await request(serveGame,'/art.js')).body,/readVillageCamera/);
+  assert.match(style.body,/#home-village\[hidden\] ~ \.tiny-dev-village/);
+  for (const target of ['battle','log']) {
+    assert.ok(style.body.includes('#home-village:not([hidden]) ~ .tiny-dev-'+target));
+  }
+});
+
 test('the host troop display defaults to both sides and can return to team sight',async()=>{
   const [panel,app,art]=await Promise.all([
     request(serveDevelopment,'/dev/admin/panel.js'),

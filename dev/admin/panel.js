@@ -1,4 +1,5 @@
 import {formations, supportsFormation} from '../../dist/formations.js';
+import {readVillageCamera} from '../../dist/art.js';
 import {DEPLOY_LINE, H, MAX_LEVEL, W, deploymentLine, squadCount, troops} from '../../dist/game.js';
 import {MINUTES_PER_DAY,sunriseAndSunset,timeOfDay} from '../../dist/day-night.js';
 import {seasons} from '../../dist/seasons.js';
@@ -38,7 +39,7 @@ function choiceGroup(id,label,choices,selected=choices[0][0]) {
 }
 
 const panel=document.createElement('details');
-panel.className='tiny-dev';
+panel.className='tiny-dev tiny-dev-battle';
 panel.lang='fr';
 panel.innerHTML=`
   <summary>Console de développement · <span id="dev-controlled-label">Camp contrôlé : bleu</span></summary>
@@ -48,7 +49,6 @@ panel.innerHTML=`
     <button type="button" role="tab" id="dev-tab-troops" aria-controls="dev-panel-troops" aria-selected="false" tabindex="-1">Troupes</button>
     <button type="button" role="tab" id="dev-tab-board" aria-controls="dev-panel-board" aria-selected="false" tabindex="-1">Plateau</button>
     <button type="button" role="tab" id="dev-tab-sides" aria-controls="dev-panel-sides" aria-selected="false" tabindex="-1">Camps</button>
-    <button type="button" role="tab" id="dev-tab-village" aria-controls="dev-panel-village" aria-selected="false" tabindex="-1">Village</button>
   </div>
   <div class="tiny-dev-content">
     <div role="tabpanel" id="dev-panel-time" aria-labelledby="dev-tab-time" tabindex="0">
@@ -199,7 +199,21 @@ panel.innerHTML=`
         </div>
       </fieldset>
     </div>
-    <div role="tabpanel" id="dev-panel-village" aria-labelledby="dev-tab-village" tabindex="0" hidden>
+    <p role="status" id="dev-status"></p>
+  </div>`;
+document.body.append(panel);
+
+const villagePanel=document.createElement('details');
+villagePanel.className='tiny-dev tiny-dev-village';
+villagePanel.lang='fr';
+villagePanel.innerHTML=`
+  <summary>Console du village</summary>
+    <div class="tiny-dev-content">
+      <fieldset>
+        <legend>Caméra du village</legend>
+        <textarea id="dev-camera-pose" aria-label="Réglages de la caméra" rows="4" readonly>En attente de la caméra…</textarea>
+        <button type="button" id="dev-camera-copy" disabled>Copier les réglages</button>
+      </fieldset>
       <form id="dev-village-form">
         <fieldset>
           <legend>Profil local du village</legend>
@@ -222,10 +236,39 @@ panel.innerHTML=`
         </div>
         <p role="status" id="dev-village-status"></p>
       </form>
-    </div>
-    <p role="status" id="dev-status"></p>
-  </div>`;
-document.body.append(panel);
+    </div>`;
+document.body.append(villagePanel);
+
+const cameraPose=villagePanel.querySelector('#dev-camera-pose');
+const copyCamera=villagePanel.querySelector('#dev-camera-copy');
+const degrees=radians=>(radians*180/Math.PI).toFixed(2)+'°';
+function refreshVillageCamera() {
+  if (!villagePanel.open || !villagePanel.getClientRects().length || !readVillageCamera) return;
+  const {yaw,elevation,zoom,centerX,centerY,perspective,width,height}=readVillageCamera();
+  const value=[
+    `Rotation (écart) ${degrees(yaw)}`,
+    `Élévation ${degrees(elevation)} · Zoom ${zoom.toFixed(4)}×`,
+    `Centre X ${centerX.toFixed(5)} · Y ${centerY.toFixed(5)}`,
+    `${perspective ? 'Perspective' : 'Orthographique'} · ${width} × ${height}`
+  ].join('\n');
+  if (cameraPose.value===value) return;
+  cameraPose.value=value;
+  copyCamera.disabled=false;
+  copyCamera.textContent='Copier les réglages';
+}
+villagePanel.ontoggle=refreshVillageCamera;
+setInterval(refreshVillageCamera,150);
+copyCamera.onclick=async()=>{
+  refreshVillageCamera();
+  const value=cameraPose.value;
+  try {
+    await navigator.clipboard.writeText(value);
+    if (cameraPose.value===value) copyCamera.textContent='Réglages copiés';
+  } catch {
+    cameraPose.select();
+    copyCamera.textContent='Utilisez Ctrl+C pour copier';
+  }
+};
 
 const field=id=>panel.querySelector('#dev-'+id);
 const tabContent=panel.querySelector('.tiny-dev-content');
@@ -261,7 +304,7 @@ for (const [index,tab] of tabs.entries()) {
 }
 
 const villageStore=createVillageStore();
-const profileForm=field('village-form'), profileStatus=field('village-status');
+const profileForm=villagePanel.querySelector('form'), profileStatus=villagePanel.querySelector('[role=status]');
 let editingProfile=false;
 const profileInput=name=>profileForm.elements.namedItem(name);
 
@@ -288,7 +331,7 @@ profileForm.addEventListener('input',()=>{
   editingProfile=true;
   enableProfileFields();
 });
-field('village-new').onclick=()=>{
+profileForm.querySelector('#dev-village-new').onclick=()=>{
   editingProfile=true;
   loadVillageProfile(newVillageProfile());
   profileStatus.textContent='Nouveau profil prêt. Enregistrer pour appliquer.';

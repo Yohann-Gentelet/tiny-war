@@ -12,6 +12,9 @@
   font: 13px/1.35 system-ui, sans-serif;
 }
 .tiny-dev:not([open]) { width: max-content; }
+#home-village[hidden] ~ .tiny-dev-village,
+#home-village:not([hidden]) ~ .tiny-dev-battle,
+#home-village:not([hidden]) ~ .tiny-dev-log { display: none; }
 @media(max-width:760px) {
   #home-village #home-building-details { bottom: calc(var(--home-edge) + 35px); }
 }
@@ -83,6 +86,11 @@
 }
 .tiny-dev [hidden] { display: none; }
 .tiny-dev p { margin: 0; }
+.tiny-dev #dev-camera-pose {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  padding: 6px; background: #1a2a23; color: #d7edbd;
+  border: 1px solid #879984; font: 13px/1.45 monospace;
+}
 .tiny-dev [role="status"] { min-height: 1.35em; color: #d7edbd; }
 .tiny-dev #dev-seed-status:empty { display: none; }
 .tiny-dev [data-error="true"] { color: #ffd1bf; }

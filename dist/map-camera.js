@@ -2,10 +2,16 @@ export function cameraPose(elevation) {
   return {elevation,yaw:0,zoom:1,centerX:0,centerY:0,panMargin:0};
 }
 
-export function limitCameraPan(pose) {
+export const villageCameraDefault=Object.freeze({
+  ...cameraPose(32*Math.PI/180),
+  yaw:1.59*Math.PI/180,centerX:.02391,centerY:-.15920
+});
+
+export function limitCameraPan(pose,minX=0,minY=0) {
   const margin=Math.max(pose.panMargin,1-1/pose.zoom);
-  pose.centerX=Math.max(-margin,Math.min(margin,pose.centerX));
-  pose.centerY=Math.max(-margin,Math.min(margin,pose.centerY));
+  const x=Math.max(margin,minX), y=Math.max(margin,minY);
+  pose.centerX=Math.max(-x,Math.min(x,pose.centerX));
+  pose.centerY=Math.max(-y,Math.min(y,pose.centerY));
 }
 
 export function zoomCamera(pose,level,anchor) {

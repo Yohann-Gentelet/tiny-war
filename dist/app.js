@@ -6,7 +6,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=horse-archer1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
 import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=player-placement1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=player-placement1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=village-view1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=horse-archer1';
 import {soldierSignal} from './soldier-signals.js?v=horse-archer1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
@@ -54,6 +54,8 @@ const settings=el('settings'), audioSettings=el('audio-settings');
 const mapSeedRow=el('settings-map'), mapSeedValue=el('settings-map-seed');
 const alignCastle=el('align-castle'), alignCastleKey='tiny-war-align-castle';
 const perspectiveCamera=el('perspective-camera'), perspectiveCameraKey='tiny-war-perspective-camera';
+const villagePerspectiveKey='tiny-war-village-perspective';
+let villagePerspective=true, battlePerspective=false;
 const rallyLineVisibility=el('rally-line-visibility'), rallyLineVisibilityKey='tiny-war-rally-line-visibility';
 let openingViewPending=true;
 const muteSound=audioSettings.querySelector('input[name="muted"]');
@@ -394,6 +396,8 @@ function mapRenderer() {
   return renderer;
 }
 function placeCameraControls(village) {
+  perspectiveCamera.checked=village ? villagePerspective : battlePerspective;
+  renderer?.setPerspective(perspectiveCamera.checked);
   mapControls.hidden=true;
   mapControls.setAttribute('aria-label',village ? 'Village view' : 'Battlefield view');
   const resetLabel=village ? 'Reset village view' : 'Reset zoom';
@@ -1226,7 +1230,7 @@ function updateCameraControls() {
   const zoom=renderer.zoomLevel();
   zoomIn.disabled=zoom===maxZoom;
   zoomOut.disabled=zoom===1;
-  zoomReset.disabled=homeRoot.hidden ? zoom===1 : !renderer.villageCameraMoved();
+  zoomReset.disabled=homeRoot.hidden ? zoom===1 : villagePerspective && !renderer.villageCameraMoved();
 }
 zoomIn.onclick=()=>setZoom(renderer.zoomLevel()*zoomStep);
 zoomOut.onclick=()=>setZoom(renderer.zoomLevel()/zoomStep);
@@ -1234,6 +1238,7 @@ zoomReset.onclick=()=>{
   if (homeRoot.hidden) setZoom(1);
   else {
     renderer.resetVillageCamera();
+    if (!villagePerspective) setPerspective(true);
     updateCameraControls();
   }
 };
@@ -1745,13 +1750,23 @@ alignCastle.addEventListener('change',()=>{
   try { localStorage.setItem(alignCastleKey,String(alignCastle.checked)); }
   catch { /* The preference still works for this tab. */ }
 });
-try { perspectiveCamera.checked=localStorage.getItem(perspectiveCameraKey)==='true'; }
+try {
+  battlePerspective=localStorage.getItem(perspectiveCameraKey)==='true';
+  villagePerspective=localStorage.getItem(villagePerspectiveKey)!=='false';
+}
 catch { /* The preference still works for this tab. */ }
-perspectiveCamera.addEventListener('change',()=>{
-  renderer?.setPerspective(perspectiveCamera.checked);
-  try { localStorage.setItem(perspectiveCameraKey,String(perspectiveCamera.checked)); }
+perspectiveCamera.checked=battlePerspective;
+function setPerspective(enabled) {
+  const village=!homeRoot.hidden;
+  if (village) villagePerspective=enabled;
+  else battlePerspective=enabled;
+  perspectiveCamera.checked=enabled;
+  renderer?.setPerspective(enabled);
+  if (village && renderer) updateCameraControls();
+  try { localStorage.setItem(village ? villagePerspectiveKey : perspectiveCameraKey,String(enabled)); }
   catch { /* The preference still works for this tab. */ }
-});
+}
+perspectiveCamera.addEventListener('change',()=>setPerspective(perspectiveCamera.checked));
 try {
   if (localStorage.getItem(rallyLineVisibilityKey)==='focused') rallyLineVisibility.value='focused';
 } catch { /* The preference still works for this tab. */ }

@@ -91,6 +91,13 @@ function developmentMountedMotion(source) {
 
 function developmentArt(source) {
   source=source.replaceAll('\r\n','\n');
+  source='export let readVillageCamera;\n'+replaceRequired(source,
+    'const currentCamera=()=>layoutVillage ? villageCamera : battleCamera;',
+    `const currentCamera=()=>layoutVillage ? villageCamera : battleCamera;
+ readVillageCamera=()=>({
+   ...villageCamera, perspective:camera.isPerspectiveCamera===true,
+   width:canvas.clientWidth, height:canvas.clientHeight
+ });`);
   source=replaceRequired(source,'const unlocked=towersUnlocked(s), scale=towerScale(s.map);\n   for (const tower of s.towers) {',
     'const scale=towerScale(s.map);\n   for (const tower of s.towers) {\n     const unlocked=towersUnlocked(s,tower);');
   source=replaceRequired(source,'const maskRing=!layoutVillage && unit.team===side ? ring+1 : 0;',

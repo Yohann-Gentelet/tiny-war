@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from '../dist/map-camera.js';
+import {cameraPose,limitCameraPan,panCamera,rotateCamera,villageCameraDefault,zoomCamera} from '../dist/map-camera.js';
 
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-10,`${actual} ≠ ${expected}`);
+
+test('the village starts at the calibrated pose independently of the battle camera',()=>{
+  const {yaw,elevation,zoom,centerX,centerY}=villageCameraDefault;
+  near(yaw*180/Math.PI,1.59);
+  near(elevation*180/Math.PI,32);
+  assert.deepEqual([zoom,centerX,centerY],[1,.02391,-.15920]);
+  const battle=cameraPose(Math.PI/3);
+  assert.deepEqual([battle.yaw,battle.centerX,battle.centerY],[0,0,0]);
+});
 
 test('zoom keeps the cursor over the same point in the village',()=>{
   const pose=cameraPose(Math.PI/3);
@@ -24,6 +33,17 @@ test('free pan works at overview and zoom out restores normal pan bounds',()=>{
   near(pose.centerX,-.60);
   near(pose.centerY,-.30);
   zoomCamera(pose,1);
+  limitCameraPan(pose);
+  near(pose.centerX,0);
+  near(pose.centerY,0);
+});
+
+test('a narrow village overview can pan to distant streets without extending the other axis',()=>{
+  const pose=cameraPose(Math.PI/3);
+  panCamera(pose,-1,1,false);
+  limitCameraPan(pose,2.4,.8);
+  near(pose.centerX,2);
+  near(pose.centerY,.8);
   limitCameraPan(pose);
   near(pose.centerX,0);
   near(pose.centerY,0);

@@ -16,7 +16,7 @@ import {hasBow,isMounted,mountedBowDrawTime} from './troop-types.js?v=horse-arch
 import {angleDifference} from './mounted-motion.js?v=movement2';
 import {KEEP_FLAG_HEIGHT,VILLAGE_HALF_WIDTH,villageBuildings,villageCottages,villagePosition} from './village-map.js?v=forest-zones1';
 import {buildVillageArchitecture} from './village-architecture.js?v=forest-zones1';
-import {cameraPose,limitCameraPan,panCamera,rotateCamera,zoomCamera} from './map-camera.js?v=village-camera1';
+import {cameraPose,limitCameraPan,panCamera,rotateCamera,villageCameraDefault,zoomCamera} from './map-camera.js?v=village-view1';
 const box = new T.BoxGeometry();
 export const CITY_KEEP_SETBACK=1.52;
 const gableProfile=new T.Shape().moveTo(-.5,-.5).lineTo(0,.5).lineTo(.5,-.5).closePath();
@@ -3232,14 +3232,14 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  // Store the view center relative to the full battlefield view so it survives resizing.
  const startingElevation=Math.atan2(53,31), tiltLimit=T.MathUtils.degToRad(24);
- const villageElevation=T.MathUtils.degToRad(56);
+ const villageTiltMidpoint=T.MathUtils.degToRad(56);
  const tiltPerScreenHeight=T.MathUtils.degToRad(72);
  const framingProjection=Math.sin(startingElevation), minProjection=Math.sin(startingElevation-tiltLimit);
  const focusPoint=new T.Vector2();
  const meadowFocus=new T.Vector3(), meadowFrustum=new T.Frustum(), meadowClip=new T.Matrix4();
  const plantBounds=new T.Sphere(new T.Vector3(),4);
  let meadowViewDirty=true;
- const battleCamera=cameraPose(startingElevation), villageCamera=cameraPose(villageElevation);
+ const battleCamera=cameraPose(startingElevation), villageCamera={...villageCameraDefault};
  const currentCamera=()=>layoutVillage ? villageCamera : battleCamera;
  let halfWidth, halfHeight, framingY, focusY, focusRange;
  let villageZoom=1, activeZoom=1;
@@ -3329,7 +3329,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
        pose.centerY=(pivot.y-framingY)*baseZoom/halfHeight-frameY;
      }
    }
-   limitCameraPan(pose);
+   if (layoutVillage) limitCameraPan(pose,Math.abs(villageCameraDefault.centerX),Math.abs(villageCameraDefault.centerY));
+   else limitCameraPan(pose);
    activeZoom=pose.zoom*baseZoom;
    viewWidth=2*halfWidth/activeZoom;
    const viewHeight=2*halfHeight/activeZoom;
@@ -3372,10 +3373,13 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const span=Math.max(fieldHeight*h/usableHeight,(layoutWidth+13)/ratio);
    halfWidth=span*ratio/2;
    halfHeight=span/2;
-   const localWidth=layoutScale*(w>760 ? 21 : 18.7);
-   villageZoom=span/Math.max(localWidth/ratio,layoutScale*19.0);
-   villageFrameX=w>760 ? .14 : 0;
-   villageFrameY=w>760 ? .095 : -.055;
+   // Keep the citadel's closest pins separated even when the outer wards extend offscreen.
+   const sidePanel=w>760 || (w>=600 && h<=500);
+   const minPitch=w>760 ? 27 : 21;
+   const pitch=Math.max(minPitch,Math.min(w/(sidePanel ? 29 : 18.7),h/30));
+   villageZoom=span*pitch/(layoutScale*h);
+   villageFrameX=sidePanel ? Math.min(.4,244/w) : 0;
+   villageFrameY=sidePanel ? (h<500 ? .16 : -.02) : -.14;
    framingY=(topInset-bottomInset)*halfHeight/h;
    focusY=-framingY/halfHeight;
    focusRange=fieldHeight/(2*framingProjection);
@@ -3598,11 +3602,10 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  },
  zoomLevel(){return currentCamera().zoom;},
  villageCameraMoved(){
-   const {zoom,centerX,centerY,yaw,elevation}=villageCamera;
-   return zoom!==1 || centerX!==0 || centerY!==0 || yaw!==0 || elevation!==villageElevation;
+   return ['zoom','centerX','centerY','yaw','elevation'].some(key=>villageCamera[key]!==villageCameraDefault[key]);
  },
  resetVillageCamera(){
-   Object.assign(villageCamera,cameraPose(villageElevation));
+   Object.assign(villageCamera,villageCameraDefault);
    if (layoutVillage) orientCamera(facing);
  },
  zoomTo(level,e){
@@ -3615,7 +3618,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  },
  rotateBy(dx,dy){
    const pose=currentCamera();
-   const initialElevation=layoutVillage ? villageElevation : startingElevation;
+   const initialElevation=layoutVillage ? villageTiltMidpoint : startingElevation;
    const nextElevation=T.MathUtils.clamp(pose.elevation+dy*tiltPerScreenHeight/canvas.clientHeight,
      initialElevation-tiltLimit,initialElevation+tiltLimit);
    if (!dx && nextElevation===pose.elevation) return;

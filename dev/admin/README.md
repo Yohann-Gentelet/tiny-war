@@ -1,18 +1,20 @@
 # Console de développement Tiny War
 
-Lancer `node --watch dev/admin/server.mjs`, puis ouvrir [le jeu de développement](http://127.0.0.1:4174/). Le serveur écoute sur `127.0.0.1` et accepte la variable `PORT`. Le mode `--watch` redémarre le serveur quand son code change. Actualiser la page pour charger la nouvelle version. Ouvrir **Console de développement** en bas à gauche. Le panneau se trouve dans l’onglet hôte, en solo ou en duel HTTP entre onglets sur la même machine.
+Lancer `node --watch dev/admin/server.mjs`, puis ouvrir [le jeu de développement](http://127.0.0.1:4174/). Le serveur écoute sur `127.0.0.1` et accepte la variable `PORT`. Le mode `--watch` redémarre le serveur quand son code change. Actualiser la page pour charger la nouvelle version. En bas à gauche, ouvrir **Console du village** au village ou **Console de développement** en bataille. Le panneau se trouve dans l’onglet hôte, en solo ou en duel HTTP entre onglets sur la même machine.
 
 ## Utilisation
 
-Les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox), **Camps** (contrôle des camps en solo) et **Village** (profil local). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
+Dans **Console du village**, maintenir Espace et faire glisser avec le bouton droit pour tourner et incliner la caméra. **Copier les réglages** copie la rotation par rapport à l’orientation de référence de la carte, l’élévation au-dessus de l’horizon, le zoom, le centre, la projection et la taille de la vue. La copie ne change ni le profil ni la vue par défaut.
 
-Dans **Village**, modifier la graine, les marques de service, la recherche, le niveau de la maison des archers, les provisions et les exercices terminés, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. Le profil est stocké dans le navigateur à l’adresse de développement.
+En bataille, les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox) et **Camps** (contrôle des camps en solo). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
+
+Dans la **Console du village**, modifier la graine, les marques de service, la recherche, le niveau de la maison des archers, les provisions et les exercices terminés, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. Le profil est stocké dans le navigateur à l’adresse de développement.
 
 Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. Les cases des tours et des hitbox sont décochées au début de chaque manche. Le camp rouge est sous contrôle manuel en solo.
 
 Dans **Temps**, choisir **Printemps**, **Été**, **Automne** ou **Hiver** pour modifier immédiatement la végétation, le parcours du soleil et les températures de la partie. **Aléatoire** reprend la saison associée à la graine actuelle et laisse les futures cartes déterminer leur saison. Le changement de saison conserve les unités, l’heure et la neige au sol.
 
-**Graine actuelle** affiche l’identifiant de la carte. Saisir un entier de 0 à 4 294 967 295 dans **Graine de la carte**, puis cliquer sur **Relancer sur cette carte** pour démarrer une partie sur le terrain correspondant. Un message confirme la graine chargée. La même graine et la même saison reproduisent les variétés et les couleurs des fleurs. Le même terrain est réutilisé pour les manches suivantes dans cet onglet. Vider le champ et relancer rétablit les cartes aléatoires. En duel local, l’invité suit le changement de saison ou le redémarrage de l’hôte. Avant la première partie, fermer la fenêtre de choix de l’adversaire pour accéder à la console, puis rouvrir le menu du jeu.
+**Graine actuelle** affiche l’identifiant de la carte. Saisir un entier de 0 à 4 294 967 295 dans **Graine de la carte**, puis cliquer sur **Relancer sur cette carte** pour démarrer une partie sur le terrain correspondant. Un message confirme la graine chargée. La même graine et la même saison reproduisent les variétés et les couleurs des fleurs. Le même terrain est réutilisé pour les manches suivantes dans cet onglet. Vider le champ et relancer rétablit les cartes aléatoires. En duel local, l’invité suit le changement de saison ou le redémarrage de l’hôte.
 
 Dans **Troupes**, les escouades générées ou déployées depuis la réserve restent sur place comme celles des joueurs. Donner un ordre séparé pour les déplacer.
 
