@@ -72,6 +72,45 @@ Dans **Plateau → Recul individuel · expérience**, choisir la même **Situati
 
 Avec **Unités** et **Toujours afficher les troupes des deux camps**, un trait rose marque le dernier recul accepté pendant 1,5 s de simulation. Le cartouche indique sa direction. Le compteur détaille le dernier soldat, l’heure, les adversaires au contact, les appuis et la distance réelle. Une absence de recul peut aussi venir d’un obstacle ou d’un ordre en cours. Pour tester la lecture à l’œil nu, masquer **Unités** et **Relèves** avant de lancer le temps puis rejouer avec les repères. Comparer les observations aux [mesures de 7B](../../tests/README.md#expérience-de-recul-individuel).
 
+### Appuis et pression
+
+Sur `test7b`, ouvrir **Plateau → Appuis et pression · solo**. Le menu réunit les [séries A à F](pressure-scenes.js) et les [12 témoins du recul individuel](retreat-scenes.js). Chaque lancement remplace le solo et le met en pause. **7A** conserve le comportement de référence et **7B.1** active le recul individuel. Pour 7B.2, **Pression observée** mesure les efforts sur les trajectoires de 7A et **Recul collectif** autorise les déplacements. Le panneau historique **Recul individuel** appelle encore 7B.1 « 7B ». Les essais sont indisponibles en duel.
+
+1. Choisir **A3 · Ligne 3×3 contre 3×1**, puis **Frappes → Différées de 100 s**. Décocher **Repères et diagnostic**, lancer **7B.2 · Pression observée** et regarder les files. Essayer de prévoir quelles unités soutiennent le premier rang. Les troupes continuent de poursuivre leur cible même pendant la récupération des armes.
+2. Cocher **Repères et diagnostic** et **Toujours afficher les troupes des deux camps**. Relancer la scène, puis ouvrir **Temps** et cliquer une fois sur **Avancer de 50 ms en pause · solo**. Les scènes A à E démarrent à 7,25 s après la mise en place. Le premier relevé apparaît à 7,30 s. Replier la console pour dégager la vue ou sélectionner un autre **Soldat observé**.
+3. Suivre la file du rouge entouré de jaune. Le vert relie les appuis admis et le pointillé rose indique un refus expliqué dans le panneau. Le trait cyan montre le cap, le trait orange le contact. Les cercles dorés situent le premier front observé et les blancs le front actuel. Les flèches du cartouche indiquent les deux efforts opposés. Pour alléger la vue, masquer séparément les repères dans **Plateau**.
+4. Rejouer **A5** pour opposer deux formations aussi profondes. Essayer **C2** pour voir le deuxième rang se retourner, **C4** pour observer les défenseurs pivoter vers le flanc et **C6** pour comparer la file centrale aux deux autres. Sur **D6**, avancer sept fois de 50 ms depuis le lancement et repérer le moment où le renfort contribue. Passer à **×0,25** pour suivre la suite du combat.
+5. Revenir aux frappes **Actives** et relancer la même scène en **7A**, **7B.1** puis **7B.2 · Pression observée**. Comparer les contacts, les pertes et les relèves. Le trait rose plein de 7B.1 matérialise un recul accepté. Dans **Pression observée**, même un bilan positif durable ne provoque aucun pas. **Nettoyer le plateau** termine l’essai.
+
+Le [diagnostic](pressure-view.js) donne l’effort par contact pour une attaque active. Le **net** est la pression moins la résistance. La **persistance** suit ce bilan dans le temps et s’efface à la rupture du contact. Le poids d’un appui inclut ce qu’il relaie du rang suivant. Éviter d’additionner deux fois ce relais. Un contact sans attaque active ou une unité hors chaîne ne fournit aucun pronostic de recul. Les [mesures de référence](../../tests/README.md#pression-collective-en-observation) permettent de contrôler les valeurs après l’essai.
+
+### Recul collectif
+
+Dans **Plateau → Appuis et pression · solo**, choisir **Frappes → Différées de 100 s**. Lancer **7B.2 · Recul collectif**. Pour juger la lisibilité, essayer une première fois sans **Repères et diagnostic**, puis relancer avec les repères. Ce choix persiste entre les versions. Les secondes ci-dessous partent de la fin de la préparation. L’horloge de **Temps** indique déjà 7,25 s à cet instant.
+
+| Situation | À regarder |
+|---|---|
+| E1 · Deux Blocs | Les quatre rangs rouges font face à deux rangs bleus. Avancer de trois pas de 50 ms pour examiner la première proposition, puis à ×0,25 pour suivre la file entière. Comparer la place occupée par les rouges et la place libérée par les bleus. |
+| E2 · Même affrontement au mur | Le deuxième rang est bloqué. Examiner le motif du refus pour le bleu central. Le bilan de pression peut rester positif. |
+| E3 · Rangs autonomes | Comparer à E1. Chaque rang est une Ligne commandée séparément. La transmission dépend du placement et du cap. |
+| B1 · Neuf contre neuf | Le Bloc rouge concentre ses soldats face au centre de la Ligne bleue en Tenir. Observer le centre puis les ailes à 1, 3 et 5 secondes. Rejouer en **7A** et en **7B.1**. |
+| E4 · Réaction des ailes | Reprendre B1 avec les bleus en Engager. Suivre la réaction des soldats aux extrémités et les nouveaux angles de contact. |
+| B2 · Douze contre douze | Revenir aux frappes **Actives** et suivre le deuxième rang bleu. Activer les repères de relève pour distinguer l’absence temporaire d’un soldat de la place à reprendre après une perte. |
+
+Les traces roses indiquent les reculs acceptés, les jaunes la progression dans l’espace cédé et les violettes le retour au poste. Elles couvrent 1,5 s de simulation. Consulter **Soldat observé** dans **Temps** ou **Plateau** pour distinguer une proposition, un refus et un déplacement accepté. Le cumul additionne les reculs acceptés du soldat depuis le début de l’essai, même s’il est ensuite revenu à son poste.
+
+Le passage d’un rouge au-delà du front de départ est compatible avec un front bleu encore intact. Vérifier si le rouge a également dépassé un défenseur vivant ou simplement suivi sa file. Voir le [banc du deuxième contrôle](../../tests/README.md#recul-collectif-et-progression).
+
+### Grandes batailles
+
+Choisir **F · Grandes batailles** dans le même menu. La caméra cadre les deux armées au lancement. Commencer en **Recul collectif** avec les frappes différées et les repères masqués. Dans **Temps**, avancer de trois pas de 50 ms puis reprendre à ×0,25. Rejouer avec les repères de mouvement et le front seuls pour suivre une file.
+
+- **F1 et F2** opposent 36 soldats à 36. Les bleus tiennent une Ligne de 18 files sur deux rangs. En F1, le Bloc rouge de six files sur six rangs attaque le centre. Comparer les six files touchées aux ailes. En F2, les rouges se répartissent sur deux rangs face aux 18 files bleues.
+- **F4** reprend F1 avec une barricade au dos des bleus. Sélectionner le même défenseur au centre et vérifier le motif des refus.
+- **F3** oppose 108 soldats à 108. Chaque camp aligne trois Blocs de 36 côte à côte. Chaque Bloc rouge reçoit un ordre d’attaque sur le Bloc bleu en face. Observer les deux jonctions entre Blocs, puis relancer avec les frappes actives pour examiner les premières pertes.
+
+Le [banc collectif](../../tests/pressure-comparison.mjs) reprend ces placements et ces ordres avec `node tests/pressure-comparison.mjs --collective F1 F2 F3 F4`.
+
 ### Protection et tir
 
 Dans **Plateau → Protection et tir**, les deux options sont indépendantes et décochées en début de manche. Elles suivent les unités vivantes affichées, y compris les adversaires visibles. Elles respectent le réglage **Toujours afficher les troupes des deux camps**.

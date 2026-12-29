@@ -11,6 +11,8 @@ import {setHitboxVisibility} from './hitboxes.js';
 import {formationScenes,placeFormationScene} from './formation-scenes.js';
 import {retreatScenes,placeRetreatScene} from './retreat-scenes.js';
 import {trackTrial,trialStatus,stopTrial} from './retreat-view.js';
+import {pressureScenes,largeScenes,placePressureScene} from './pressure-scenes.js';
+import {trackPressure,pressureStatus,inspectPressure,stopPressure,comparingPressure} from './pressure-view.js';
 import {executeOrder} from '../../dist/duel-orders.js';
 import {canStartTraining,startTraining,stepPausedSolo} from './session.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
@@ -42,6 +44,21 @@ function choiceGroup(id,label,choices,selected=choices[0][0]) {
   </div>`;
 }
 
+const comparisons=[...pressureScenes,...retreatScenes];
+const versions={
+  a:'7A · Sans recul',b:'7B.1 · Recul individuel',
+  d:'7B.2 · Recul collectif',c:'7B.2 · Pression observée'
+};
+const markers={visible:true,contacts:true,heading:true,support:true,front:true,forces:true,movements:true};
+
+function pressureReport(tab) {
+  return `<div class="dev-pressure" id="dev-pressure-${tab}" hidden>
+    <strong id="dev-pressure-${tab}-label"></strong>
+    <label id="dev-pressure-${tab}-focus">Soldat observé<select id="dev-pressure-unit-${tab}"></select></label>
+    <small id="dev-pressure-${tab}-details"></small>
+  </div>`;
+}
+
 const panel=document.createElement('details');
 panel.className='tiny-dev';
 panel.lang='fr';
@@ -67,6 +84,7 @@ panel.innerHTML=`
           <span id="dev-simulation-time" title="Temps de simulation"></span>
         </div>
         <small id="dev-trial-time" hidden></small>
+        ${pressureReport('time')}
         <label class="dev-check"><input id="dev-day-frozen" type="checkbox"> Figer l’heure du jour</label>
         <label for="dev-day-time">Heure du jour</label>
         <div class="dev-row dev-slider">
@@ -159,6 +177,28 @@ panel.innerHTML=`
     </div>
     <div role="tabpanel" id="dev-panel-board" aria-labelledby="dev-tab-board" tabindex="0" hidden>
     <button id="dev-combat-log" type="button">Ouvrir le journal de combat</button>
+      <fieldset id="dev-pressure">
+        <legend>Appuis et pression · solo</legend>
+        <label>Situation à rejouer<select id="dev-pressure-scene">
+          <optgroup label="A–E · Appuis et pression">${pressureScenes.filter(scene=>!scene.fitView).map(({id,label})=>`<option value="${id}">${label}</option>`).join('')}</optgroup>
+          <optgroup label="F · Grandes batailles">${largeScenes.map(({id,label})=>`<option value="${id}">${label}</option>`).join('')}</optgroup>
+          <optgroup label="Témoins · Recul individuel">${retreatScenes.map(({label},i)=>`<option value="R${i+1}">${label}</option>`).join('')}</optgroup>
+        </select></label>
+        <small id="dev-pressure-hint"></small>
+        <label>Frappes<select id="dev-pressure-hits"><option value="active">Actives</option><option value="deferred">Différées de 100 s</option></select></label>
+        <div class="dev-row">${Object.entries(versions).map(([id,label])=>`<button type="button" id="dev-pressure-${id}">${label}</button>`).join('')}</div>
+        <small>Chaque essai remplace le solo et démarre en pause. Dans Temps, avancer de 50 ms ou choisir ×0,25. Pression observée mesure les efforts sans déplacer les soldats.</small>
+        <label class="dev-check"><input id="dev-pressure-markers" type="checkbox" checked> Repères et diagnostic</label>
+        <div class="dev-row dev-pressure-keys" id="dev-pressure-keys">
+          <label class="dev-check"><input id="dev-pressure-movements" type="checkbox" checked> <span><span style="color:#ffb1ff">Recul</span> / <span style="color:#c7acff">retour au poste</span> / <span style="color:#ffe66e">progression</span></span></label>
+          <label class="dev-check"><input id="dev-pressure-contacts" type="checkbox" checked> <span style="color:#ffa45e">Contacts</span></label>
+          <label class="dev-check"><input id="dev-pressure-heading" type="checkbox" checked> <span style="color:#80eeff">Cap</span></label>
+          <label class="dev-check"><input id="dev-pressure-forces" type="checkbox" checked> <span><span style="color:#ff9797">Pression</span> / <span style="color:#8fcbff">résistance</span></span></label>
+          <label class="dev-check"><input id="dev-pressure-support" type="checkbox" checked> <span><span style="color:#82ffac">Appui admis</span> / <span style="color:#ff8d97">refusé ⋯</span></span></label>
+          <label class="dev-check"><input id="dev-pressure-front" type="checkbox" checked> <span>Front · <span style="color:#f1ce78">premier contact</span> / <span style="color:white">actuel</span></span></label>
+        </div>
+        ${pressureReport('board')}
+      </fieldset>
       <fieldset>
         <legend>Essais de formations</legend>
         <label>Scène<select id="dev-scene">${formationScenes.map(({label},i)=>`<option value="${i}">${label}</option>`).join('')}</select></label>
@@ -446,6 +486,22 @@ function updateWeather(game) {
   field('snow-depth').textContent=percent;
 }
 
+function refreshPressure(game) {
+  const report=pressureStatus(game,showAllTroops);
+  panel.classList.toggle('dev-comparing',Boolean(report));
+  for (const id of Object.keys(versions)) field('pressure-'+id).disabled=!canStartTraining();
+  for (const tab of ['board','time']) {
+    const prefix='pressure-'+tab;
+    field(prefix).hidden=!report;
+    const label=field(prefix+'-label');
+    if (label.textContent!==(report?.label??'')) label.textContent=report?.label??'';
+    const details=field(prefix+'-details'), text=report?.lines?.join('\n')??'';
+    if (details.textContent!==text) details.textContent=text;
+    field(prefix+'-focus').hidden=!report?.choices?.length;
+    options('pressure-unit-'+tab,report?.choices??[],report?.selected);
+  }
+}
+
 function refresh() {
   const session=developmentSession();
   if (!session) return;
@@ -496,7 +552,8 @@ function refresh() {
   field('house-status').textContent=`Niveau ${house.level} · ${house.specialization ? SPECIALIZATIONS[type][house.specialization].name : 'Aucune spécialisation'} · ${house.stock.reduce((sum,lot)=>sum+squadCount(lot),0)} unités en réserve`;
   field('ai-duel').disabled=!canStartAIDuel();
   field('training').disabled=field('trial-a').disabled=field('trial-b').disabled=!canStartTraining();
-  const trial=trialStatus(game,showAllTroops && field('unit-hitboxes').checked);
+  refreshPressure(game);
+  const trial=comparingPressure(game) ? '' : trialStatus(game,showAllTroops && field('unit-hitboxes').checked);
   for (const id of ['trial-time','trial-board']) {
     field(id).hidden=!trial;
     if (field(id).textContent!==trial) field(id).textContent=trial;
@@ -548,6 +605,10 @@ const actions={
   cooldown:({game})=>resetTowers(game,choice('tower'),'cooldown'),
   owner:({game})=>resetTowers(game,choice('tower'),'owner'),
   clear:({game})=>{
+    if (stopPressure(game)) {
+      engine.setCollectiveRetreat(game,false);
+      engine.setPressureExperiment(game,false);
+    }
     if (stopTrial(game)) engine.setRetreatExperiment(game,false);
     return clearBoard(game);
   },
@@ -606,16 +667,16 @@ field('step').onclick=stepPausedSolo;
 const selectedScene=()=>formationScenes[field('scene').selectedIndex];
 field('scene').onchange=()=>{field('scene-hint').textContent=selectedScene().hint;};
 field('scene').onchange();
-function runTraining(scene,setup) {
+function runTraining(scene,setup,hitboxes=true) {
   startTraining(game=>{
     setup(game,scene);
     refresh();
-    field('unit-hitboxes').checked=true;
-    field('relief').checked=true;
+    field('unit-hitboxes').checked=hitboxes;
+    field('relief').checked=hitboxes;
     field('unit-hitboxes').onchange();
     field('status').textContent=scene.label+' · En pause';
     field('status').dataset.error='false';
-  });
+  },scene.fitView);
   refresh();
 }
 field('training').onclick=()=>runTraining(selectedScene(),placeFormationScene);
@@ -628,6 +689,40 @@ for (const [id,enabled] of [['trial-a',false],['trial-b',true]]) field(id).oncli
     engine.setRetreatExperiment(game,enabled,observe);
     placeRetreatScene(game,scene,engine,executeOrder);
   });
+};
+const selectedPressure=()=>comparisons[field('pressure-scene').selectedIndex];
+field('pressure-scene').onchange=()=>{
+  const scene=selectedPressure();
+  field('pressure-hint').textContent=scene.hint;
+  field('pressure-hits').disabled=Boolean(scene.passiveHits);
+  if (scene.passiveHits) field('pressure-hits').value='deferred';
+};
+field('pressure-scene').onchange();
+for (const [id,version] of Object.entries(versions)) field('pressure-'+id).onclick=()=>{
+  const deferred=value('pressure-hits')==='deferred';
+  runTraining(selectedPressure(),(game,scene)=>{
+    const placement=pressureScenes.includes(scene)
+      ? placePressureScene(game,scene,engine,executeOrder,{deferred})
+      : placeRetreatScene(game,scene,engine,executeOrder);
+    if (deferred && retreatScenes.includes(scene)) for (const unit of game.units) unit.hit=100;
+    const label=version+' · '+scene.label+' · Frappes '+(deferred ? 'différées' : 'actives');
+    const observe=trackPressure(game,label,id,markers,placement.center?.id);
+    if (id==='b') engine.setRetreatExperiment(game,true,trackTrial(game,scene.label,true));
+    if (id==='c') engine.setPressureExperiment(game,true,observe);
+    if (id==='d') engine.setCollectiveRetreat(game,true,observe);
+  },false);
+};
+for (const key of Object.keys(markers)) {
+  const input=field(key==='visible' ? 'pressure-markers' : 'pressure-'+key);
+  input.onchange=()=>{
+    markers[key]=input.checked;
+    field('pressure-keys').hidden=!markers.visible;
+    refresh();
+  };
+}
+for (const tab of ['time','board']) field('pressure-unit-'+tab).onchange=event=>{
+  inspectPressure(developmentSession().game,Number(event.target.value));
+  refresh();
 };
 field('controlled').onchange=()=>{setControlledTeam(Number(choice('controlled'))); refresh();};
 field('order').onchange=field('squad').onchange=refresh;
@@ -658,7 +753,7 @@ field('point-multiplier').onchange=()=>{const game=developmentSession()?.game, s
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);
 const showAllTroopsToggle=field('show-all-troops');
 showAllTroopsToggle.checked=showAllTroops;
-showAllTroopsToggle.onchange=()=>setShowAllTroops(showAllTroopsToggle.checked);
+showAllTroopsToggle.onchange=()=>{setShowAllTroops(showAllTroopsToggle.checked); refresh();};
 for (const id of ['west','east']) field(id+'-unlocked').onchange=()=>{
   const session=developmentSession();
   if (session) setTowerLocked(session.game,id,!field(id+'-unlocked').checked);

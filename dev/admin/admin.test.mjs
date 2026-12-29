@@ -77,12 +77,21 @@ test('only the development host gets the console and production serves the origi
   assert.match(development.body,/<button type="button" id="players" data-team="0" disabled>Blue<\/button>/);
   for (const html of [guest.body,prod.body]) assert.match(html,/<span id="players"/);
   assert.doesNotMatch(guest.body,/\/dev\/admin\//);
-  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dev/admin/combat-zones.js','/dev/admin/formation-scenes.js','/dev/admin/retreat-scenes.js','/dev/admin/retreat-view.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
+  for (const route of [
+    '/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js',
+    '/dev/admin/combat-zones.js','/dev/admin/formation-scenes.js','/dev/admin/retreat-scenes.js',
+    '/dev/admin/retreat-view.js','/dev/admin/pressure-scenes.js','/dev/admin/pressure-view.js',
+    '/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js'
+  ]) {
     assert.equal((await request(serveGame,route)).status,404);
     assert.equal((await request(serveDevelopment,route)).status,200);
   }
   assert.equal((await request(serveDevelopment,'/dev/admin/server.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/dev/admin/retreat-experiment.mjs')).status,404);
+  assert.equal((await request(serveDevelopment,'/dev/admin/pressure-experiment.mjs')).status,404);
+  assert.equal((await request(serveDevelopment,'/dev/admin/collective-retreat.mjs')).status,404);
+  assert.equal((await import('../../dist/game.js')).setPressureExperiment,undefined);
+  assert.equal((await import('../../dist/game.js')).setCollectiveRetreat,undefined);
   assert.equal((await request(serveDevelopment,'/',{host:'example.org'})).status,403);
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
@@ -289,8 +298,10 @@ async function loadDevelopmentPlacement() {
 
 test('formation trials require a new solo match and manual steps stay paused',()=>{
   let allowed=false;
+  const views=[];
   bindMatchControls({
     canStartSolo:()=>allowed,
+    centerTraining:fit=>views.push(fit),
     startSolo(begin) {
       recordMatch(create());
       controlOpponent(()=>assert.fail());
@@ -304,8 +315,10 @@ test('formation trials require a new solo match and manual steps stay paused',()
     assert.equal(canStartTraining(),false);
     assert.equal(startTraining(()=>assert.fail()),false);
     allowed=true;
+    assert.ok(startTraining(()=>{},true));
     let match;
     assert.ok(startTraining(game=>{match=game;}));
+    assert.deepEqual(views,[true,false]);
     assert.equal(match.devTimeScale,0);
     assert.equal(simulationSteps(match),0);
     assert.ok(stepPausedSolo());
@@ -377,6 +390,94 @@ test('paired solo trials match the measured positions, losses and retreats on th
       assert.deepEqual(actual,expected,scene.label);
       if (scene===retreatScenes[0]) assert.equal(actual.length>0,enabled);
     }
+  }
+});
+
+async function loadPressureTrials() {
+  const {engine,orders,gameUrl}=await loadDevelopmentPlacement();
+  const {body,status}=await request(serveDevelopment,'/dev/admin/pressure-scenes.js');
+  assert.equal(status,200);
+  const scenes=await import(moduleUrl(body
+    .replace('../../dist/game.js',gameUrl)
+    .replace('../../dist/formations.js',new URL('../../dist/formations.js',import.meta.url).href)));
+  return {engine,orders,...scenes};
+}
+
+test('the solo training ground reports the same pressure as the bench, only for the observed game',async()=>{
+  const {engine,orders,pressureScenes,placePressureScene}=await loadPressureTrials();
+  const {pressureEngines,preparePressure}=await import('../../tests/pressure-comparison.mjs');
+  const {plain}=(await pressureEngines())['7B.2'];
+  for (const scene of pressureScenes) {
+    const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+    controlOpponent(()=>assert.fail());
+    const houses=structuredClone(game.villages);
+    placePressureScene(game,scene,engine,orders.executeOrder,{deferred:true});
+    const {game:reference}=preparePressure(plain,scene,{deferred:true});
+    for (const side of [0,1]) for (const [type,house] of Object.entries(game.villages[side])) {
+      assert.deepEqual(house.stock,houses[side][type].stock,scene.id);
+      assert.equal(house.specialization,undefined);
+      assert.equal(house.level,3);
+    }
+    const actual=[],expected=[];
+    engine.setPressureExperiment(game,true,frame=>actual.push(frame));
+    plain.engine.setPressureExperiment(reference,true,frame=>expected.push(frame));
+    for (let i=0;i<5;i++) {
+      engine.step(game,.05);
+      plain.engine.step(reference,.05);
+    }
+    assert.equal(actual.length,5,scene.id);
+    assert.deepEqual(actual,expected,scene.id);
+    if (scene.id==='A3') {
+      assert.ok(actual[0].contacts.length);
+      assert.ok(actual[0].links.some(link=>link.weight>0));
+      const another=engine.create({mapSeed:DEFAULT_MAP_SEED});
+      controlOpponent(()=>assert.fail());
+      placePressureScene(another,scene,engine,orders.executeOrder);
+      engine.step(another,.05);
+      assert.equal(actual.length,5);
+    }
+    engine.setPressureExperiment(game,false);
+    engine.step(game,.05);
+    assert.equal(actual.length,5,scene.id);
+  }
+});
+
+test('collective movement on the solo board matches the measured poses and remains local to its trial',async()=>{
+  const {engine,orders,pressureScenes,placePressureScene}=await loadPressureTrials();
+  const {pressureEngines,preparePressure}=await import('../../tests/pressure-comparison.mjs');
+  const {plain}=(await pressureEngines(false,true))['7B.2'];
+  const options={deferred:true};
+  for (const id of ['E1','E2','B2','F1','F3']) {
+    const scene=pressureScenes.find(scene=>scene.id===id);
+    const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+    controlOpponent(()=>assert.fail());
+    placePressureScene(game,scene,engine,orders.executeOrder,options);
+    const {game:reference}=preparePressure(plain,scene,options);
+    const actual=[],expected=[];
+    engine.setCollectiveRetreat(game,true,frame=>actual.push(frame));
+    plain.engine.setCollectiveRetreat(reference,true,frame=>expected.push(frame));
+    for (let tick=0;tick<60;tick++) {
+      engine.step(game,.05);
+      plain.engine.step(reference,.05);
+      assert.equal(actual.length,tick+1,id);
+      assert.deepEqual(actual[tick],expected[tick],id);
+      for (const viewer of [undefined,1]) {
+        const view=engine.snapshot(game,viewer),ref=plain.engine.snapshot(reference,viewer);
+        assert.deepEqual(view.units,ref.units,id);
+        assert.deepEqual(view.squads,ref.squads,id);
+      }
+    }
+    if (id==='E1') {
+      assert.ok(actual.some(f=>f.movements.some(m=>m.kind==='retreat' && m.accepted>0)));
+      const another=engine.create({mapSeed:DEFAULT_MAP_SEED});
+      controlOpponent(()=>assert.fail());
+      placePressureScene(another,scene,engine,orders.executeOrder,options);
+      engine.step(another,.05);
+      assert.equal(actual.length,60);
+    }
+    engine.setCollectiveRetreat(game,false);
+    engine.step(game,.05);
+    assert.equal(actual.length,60,id);
   }
 });
 

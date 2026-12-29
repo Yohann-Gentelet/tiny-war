@@ -14,7 +14,8 @@
 | 5 · Relèves | Validée avec réserves | [5A · Bloc et Ligne en mêlée](#5a--bloc-et-ligne-en-mêlée) |
 | 6 · Couverture des boucliers | Validée | [Recette de l’étape 6](../../tests/README.md#couverture-des-boucliers) |
 | 7A · Formations sans recul | Validée | [Résultats et référence](../../tests/README.md#formations-sans-recul-individuel) et [observations différées](#revue-de-la-version-sans-recul) |
-| 7B · Recul individuel | Expérience en attente de décision | [Comparaison](../../tests/README.md#expérience-de-recul-individuel) et [essais en solo](../../dev/admin/README.md#recul-individuel) |
+| 7B.1 · Recul individuel | Prototype conservé | [Comparaison](../../tests/README.md#expérience-de-recul-individuel) et [essais en solo](../../dev/admin/README.md#recul-individuel) |
+| 7B.2 · Pression collective | Deux premiers contrôles validés. Décision en attente | [Reprise](reprise-7b.md) et [grandes batailles](../../dev/admin/README.md#grandes-batailles) |
 
 **Branches.** La référence 7A est `dc9ae50` sur `tactical-change`. Après l’interruption, Bryan a demandé de conserver l’expérience et son [document de reprise](reprise-7b.md) dans un commit sur une nouvelle branche `test7b` et de la pousser. Cette autorisation concerne cette sauvegarde. Ne pas fusionner dans `tactical-change` ni basculer sur `jib`. Vérifier `git status --short --branch` et préserver le travail local avant toute intervention.
 
@@ -90,4 +91,4 @@ Pour la reprise, lire le [contrat des boucliers](movement-engine-architecture.md
 
 Bryan a validé 7A et signalé des comportements qui dépendent de la situation. Il souhaite les reprendre au cas par cas après la refonte. Les cas précis restent à décrire avec lui. Les comparaisons de la Ligne et du Bloc éclairent les observations 4B et 5A. Les trois réserves 4A, 4B et 5A restent ouvertes. Repartir des [essais de formations](../../dev/admin/README.md#essais-de-formations) et du [contrat des ouvertures](movement-engine-architecture.md#ouvertures-locales-en-assaut).
 
-Bryan a autorisé l’expérience 7B. Le jeu reste en 7A pendant la revue. Décider ensemble si le recul apporte un choix tactique compréhensible, préserve les ordres et garde un coût acceptable. En cas de décision défavorable, retirer le prototype avant de valider l’étape 7.
+Le jeu reste en 7A pendant la revue. La première expérience de recul individuel est conservée comme témoin. Bryan a validé le calcul des appuis et des efforts, puis le recul coordonné, la progression dans l’espace libéré et les relèves lors des affrontements entre Ligne et Bloc. Il a demandé une légère augmentation de la réactivité et des scénarios de plus grande ampleur. Le troisième contrôle porte sur l’adoption, le raffinement ou l’abandon de la pression collective. Attendre sa décision avant toute intégration.

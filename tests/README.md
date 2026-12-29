@@ -366,6 +366,168 @@ La suite complète passe de 695 à 739 tests réussis. La caractérisation face 
 
 ## Refonte tactique · Étape 7B sur `test7b`
 
+### Pression collective en observation
+
+Le premier point de contrôle de 7B.2 couvre les situations, les chaînes d’appuis et le bilan des efforts. Le [contrat du moteur](../docs/design/movement-engine-architecture.md#pression-collective-en-observation) décrit le calcul. Pour examiner les liens sur le terrain, suivre le [parcours de la console](../dev/admin/README.md#appuis-et-pression). Dans la section historique **Expérience de recul individuel** ci-dessous, « 7B » désigne 7B.1.
+
+Depuis la racine, sous Node 24, choisir les contrôles utiles.
+
+```sh
+node --test tests/pressure-physics.test.mjs tests/pressure-comparison.test.mjs dev/admin/pressure-view.test.mjs dev/admin/admin.test.mjs
+node tests/pressure-comparison.mjs
+node tests/pressure-comparison.mjs --reference A3
+node tests/pressure-comparison.mjs --initial --variants A3 A5 C2 D6
+node tests/pressure-comparison.mjs --initial --raw C6
+```
+
+Le [banc](pressure-comparison.mjs) écrit un objet JSON par répétition mesurée. Sans argument, il rejoue les [24 scènes](../dev/admin/pressure-scenes.js) pendant 20 s à pas de 50 ms, avec frappes actives puis différées de 100 s. La graine des combats vaut 42. Les entrées A à D sont communes à la console et au banc. Les 12 témoins historiques conservent leur [banc séparé](retreat-comparison.mjs). Le délai des frappes conserve la poursuite et le contact. Le mode passif les modifierait.
+
+- Les trois versions donnent 144 lignes. Chaque répétition compare à chaque pas les instantanés complet et invité, ainsi que les places des escouades, avec et sans collecte. 7B.2 est également comparé à 7A sur ces mêmes états. 7B.1 possède son propre témoin puisque son recul peut modifier les trajectoires. Toute divergence inattendue interrompt la commande.
+- `--reference` charge uniquement 7A. `--initial` limite la mesure aux cinq premiers pas après la préparation. `--variants` ajoute l’échange des camps, l’ordre de création inversé, six décalages latéraux du front attaquant (±0,05, ±0,10 et ±0,25 tuile) et les pas de 25 et 100 ms. Ces variantes sont indépendantes. `--raw` joint les trajectoires et les événements de la version examinée. Restreindre la sortie aux scènes voulues.
+- `first` résume le premier contact corporel admissible, en moyenne sur les paires dans le sens attaquant vers défenseur. `ranks` compte les quatre premiers rangs de l’attaquant puis les soldats hors chaîne. `peakNet` mesure le maximum du bilan moyen. Dans `observations`, consulter `active` pour identifier les attaques effectives et les liens de chaque file. Le temps `t` part de la fin de la préparation. Les horodatages bruts conservent les 7,25 s de mise en place.
+- `frontPass` date le passage à une tuile derrière le front initial. `around` signale un passage après avoir débordé la largeur initiale, `inside` une entrée par l’intérieur et `beyond` le dépassement de toute la profondeur initiale par l’intérieur. `flankEntry` suit séparément le groupe lancé sur le côté. Distinguer une ouverture, une perte et un passage derrière un défenseur vivant en consultant aussi `opening`, `firstLoss`, `centerLoss`, `pastLiving` et `reserveHit`. Aucun de ces événements ne prouve à lui seul un déplacement sous pression.
+
+#### Résultats au premier contrôle
+
+Les 48 paires 7A et 7B.2 donnent les mêmes états contrôlés sur 400 pas. Les cinq premiers relevés des 24 scènes sont aussi comparés entre le moteur servi en développement et celui du banc dans [admin.test.mjs](../dev/admin/admin.test.mjs). Les deux utilisent la même plaine d’entraînement. Les valeurs suivantes sont des indices expérimentaux par contact au premier pas, avec les frappes différées.
+
+| Scène | Rangs attaquants contre défenseurs | Pression | Résistance | Bilan |
+|---|---|---:|---:|---:|
+| A1 | 1 contre 1 | 1,00 | 1,00 | 0,00 |
+| A2 | 2 contre 1 | 1,60 | 1,00 | +0,60 |
+| A3 | 3 contre 1 | 1,95 | 1,00 | +0,95 |
+| A4 | 4 contre 1 | 2,10 | 1,00 | +1,10 |
+| A5 | 3 contre 3 | 1,95 | 1,95 | 0,00 |
+| A6 | 6 contre 3 | 2,10 | 1,95 | +0,15 |
+
+Les témoins en Ligne de trois de front sur plusieurs rangs utilisent une escouade par rang. Le redimensionnement public ne permet pas cette largeur pour une seule Ligne de cette profondeur. La comparaison isole les positions et les caps au premier contact. Après la reprise des mouvements, ces escouades agissent indépendamment. À géométrie égale, le bilan initial est nul en B5 (Ligne et Bloc) et B6 (Ligne et Mur avec les mêmes boucliers).
+
+Sur A3, A5, C2 et D6, la commande courte avec variantes produit 264 lignes et 88 paires 7A et 7B.2 identiques sur les cinq premiers pas. Inverser les camps ou la création des unités conserve le premier relevé. Les décalages de signes opposés donnent le même bilan initial. Sur A3, il passe de +0,95 à +0,94, +0,93 et +0,82 quand le décalage augmente. Sur A5, il reste nul. Changer la durée du pas conserve le bilan instantané de départ. Comparer la persistance à temps simulé égal.
+
+En C1, les rangs espacés donnent 1,00 puis 1,60 à 0,55 s et 1,95 à 1,20 s. En C2, les soldats de dos retrouvent leur pleine contribution après le pivot à 0,80 s. En C6, la perte au deuxième rang laisse 1,00 au centre contre 1,95 sur chaque aile au premier pas. En D6, le renfort apporte son appui à 0,35 s et la pression passe de 1,60 à 1,95. En D4, les piques plantées sont hors du calcul. Ces relevés évaluent le choix des appuis. La lisibilité et la pertinence tactique restent à valider avec Bryan.
+
+### Recul collectif et progression
+
+Le deuxième contrôle couvre la déformation du front et la réaction aux ouvertures. Voir le [parcours en solo](../dev/admin/README.md#recul-collectif) et le [contrat de déplacement](../docs/design/movement-engine-architecture.md#recul-collectif-et-progression-en-solo). Depuis la racine, sous Node 24, choisir les essais à reproduire.
+
+```sh
+node --test tests/collective-retreat.test.mjs tests/pressure-comparison.test.mjs dev/admin/pressure-view.test.mjs dev/admin/admin.test.mjs
+node tests/pressure-comparison.mjs --collective
+node tests/pressure-comparison.mjs --collective --release B1 B2 E1 E2
+node tests/pressure-comparison.mjs --collective --variants B1 E1 E2
+node tests/pressure-comparison.mjs --collective --initial --raw E1 E2
+```
+
+Avec `--collective`, la colonne 7B.2 utilise le recul collectif. Les 28 scènes A à E donnent 168 répétitions de 20 s avec les deux réglages de frappe et les trois versions. La graine de combat vaut 42 et le pas 50 ms. Chaque version a son propre témoin sans observation. Le banc compare les instantanés complet et invité et les places à chaque pas. Sans `--collective`, le protocole du premier contrôle reste disponible.
+
+#### Lire une trajectoire
+
+- Dans `motion`, `firstRetreat` et `firstAdvance` datent les premiers pas collectifs acceptés. Les distances `retreat`, `advance` et `return` s’additionnent sur tous les soldats. Avec `--raw`, examiner `movements` dans chaque relevé de `observations` pour retrouver le soldat concerné et les motifs de refus. Le prototype 7B.1 ne signale que les reculs achevés.
+- `positions` distingue le soldat central initial, l’ancre, le poste défendu et le centre des survivants de son escouade. `firstBack` date un recul du centre d’au moins 0,05 tuile, quelle qu’en soit la cause. Après une sortie, `firstHome` date le premier retour de ce même soldat à 0,06 tuile de sa position initiale, y compris sur un front de largeur paire. En cas de perte, son remplaçant ne reprend pas sa mesure.
+- `peakPushed` compte au maximum les survivants du front initial à plus de 0,06 tuile en arrière. `peakBow` mesure la plus grande différence absolue entre le centre et la moyenne des deux ailes initiales encore en vie. `peakWidth` mesure l’écart latéral maximal entre les extrêmes. `reliefs` recense les transferts de place de défenseurs observés dans `updateRelief`.
+- `inside` date l’entrée d’un attaquant une tuile derrière le front de départ par l’intérieur. `pastLiving` exige aussi qu’il soit au moins une tuile derrière un survivant de ce front dans le même couloir, à un rayon de soldat près. Examiner `around` pour un contournement. Une poussée peut déplacer tout le front sans ouvrir le passage.
+
+#### Résultats au deuxième contrôle
+
+Ces relevés précèdent l’augmentation de la réactivité demandée après validation. Les commandes ci-dessus exécutent désormais le [réglage du troisième contrôle](#troisième-contrôle-de-la-pression-collective).
+
+Le recul en tuiles est celui du défenseur central à 5 s, frappes différées. Les pertes **bleues / rouges** sont relevées à 20 s dans une autre répétition, frappes actives. Les deux premières versions donnent les mêmes pertes sur ces scènes. Les temps partent de la fin de la préparation, à 7,25 s dans la console.
+
+| Scène | Attaque rouge contre défense bleue | Recul en 7B.2 | Pertes 7A et 7B.1 | Pertes 7B.2 |
+|---|---|---:|---:|---:|
+| B1 | Bloc 3×3 contre Ligne 9×1 en Tenir | 1,336 | 5 / 0 | 7 / 1 |
+| E4 | Même combat en Engager | 1,034 | 6 / 8 | 4 / 9 |
+| B2 | Bloc 4×3 contre Ligne 6×2 | 0,469 | 4 / 4 | 6 / 6 |
+| B3 | Bloc 4×4 contre Ligne 8×2 | 0,713 | 4 / 6 | 6 / 5 |
+| B4 | Bloc 4×4 contre Ligne 16×1 | 1,380 | 4 / 4 | 8 / 4 |
+| E1 | Bloc 3×4 contre Bloc 3×2 | 0,786 | 3 / 3 | 3 / 3 |
+| E2 | Même combat avec un mur derrière les bleus | 0,000 | 3 / 3 | 3 / 3 |
+
+**Espace et retour.** En E1, la première file cède à 0,15 s et la progression commence à 0,20 s. E3 reproduit le recul avec des rangs commandés séparément. En E2, le mur interdit le pas malgré un bilan positif. A1 et A5, à profondeur égale, n’enregistrent aucun recul collectif. Avec `--release`, le banc fige pertes et dégâts à 5 s puis retire artificiellement les attaquants. Frappes différées, le centre revient à 5,65 s en B2, 5,70 s en B1 et 5,85 s en E1. Il n’a pas quitté sa place en E2.
+
+**Combat.** En B1 le centre tombe à 12 s. À 12,40 s, les rouges passent derrière le front initial sans dépasser un défenseur vivant dans le même couloir. En E4, les ailes réagissent, le centre survit et les neuf rouges tombent. En B2, les quatre relèves se produisent après des pertes et aucune ne se produit à frappes différées. En B4, un dépassement au sens de `pastLiving` intervient à 16,95 s après des pertes. Frappes différées, aucune des scènes B1 à B4 n’enregistre ce dépassement.
+
+**Sensibilité.** Un contrôle court sur 7B.2 seule mesure le centre à 3 s, frappes différées, sur les onze configurations de `--variants` pour B1, E1 et E2. L’échange des camps et l’ordre de création inversé conservent le résultat. En B1 le recul vaut 0,971, 0,976 et 0,785 tuile aux pas respectifs de 25, 50 et 100 ms. Deux interruptions de contact à 100 ms retardent la reprise de la pression. À 50 ms, un décalage initial de ±0,25 tuile ramène le recul entre 0,632 et 0,637. E1 reste entre 0,449 et 0,455 à alignement égal selon le pas. E2 reste bloqué dans les onze cas. Ces résultats dépendent du placement et du rythme de simulation. Une seule graine ne permet pas de conclure à l’équilibre des formations.
+
+### Troisième contrôle de la pression collective
+
+La [console solo](../dev/admin/README.md#grandes-batailles) et le [banc](pressure-comparison.mjs) partagent les mêmes préparations. Les [tests de compatibilité](pressure-compatibility.test.mjs) exercent la réponse des ailes en Tenir, Engager et Assaut, le remplacement d’une marche liée depuis le camp invité, le pivot, la relève après perte, l’interception d’une flèche en reculant et la charge contre une pique plantée. La transmission des instantanés filtrés et des différences passe par les modules du jeu en mémoire. La pression demeure réservée au solo expérimental.
+
+```sh
+node --test tests/pressure-compatibility.test.mjs tests/pressure-comparison.test.mjs tests/collective-retreat.test.mjs
+node tests/pressure-comparison.mjs --collective
+node tests/pressure-comparison.mjs --collective --legacy
+node tests/pressure-comparison.mjs --collective --variants --seconds=3 B1 E1 E2 F1
+node tests/pressure-comparison.mjs --collective --release B1 B2 E1 F1
+node tests/pressure-performance.mjs
+```
+
+Le banc collectif couvre désormais les 32 scènes A à F, chaque fois sur les trois versions, avec frappes actives puis différées. Les 12 témoins R1 à R12 de `--legacy` reprennent dans l’ordre les scènes de [recul individuel](../dev/admin/retreat-scenes.js), avec leur placement fixe. R10 impose les frappes différées. Le banc historique indépendant reste inchangé. Pour le protocole court, `--seconds=3` conserve trois secondes simulées à chaque durée de pas. Les variantes modifient un seul paramètre à la fois.
+
+Les grandes scènes utilisent 36 soldats par camp en F1, F2 et F4 et 108 en F3. F3 juxtapose trois Blocs par camp. Le front et les pertes couvrent tous les groupes, tandis que `anchor`, `centroid` et `post` suivent l’escouade du défenseur central. Les rangs cinq et six constituent des réserves physiques et ne prolongent pas la chaîne d’effort.
+
+Dans les résultats collectifs, `fighters` compte par camp les auteurs distincts d’impacts. La valeur est nulle à frappes différées même si des soldats poussent. `peakSupports` indique, sur chaque rang de deux à quatre, le maximum de soldats ayant transmis un effort d’attaque ou de résistance dans un pas. Seule la sonde 7B.2 possède cette information. `redHp` et `blueHp` totalisent les PV restants des combattants initiaux. Avec `--release`, ces totaux et les pertes sont figés avant le retrait.
+
+`reliefs` conserve les arrivées effectives. Une relève entamée puis privée de son remplaçant ou de sa destination compte dans `reliefInterrupted`. Un trajet encore affecté, même bloqué, figure dans `reliefPending`. Ces mesures portent sur les défenseurs et distinguent le déplacement physique d’une simple affectation.
+
+#### Réactivité et stabilité du front
+
+Sur B1 avec frappes différées, la plage de recul du centre à 3 s aux pas de 25, 50 et 100 ms passe de 0,785–0,976 à 1,087–1,114 tuile. En E1 les trois pas donnent 0,510–0,517 et en F1 0,505–0,513. E2 reste bloqué. La géométrie conserve un effet sensible. Avec un décalage initial de ±0,25 tuile au pas de 50 ms, B1 descend à 0,649 et F1 à 0,386–0,390. Les variations de contact liées aux voisins restent à examiner lors du réglage.
+
+Le [test de retour](collective-retreat.test.mjs) reprend R7 et R11. Avant correction, les frappes différées donnaient respectivement 12 et 38 inversions sur 20 s à 50 ms. Un début de retour tombait dans le bref intervalle nécessaire pour rétablir la pression. Après correction les deux témoins donnent zéro inversion, avec et sans frappes. Dans un essai supplémentaire, un renfort autonome à un pas de rang derrière le garde du pont attend aussi et reprend sa place quand les attaquants encore vivants reçoivent un ordre de retrait.
+
+#### Combats du troisième contrôle
+
+Les deux colonnes de recul indiquent le déplacement en tuiles dans l’axe d’attaque à 5 s, frappes différées. La moyenne porte sur le premier rang bleu initial. Une valeur négative signifie que le rang avance en moyenne malgré l’enfoncement de son centre. Les pertes **bleues / rouges** proviennent des répétitions avec frappes actives à 20 s, graine 42, pas de 50 ms.
+
+| Scène | Centre en 7B.2 | Front moyen en 7B.2 | Pertes 7A | Pertes 7B.1 | Pertes 7B.2 |
+|---|---:|---:|---:|---:|---:|
+| B1 · Neuf en Tenir | 1,393 | 0,360 | 5 / 0 | 5 / 0 | 5 / 3 |
+| E4 · Neuf en Engager | 1,137 | −0,760 | 6 / 8 | 6 / 8 | 5 / 9 |
+| B2 · Douze par camp | 0,493 | 0,284 | 4 / 4 | 4 / 4 | 6 / 6 |
+| B3 · Seize, deux rangs bleus | 0,800 | 0,347 | 4 / 6 | 4 / 6 | 6 / 6 |
+| B4 · Seize, un rang bleu | 1,397 | 0,351 | 4 / 4 | 4 / 4 | 8 / 4 |
+| F1 · 36, attaque centrale | 0,861 | 0,267 | 6 / 6 | 6 / 6 | 10 / 10 |
+| F2 · 36, deux fronts larges | 0 | 0 | 22 / 16 | 22 / 16 | 22 / 16 |
+| F3 · 108, trois Blocs | 0 | 0 | 18 / 18 | 18 / 18 | 18 / 18 |
+| F4 · 36, au mur | 0 | 0 | 6 / 6 | 6 / 6 | 6 / 6 |
+
+En F1 six assaillants au premier contact font plier huit positions du front initial à 5 s. Le premier rang rouge progresse de 0,664 tuile en moyenne. En F2 et F3, les dix-huit contacts initiaux sont équilibrés. En F4 la barricade empêche les files de reculer. En retirant les attaquants à 5 s, le centre retrouve son poste à 5,85 s en F1, 6,15 s en B1, 5,65 s en B2 et 5,90 s en E1.
+
+En D5 la réserve d’archers est touchée à 13,25 s contre 14,30 s en 7A. Le premier passage derrière le front de départ à 5,25 s précède la première perte bleue à 11,75 s. Ce passage accompagne le déplacement du front. Aucun dépassement selon le critère `pastLiving` ne l’accompagne. En R11, face à deux assaillants seulement, le centre survit en 7B.1 et tombe en 7A et en 7B.2. Distinguer ce témoin de B1 et E4 où les deux camps ont neuf soldats chacun.
+
+En B2 quatre relèves se terminent et deux restent en cours en 7B.2. En F2 les trois versions enregistrent 14 arrivées et quatre interruptions. En F3 les 18 déplacements de relève en cours à 20 s ne sont pas des transferts achevés.
+
+En B3, 7A termine quatre relèves. En 7B.2 les réservistes centraux ont cédé environ 1,26 tuile lorsque quatre places se libèrent à 12 s. Un contrôle des affectations en mémoire en retrouve deux à 14 s et quatre à 15 s. Le combat les rattrape. À 20 s deux affectations subsistent, sans départ physique enregistré. Elles ne figurent donc pas dans `reliefPending`. Une place affectée n’indique pas à elle seule une relève en cours de déplacement.
+
+#### Réserves de la revue indépendante
+
+Sur une file témoin de trois contre un, un garde ayant déjà cédé 0,304 tuile à 1 s recule encore de 0,828 sur les deux secondes suivantes quelle que soit sa posture. Un ordre explicite d’attaque sur le premier assaillant le maintient sur place pendant ces deux secondes, avec 40 refus pour ordre prioritaire. Cette priorité conserve la maîtrise d’une manœuvre. Elle peut aussi servir à bloquer artificiellement une poussée au contact. La décision sur une attaque explicite sans déplacement reste ouverte.
+
+Sur cette file avec les coups différés, à 6 s, la limite de 2,32 tuiles est atteinte aux pas de 25, 50 et 100 ms. Le recul tombe à 1,005 tuile à 250 ms, hors cadence normale. La distance parcourue dans un grand pas peut rompre le contact et remettre à zéro la persistance. Le réglage n’établit pas l’indépendance au pas de temps.
+
+#### Protocole de performance
+
+Exécuter le [banc de performance](pressure-performance.mjs) seul, après les autres tests. `--quick` vérifie le déroulement et ne donne pas une référence de coût. Chaque cas est répété avec la même graine de combat, les mêmes poses initiales et les frappes différées. Le cas élémentaire place les deux attaquants en file. Le cas distant écarte les deux armées de F3 de 20 tuiles supplémentaires.
+
+La rotation de l’ordre des trois versions limite le biais de chauffe. Après trois répétitions de chauffe, neuf répétitions chronomètrent chacune 100 appels de 50 ms simulées à `step`, sans dessin ni collecte de la console. L’état final doit se répéter à l’identique pour chaque version. `medianStepMs` et `p95StepMs` décrivent les 900 durées individuelles. `medianMeanMs` est la médiane des neuf moyennes par pas. Le seuil expérimental du plan vise moins de 10 % de surcoût médian par rapport à 7A dans la mêlée dense. Un résultat sous Node ne mesure pas la fluidité du navigateur.
+
+#### Coût mesuré au troisième contrôle
+
+Campagne isolée sous Node 24.22.3. Les durées sont en millisecondes par pas. Le surcoût compare les médianes de pas de 7B.2 et 7A avant arrondi.
+
+| Cas | 7A | 7B.1 | 7B.2 | Surcoût | 95e centile 7A | 95e centile 7B.2 |
+|---|---:|---:|---:|---:|---:|---:|
+| Deux contre un | 0,120 | 0,124 | 0,164 | +35,9 % | 0,193 | 0,259 |
+| B1 · Neuf contre neuf | 0,158 | 0,169 | 0,335 | +112,0 % | 0,239 | 0,524 |
+| F2 · Front large, 72 soldats | 0,630 | 0,636 | 1,085 | +72,2 % | 0,831 | 1,793 |
+| F3 · Mêlée, 216 soldats | 3,268 | 3,407 | 4,274 | +30,8 % | 3,983 | 5,902 |
+| F1 · Reculs simultanés, 72 soldats | 0,648 | 0,657 | 0,994 | +53,5 % | 0,719 | 1,148 |
+| Armées éloignées, 216 soldats | 1,528 | 1,543 | 1,569 | +2,7 % | 1,833 | 1,902 |
+| F4 · Front bloqué, 72 soldats | 0,960 | 0,960 | 1,347 | +40,2 % | 1,100 | 1,560 |
+
+En F3, les médianes des neuf moyennes sont de 3,348, 3,418 et 4,355 ms, soit +30,1 % entre 7A et 7B.2. Les deux indicateurs dépassent l’objectif. La différence entre les armées éloignées et les armées en contact oriente la prochaine recherche vers le calcul des appuis et les contrôles de déplacement. Elle n’isole pas le coût de chaque fonction. Ces mesures portent sur une machine et une graine, sans rendu ni réseau.
+
 ### Expérience de recul individuel
 
 7A reste la référence validée. Le [prototype](../dev/admin/retreat-experiment.mjs) s’active uniquement pour la partie d’essai en solo ou pour une répétition du banc. Le [contrat expérimental](../docs/design/movement-engine-architecture.md#expérience-de-recul-individuel-en-solo) décrit son insertion dans le déplacement commun. La décision appartient à Bryan.

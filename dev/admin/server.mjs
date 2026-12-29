@@ -4,8 +4,10 @@ import {pathToFileURL} from 'node:url';
 import {serveAsset, serveGame} from '../../server.mjs';
 import {DAY_MINUTES_PER_SECOND} from '../../dist/day-night.js';
 import {instrumentCombat} from './combat-instrumentation.mjs';
-import {developmentOrders,trainingPlacement} from './training-placement.mjs';
+import {developmentOrders,trainingPlacement,trainingTerrain} from './training-placement.mjs';
 import {withRetreat} from './retreat-experiment.mjs';
+import {withPressure} from './pressure-experiment.mjs';
+import {withCollectiveRetreat} from './collective-retreat.mjs';
 
 const clientFiles=new Map([
   ['training-ground.js','text/javascript'],
@@ -15,6 +17,8 @@ const clientFiles=new Map([
   ['formation-scenes.js','text/javascript'],
   ['retreat-scenes.js','text/javascript'],
   ['retreat-view.js','text/javascript'],
+  ['pressure-scenes.js','text/javascript'],
+  ['pressure-view.js','text/javascript'],
   ['hitboxes.js','text/javascript'],
   ['combat-zones.js','text/javascript'],
   ['cavalry-debug.js','text/javascript'],
@@ -67,23 +71,9 @@ function frozenDay(state,time) {
   return `if (${state}.devFrozenMinute!==undefined) ${state}.dayStart=${state}.devFrozenMinute-${time}*${DAY_MINUTES_PER_SECOND};`;
 }
 
-// Level the ground before the engine computes slopes, paths, rivers and sight.
-// Both clients and the renderer use this same surface, including in local duels.
-function developmentTerrain(source) {
-  source=replaceRequired(source,'let height=landform(map,x,z,minWidth);',
-    `let height=landform(map,x,z,minWidth);
-      if (map.seed===DEFAULT_MAP_SEED) {
-        const distance=distanceFromClearing(rotateBattlefieldPoint(x,z,-map.angle));
-        if (distance<20) height=10+(height-10)*smoothstep(distance/20);
-      }`);
-  source=replaceRequired(source,'return !clearings.some(area=>',
-    `if (map?.seed===DEFAULT_MAP_SEED && !distanceFromClearing(site)) return false;
-    return !clearings.some(area=>`);
-  return "import {DEFAULT_MAP_SEED,distanceFromClearing} from '/dev/admin/training-ground.js';\n"+source;
-}
-
 export function developmentGame(source) {
-  source=withRetreat(trainingPlacement(source.replaceAll('\r\n','\n')));
+  source=trainingPlacement(source.replaceAll('\r\n','\n'));
+  source=withCollectiveRetreat(withPressure(withRetreat(source)));
   for (const [before,after] of [
     ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
     ['  else spawnWave(s);\n  return s;', '  return s;'],
@@ -215,10 +205,23 @@ export function developmentApp(source) {
   source=replaceRequired(source,'renderer?.draw(view,team,preview,selection);',
     `renderer?.draw(preview.showAllTroops ? game : view,team,preview,selection);
     // The first draw switches the camera from the village to the field.
-    if (trainingView===game && renderer) {
+    if (trainingView && trainingView.game===game && renderer) {
+      const {fitView}=trainingView;
       trainingView=undefined;
       setZoom(1);
-      setZoom(maxZoom);
+      let level=maxZoom;
+      if (fitView) {
+        // Fit both wings around the centre of contact, leaving room for
+        // the units themselves and the controls below the battlefield.
+        const centre=renderer.project(0,0,0,false);
+        for (const unit of game.units) {
+          const point=renderer.project(unit.x,unit.z,0,false);
+          const dx=Math.abs(point.x-centre.x),dy=Math.abs(point.y-centre.y);
+          if (dx) level=Math.min(level,.41*board.clientWidth/dx);
+          if (dy) level=Math.min(level,.22*board.clientHeight/dy);
+        }
+      }
+      setZoom(level);
       const origin=renderer.project(0,0,0,false);
       renderer.panBy(board.clientWidth/2-origin.x,board.clientHeight/2-origin.y);
     }`);
@@ -236,7 +239,7 @@ let trainingView;
 bindControlledTeam(side=>{ controlledTeam=team===1 ? team : side; resetControls(); });
 if (team===0) bindMatchControls({
   canStartSolo: () => !mapLoading && !roomStarting && !roomConnecting && !ready && !disconnectReason,
-  centerTraining() { trainingView=game; },
+  centerTraining(fitView) { trainingView={game,fitView}; },
   startSolo,
   restart() {
     if (ready) restartDuel();
@@ -276,7 +279,7 @@ export async function serveDevelopment(req,res) {
       return respond(res,200,'text/html',source.replace('<head>',head).replace('</body>',body));
     }
     if (pathname==='/dist/game.js') return respond(res,200,'text/javascript',gameEntry);
-    if (pathname==='/dist/terrain.js') return respond(res,200,'text/javascript',developmentTerrain(await readFile(new URL('../../dist/terrain.js',import.meta.url),'utf8')));
+    if (pathname==='/dist/terrain.js') return respond(res,200,'text/javascript',trainingTerrain(await readFile(new URL('../../dist/terrain.js',import.meta.url),'utf8')));
     if (pathname==='/dist/duel-orders.js') return respond(res,200,'text/javascript',developmentOrders(await readFile(new URL('../../dist/duel-orders.js',import.meta.url),'utf8')));
     if (pathname==='/dist/opponent.js') return respond(res,200,'text/javascript',opponentEntry);
     if (pathname==='/dist/art.js') return respond(res,200,'text/javascript',artEntry);

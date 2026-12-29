@@ -28,3 +28,18 @@ export function trainingPlacement(source) {
   ]) source=replace(source,before,after);
   return source;
 }
+
+// Level the ground before the engine computes slopes, paths, rivers and sight.
+// Both clients and the renderer use this same surface, including in local duels.
+export function trainingTerrain(source,ground='/dev/admin/training-ground.js') {
+  source=replace(source,'let height=landform(map,x,z,minWidth);',
+    `let height=landform(map,x,z,minWidth);
+      if (map.seed===DEFAULT_MAP_SEED) {
+        const distance=distanceFromClearing(rotateBattlefieldPoint(x,z,-map.angle));
+        if (distance<20) height=10+(height-10)*smoothstep(distance/20);
+      }`);
+  source=replace(source,'return !clearings.some(area=>',
+    `if (map?.seed===DEFAULT_MAP_SEED && !distanceFromClearing(site)) return false;
+    return !clearings.some(area=>`);
+  return "import {DEFAULT_MAP_SEED,distanceFromClearing} from '"+ground+"';\n"+source;
+}

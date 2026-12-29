@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
 import {attackScenarios} from './combat-attack.mjs';
 import {defenseScenarios} from './combat-defense.mjs';
-import {developmentOrders,trainingPlacement} from '../dev/admin/training-placement.mjs';
+import {developmentOrders,trainingPlacement,trainingTerrain} from '../dev/admin/training-placement.mjs';
 
 const dist=new URL('../dist/',import.meta.url);
 const source=async name=>(await readFile(new URL(name,dist),'utf8')).replaceAll('\r\n','\n');
@@ -20,6 +20,15 @@ export async function loadEngines({disableBlockProtection=false,observeMovement=
   if (training) {
     orders=developmentOrders(orders);
     game=trainingPlacement(game);
+    // Keep the classical 7B.1 reference intact. The flanking approaches in
+    // 7B.2 depend on the exact field bounds, even within the flat clearing.
+    if (training==='ground') {
+      const ground=new URL('../dev/admin/training-ground.js',import.meta.url).href;
+      const terrain=moduleUrl(trainingTerrain(await source('terrain.js'),ground));
+      const specifier=game.match(/from '(\.\/terrain\.js[^']*)'/)?.[1];
+      assert.ok(specifier,'Cannot resolve training terrain');
+      game=game.replace(specifier,terrain);
+    }
   }
   if (transform) game=transform(game);
   const specifier=orders.match(/from ['"](\.\/game\.js(?:\?[^'"]+)?)['"]/)?.[1];

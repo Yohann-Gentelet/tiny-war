@@ -2,6 +2,7 @@ import {reliefMarkers, troops} from '../../dist/game.js';
 import {cavalryDebugVisible, drawCavalryDebug} from './cavalry-debug.js';
 import {drawCombatZones} from './combat-zones.js';
 import {drawRetreat} from './retreat-view.js';
+import {drawPressure,pressureVisible,comparingPressure} from './pressure-view.js';
 
 let showUnits=false, showSquads=false, showRelief=false, showCover=false, showRange=false;
 
@@ -45,7 +46,10 @@ function drawHitboxes(context,overlay,canvas,view,game,side,preview) {
   context.clearRect(0,0,width,height);
   if (showCover || showRange) drawCombatZones(context,view,game,scale,showCover,showRange);
   if (showRelief) drawRelief(context,view,game,side,preview?.showAllTroops,scale);
-  if (showUnits && preview?.showAllTroops) drawRetreat(context,view,game,scale,stroke);
+  if (preview?.showAllTroops) {
+    if (comparingPressure(game)) drawPressure(context,view,game,scale,stroke);
+    else if (showUnits) drawRetreat(context,view,game,scale,stroke);
+  }
   if (!showUnits && !showSquads && !cavalryDebugVisible()) return;
 
   // The battlefield camera is orthographic. Three projected points map the ground plane.
@@ -96,7 +100,8 @@ export function withHitboxes(canvas,view) {
   let overlay, context;
   return {...view,draw(game,...args) {
     view.draw(game,...args);
-    const visible=showUnits || showSquads || showRelief || showCover || showRange || cavalryDebugVisible();
+    const visible=showUnits || showSquads || showRelief || showCover || showRange || cavalryDebugVisible() ||
+      (args[1]?.showAllTroops && pressureVisible(game));
     if (visible && !overlay) {
       overlay=document.createElement('canvas');
       overlay.className='tiny-dev-hitboxes';

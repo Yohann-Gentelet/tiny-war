@@ -93,6 +93,34 @@ button#players:enabled:hover { color: var(--gilt); }
     outline-color: CanvasText;
   }
 }
+.tiny-dev #dev-pressure { min-width: 0; }
+@media (width < 900px) {
+  .tiny-dev.dev-comparing[open] .tiny-dev-content {
+    max-height: max(86px, calc(38dvh - 76px));
+    box-sizing: border-box;
+  }
+  .tiny-dev.dev-comparing .dev-pressure label {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+}
+.tiny-dev #dev-pressure select { width: 100%; }
+.tiny-dev #dev-pressure button { flex: 1 1 130px; }
+.tiny-dev .dev-pressure-keys { font-size: 12px; gap: 0 12px; }
+.tiny-dev .dev-pressure-keys > label { flex: 0 1 auto; cursor: pointer; }
+.tiny-dev .dev-pressure-keys input { flex: none; }
+.tiny-dev .dev-pressure {
+  display: grid;
+  gap: 5px;
+  padding: 7px;
+  background: #192922;
+  border-left: 3px solid #d7edbd;
+}
+.tiny-dev .dev-pressure small {
+  font: 12px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
 .tiny-dev [hidden] { display: none; }
 .tiny-dev p { margin: 0; }
 .tiny-dev [role="status"] { min-height: 1.35em; color: #d7edbd; }

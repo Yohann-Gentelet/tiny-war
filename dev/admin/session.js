@@ -100,13 +100,13 @@ export function canStartTraining() {
   return Boolean(matchControls?.canStartSolo?.());
 }
 
-export function startTraining(setup) {
+export function startTraining(setup,fitView=false) {
   if (!canStartTraining()) return false;
   mapSeedOverride=undefined;
   matchControls.startSolo(()=>{
     setTimeScale(0);
     setup(current.game);
-    matchControls.centerTraining?.();
+    matchControls.centerTraining?.(fitView);
   });
   return true;
 }
