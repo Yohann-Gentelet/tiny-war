@@ -6,14 +6,14 @@ import {seasons} from '../../dist/seasons.js';
 import {battlefieldBounds} from '../../dist/terrain.js';
 import {setSnowCover,setWeather,snowCoverAt,temperatureAt,weatherKinds} from '../../dist/weather.js';
 import {SPECIALIZATIONS} from '../../dist/specializations.js';
-import {addReserves, clearBoard, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
-import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, startAIDuel, timeScales} from './session.js';
+import {addReserves, clearBoard, clearLocalStorage, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
+import {canStartAIDuel, developmentSession, isAIControlled, MAX_MAP_SEED, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, setVillageSeasonMode, setVillageSnowCover, setVillageTimeOfDay, setVillageTimeScale, setVillageWeather, showAllTroops, startAIDuel, timeScales, villageSession} from './session.js';
 import {setHitboxVisibility} from './hitboxes.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
-import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,VILLAGE_DRILLS,villageLevels} from '../../dist/village-profile.js?v=growth1';
+import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,villageLevels} from '../../dist/village-profile.js?v=houses1';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte',
   batteringRam:'Bélier',horseArcher:'Archers montés'};
@@ -21,10 +21,6 @@ const weatherNames={clear:'Dégagé',cloudy:'Nuageux',rain:'Pluie',thunderstorm:
 const seasonNames={spring:'Printemps',summer:'Été',fall:'Automne',winter:'Hiver'};
 const temperatureFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
 const teams=[[0,'Bleu'],[1,'Rouge']];
-const drillNames={
-  'long-shot':'Tir à longue distance','close-the-gap':'Réduire la distance',
-  'striking-distance':'Distance de frappe','cavalry-charge':'Charge contre les archers'
-};
 
 function choiceGroup(id,label,choices,selected=choices[0][0]) {
   return `<div id="dev-${id}" class="dev-choice-group" role="radiogroup" aria-labelledby="dev-${id}-label">
@@ -36,6 +32,43 @@ function choiceGroup(id,label,choices,selected=choices[0][0]) {
       </label>`).join('')}
     </div>
   </div>`;
+}
+
+function timeAndEnvironmentFieldsets(prefix='') {
+  return `
+      <fieldset>
+        <legend>Temps</legend>
+        ${choiceGroup(prefix+'time-scale','Vitesse de simulation',timeScales.map(scale=>[
+          scale,scale===0 ? 'Pause' : `×${scale.toLocaleString('fr-FR')}`
+        ]),1)}
+        <label for="dev-${prefix}day-time">Heure du jour</label>
+        <div class="dev-row dev-slider">
+          <input id="dev-${prefix}day-time" type="range" min="0" max="${MINUTES_PER_DAY-1}" step="1">
+          <span id="dev-${prefix}day-clock"></span>
+        </div>
+        <div class="dev-row" role="group" aria-label="Heures prédéfinies">
+          <button type="button" data-day-time="sunrise">Aube</button>
+          <button type="button" data-day-time="noon">Midi</button>
+          <button type="button" data-day-time="sunset">Crépuscule</button>
+          <button type="button" data-day-time="midnight">Minuit</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Environnement</legend>
+        ${choiceGroup(prefix+'season','Saison',[
+          ['auto','Aléatoire'],...Object.keys(seasons).map(season=>[season,seasonNames[season]])
+        ])}
+        <p>Saison actuelle · <span id="dev-${prefix}current-season"></span></p>
+        ${choiceGroup(prefix+'weather','Météo',[
+          ['auto','Automatique'],...weatherKinds.map(kind=>[kind,weatherNames[kind]])
+        ])}
+        <p id="dev-${prefix}weather-status"></p>
+        <label for="dev-${prefix}snow-cover">Enneigement</label>
+        <div class="dev-row dev-slider">
+          <input id="dev-${prefix}snow-cover" type="range" min="0" max="100" step="1" value="0">
+          <span id="dev-${prefix}snow-depth">0 %</span>
+        </div>
+      </fieldset>`;
 }
 
 const panel=document.createElement('details');
@@ -52,39 +85,7 @@ panel.innerHTML=`
   </div>
   <div class="tiny-dev-content">
     <div role="tabpanel" id="dev-panel-time" aria-labelledby="dev-tab-time" tabindex="0">
-      <fieldset>
-        <legend>Temps</legend>
-        ${choiceGroup('time-scale','Vitesse de simulation',timeScales.map(scale=>[
-          scale,scale===0 ? 'Pause' : `×${scale.toLocaleString('fr-FR')}`
-        ]),1)}
-        <label for="dev-day-time">Heure du jour</label>
-        <div class="dev-row dev-slider">
-          <input id="dev-day-time" type="range" min="0" max="${MINUTES_PER_DAY-1}" step="1">
-          <span id="dev-day-clock"></span>
-        </div>
-        <div class="dev-row" role="group" aria-label="Heures prédéfinies">
-          <button type="button" data-day-time="sunrise">Aube</button>
-          <button type="button" data-day-time="noon">Midi</button>
-          <button type="button" data-day-time="sunset">Crépuscule</button>
-          <button type="button" data-day-time="midnight">Minuit</button>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Environnement</legend>
-        ${choiceGroup('season','Saison',[
-          ['auto','Aléatoire'],...Object.keys(seasons).map(season=>[season,seasonNames[season]])
-        ])}
-        <p>Saison actuelle · <span id="dev-current-season"></span></p>
-        ${choiceGroup('weather','Météo',[
-          ['auto','Automatique'],...weatherKinds.map(kind=>[kind,weatherNames[kind]])
-        ])}
-        <p id="dev-weather-status"></p>
-        <label for="dev-snow-cover">Enneigement</label>
-        <div class="dev-row dev-slider">
-          <input id="dev-snow-cover" type="range" min="0" max="100" step="1" value="0">
-          <span id="dev-snow-depth">0 %</span>
-        </div>
-      </fieldset>
+${timeAndEnvironmentFieldsets()}
     </div>
     <div role="tabpanel" id="dev-panel-map" aria-labelledby="dev-tab-map" tabindex="0" hidden>
       <fieldset>
@@ -217,6 +218,7 @@ villagePanel.innerHTML=`
         </select></label>
         <small>Le changement de niveau ne modifie pas le profil.</small>
       </fieldset>
+${timeAndEnvironmentFieldsets('village-')}
       <fieldset>
         <legend>Caméra du village</legend>
         <textarea id="dev-camera-pose" aria-label="Réglages de la caméra" rows="4" readonly>En attente de la caméra…</textarea>
@@ -229,18 +231,14 @@ villagePanel.innerHTML=`
           <label>Marques de service<input name="marks" type="number" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" required></label>
           <label>Niveau de la maison des archers<select name="lodgeLevel"><option value="1">1</option><option value="2">2</option></select></label>
           <label class="dev-check"><input name="supplies" type="checkbox"> Provisions solo préparées</label>
-          <label class="dev-check"><input name="archeryResearch" type="checkbox"> Recherche « Réduire la distance »</label>
           <label>Dernier résultat<select name="lastBattle">
             <option value="">Aucun</option><option value="victory">Victoire</option><option value="defeat">Défaite</option><option value="draw">Match nul</option>
           </select></label>
         </fieldset>
-        <fieldset>
-          <legend>Exercices terminés</legend>
-          ${VILLAGE_DRILLS.map(id=>`<label class="dev-check"><input name="${id}" type="checkbox"> ${drillNames[id]}</label>`).join('')}
-        </fieldset>
         <div class="dev-row">
           <button type="submit">Enregistrer le profil</button>
           <button type="button" id="dev-village-new">Préparer un nouveau profil</button>
+          <button type="button" id="dev-village-clear-storage">Vider le stockage local</button>
         </div>
         <p role="status" id="dev-village-status"></p>
       </form>
@@ -270,7 +268,10 @@ function refreshVillageCamera() {
   copyCamera.disabled=false;
   copyCamera.textContent='Copier les réglages';
 }
-villagePanel.ontoggle=refreshVillageCamera;
+villagePanel.ontoggle=()=>{
+  refreshVillageCamera();
+  if (villagePanel.open) refreshVillage();
+};
 setInterval(refreshVillageCamera,150);
 copyCamera.onclick=async()=>{
   refreshVillageCamera();
@@ -284,7 +285,7 @@ copyCamera.onclick=async()=>{
   }
 };
 
-const field=id=>panel.querySelector('#dev-'+id);
+const field=(id,root=panel)=>root.querySelector('#dev-'+id);
 const tabContent=panel.querySelector('.tiny-dev-content');
 const tabs=[...panel.querySelectorAll('[role="tab"]')];
 
@@ -319,21 +320,18 @@ for (const [index,tab] of tabs.entries()) {
 
 const villageStore=createVillageStore();
 const profileForm=villagePanel.querySelector('form'), profileStatus=villagePanel.querySelector('[role=status]');
-let editingProfile=false;
+let editingProfile=false, freshVillage=false;
 const profileInput=name=>profileForm.elements.namedItem(name);
 
 function enableProfileFields() {
-  const supplies=profileInput('supplies'), advanced=profileInput('close-the-gap');
+  const supplies=profileInput('supplies');
   supplies.disabled=profileInput('lodgeLevel').value!=='2';
-  advanced.disabled=!profileInput('archeryResearch').checked;
   if (supplies.disabled) supplies.checked=false;
-  if (advanced.disabled) advanced.checked=false;
 }
 
 function loadVillageProfile(profile) {
   for (const name of ['seed','marks','lodgeLevel','lastBattle']) profileInput(name).value=profile[name]??'';
-  for (const name of ['supplies','archeryResearch']) profileInput(name).checked=profile[name];
-  for (const name of VILLAGE_DRILLS) profileInput(name).checked=profile.drills.includes(name);
+  profileInput('supplies').checked=profile.supplies;
   enableProfileFields();
 }
 
@@ -347,42 +345,51 @@ profileForm.addEventListener('input',()=>{
 });
 profileForm.querySelector('#dev-village-new').onclick=()=>{
   editingProfile=true;
+  freshVillage=true;
   loadVillageProfile(newVillageProfile());
+  profileStatus.dataset.error='false';
   profileStatus.textContent='Nouveau profil prêt. Enregistrer pour appliquer.';
+};
+profileForm.querySelector('#dev-village-clear-storage').onclick=()=>{
+  if (!clearLocalStorage()) {
+    profileStatus.dataset.error='true';
+    profileStatus.textContent='Stockage local indisponible.';
+  }
 };
 profileForm.addEventListener('submit',event=>{
   event.preventDefault();
   const profile={
-    ...villageStore.profile,
+    ...(freshVillage ? newVillageProfile() : villageStore.profile),
     seed:profileInput('seed').valueAsNumber,
     marks:profileInput('marks').valueAsNumber,
     lodgeLevel:Number(profileInput('lodgeLevel').value),
     lastBattle:profileInput('lastBattle').value || null,
     supplies:profileInput('supplies').checked,
-    archeryResearch:profileInput('archeryResearch').checked,
-    drills:VILLAGE_DRILLS.filter(id=>profileInput(id).checked)
   };
   if (!validVillageProfile(profile)) {
+    profileStatus.dataset.error='true';
     profileStatus.textContent='Valeurs de profil invalides.';
     return;
   }
   editingProfile=false;
+  freshVillage=false;
+  profileStatus.dataset.error='false';
   profileStatus.textContent=villageStore.save(profile) ? 'Profil enregistré.' : 'Stockage indisponible. Profil modifié pour cet onglet.';
 });
 
 const combatLog=createCombatLog();
 const refreshCombatLog=attachCombatLog(field('combat-log'),combatLog);
 setCombatObserver((game,event)=>combatLog.record(game,event));
-const value=id=>field(id).value;
-const number=id=>field(id).valueAsNumber;
-const choice=id=>field(id).querySelector('input:checked').value;
+const value=(id,root=panel)=>field(id,root).value;
+const number=(id,root=panel)=>field(id,root).valueAsNumber;
+const choice=(id,root=panel)=>field(id,root).querySelector('input:checked').value;
 const team=()=>Number(choice('team'));
 const actionButtons=new Map([...panel.querySelectorAll('[data-action]')].map(button=>[button.dataset.action,button]));
 const optionCache=new WeakMap();
 let activeSession;
 
-function setChoice(id,selected) {
-  if (choice(id)!==String(selected)) field(id).querySelector(`input[value="${selected}"]`).checked=true;
+function setChoice(id,selected,root=panel) {
+  if (choice(id,root)!==String(selected)) field(id,root).querySelector(`input[value="${selected}"]`).checked=true;
 }
 
 function options(id,choices,selected=value(id)) {
@@ -433,28 +440,40 @@ function updateManualOrders(game) {
   actionButtons.get('order').disabled=!selected || (!field('target-row').hidden && !targets.length);
 }
 
-function updateDayClock(game) {
-  const minute=Math.round(timeOfDay(game))%MINUTES_PER_DAY;
+function updateDayClock(state,prefix='',root=panel) {
+  const minute=Math.round(timeOfDay(state))%MINUTES_PER_DAY;
   const time=[Math.floor(minute/60),minute%60].map(part=>String(part).padStart(2,'0')).join(':');
-  const slider=field('day-time');
+  const slider=field(prefix+'day-time',root);
   slider.value=minute;
   slider.setAttribute('aria-valuetext',time);
-  field('day-clock').textContent=time;
+  field(prefix+'day-clock',root).textContent=time;
 }
 
-function updateWeather(game) {
-  const {kind,automatic}=game.weather;
-  setChoice('weather',automatic ? 'auto' : kind);
-  const temperature=`${temperatureFormat.format(temperatureAt(game))} °C`;
-  field('weather-status').textContent=automatic ? `${weatherNames[kind]} · ${temperature}` : temperature;
-  const cover=Math.round(snowCoverAt(game)*100), percent=`${cover} %`;
-  const slider=field('snow-cover');
+function updateWeather(state,prefix='',root=panel) {
+  const {kind,automatic}=state.weather;
+  setChoice(prefix+'weather',automatic ? 'auto' : kind,root);
+  const temperature=`${temperatureFormat.format(temperatureAt(state))} °C`;
+  field(prefix+'weather-status',root).textContent=automatic ? `${weatherNames[kind]} · ${temperature}` : temperature;
+  const cover=Math.round(snowCoverAt(state)*100), percent=`${cover} %`;
+  const slider=field(prefix+'snow-cover',root);
   slider.value=cover;
   slider.setAttribute('aria-valuetext',percent);
-  field('snow-depth').textContent=percent;
+  field(prefix+'snow-depth',root).textContent=percent;
+}
+
+function refreshVillage() {
+  const session=villageSession();
+  if (!session) return;
+  const {view,seasonMode,timeScale}=session;
+  setChoice('village-time-scale',timeScale,villagePanel);
+  setChoice('village-season',seasonMode,villagePanel);
+  field('village-current-season',villagePanel).textContent=seasonNames[view.season];
+  updateDayClock(view,'village-',villagePanel);
+  updateWeather(view,'village-',villagePanel);
 }
 
 function refresh() {
+  refreshVillage();
   const session=developmentSession();
   if (!session) return;
   const {game,solo,manual,blueAI,waveDelay}=session;
@@ -606,6 +625,31 @@ for (const button of panel.querySelectorAll('[data-day-time]')) {
     changeDayTime(Math.round(times[button.dataset.dayTime]));
   };
 }
+field('village-time-scale',villagePanel).onchange=()=>{
+  setVillageTimeScale(Number(choice('village-time-scale',villagePanel)));
+  refreshVillage();
+};
+function changeVillageDayTime(minute) {
+  if (setVillageTimeOfDay(minute)) updateDayClock(villageSession().view,'village-',villagePanel);
+}
+field('village-day-time',villagePanel).oninput=()=>changeVillageDayTime(number('village-day-time',villagePanel));
+for (const button of villagePanel.querySelectorAll('[data-day-time]')) {
+  button.onclick=()=>{
+    const boundaries=sunriseAndSunset(villageSession()?.view.season);
+    const times={...boundaries,noon:MINUTES_PER_DAY/2,midnight:0};
+    changeVillageDayTime(Math.round(times[button.dataset.dayTime]));
+  };
+}
+field('village-season',villagePanel).onchange=()=>{
+  setVillageSeasonMode(choice('village-season',villagePanel));
+  refreshVillage();
+};
+field('village-weather',villagePanel).onchange=()=>{
+  if (setVillageWeather(choice('village-weather',villagePanel))) updateWeather(villageSession().view,'village-',villagePanel);
+};
+field('village-snow-cover',villagePanel).oninput=()=>{
+  if (setVillageSnowCover(number('village-snow-cover',villagePanel)/100)) updateWeather(villageSession().view,'village-',villagePanel);
+};
 field('unlimited').onchange=()=>{const game=developmentSession()?.game; if (game) {game.devUnlimited??=[false,false]; game.devUnlimited[team()]=field('unlimited').checked;} refresh();};
 field('point-multiplier').onchange=()=>{const game=developmentSession()?.game, scale=number('point-multiplier'); if (game && Number.isFinite(scale) && scale>=.5 && scale<=5) game.devPointMultiplier=scale; refresh();};
 field('passive-mode').onchange=()=>setPassiveMode(field('passive-mode').checked);

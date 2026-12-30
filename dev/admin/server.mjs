@@ -48,6 +48,15 @@ export function battlefield(canvas,layout) {
 }
 `;
 
+const villageMapEntry=`
+export * from './__dev-village-map.js';
+import {createVillageView as createView} from './__dev-village-map.js';
+import {wrapVillageView} from '/dev/admin/session.js';
+export function createVillageView(random) {
+  return wrapVillageView(createView(random));
+}
+`;
+
 function replaceRequired(source,before,after) {
   if (!source.includes(before)) throw new Error('Point d’adaptation de développement introuvable : '+before);
   return source.replace(before,after);
@@ -212,6 +221,7 @@ export async function serveDevelopment(req,res) {
     if (pathname==='/dist/game.js') return respond(res,200,'text/javascript',gameEntry);
     if (pathname==='/dist/opponent.js') return respond(res,200,'text/javascript',opponentEntry);
     if (pathname==='/dist/art.js') return respond(res,200,'text/javascript',artEntry);
+    if (pathname==='/dist/village-map.js') return respond(res,200,'text/javascript',villageMapEntry);
     if (pathname==='/dist/app.js') return respond(res,200,'text/javascript',developmentApp(await readFile(new URL('../../dist/app.js',import.meta.url),'utf8')));
     if (pathname==='/dist/guest-playback.js') return respond(res,200,'text/javascript',developmentPlayback(await readFile(new URL('../../dist/guest-playback.js',import.meta.url),'utf8')));
     if (pathname==='/dist/__dev-game.js') return respond(res,200,'text/javascript',developmentGame(await readFile(new URL('../../dist/game.js',import.meta.url),'utf8')));
@@ -222,7 +232,8 @@ export async function serveDevelopment(req,res) {
       const asset=pathname.slice('/dist/'.length);
       const name=asset==='__dev-game.js' ? 'game.js'
         : asset==='__dev-opponent.js' ? 'opponent.js'
-        : asset==='__dev-art.js' ? 'art.js' : asset;
+        : asset==='__dev-art.js' ? 'art.js'
+        : asset==='__dev-village-map.js' ? 'village-map.js' : asset;
       return await serveAsset(name,res);
     }
     if (pathname.startsWith('/dev/admin/')) {

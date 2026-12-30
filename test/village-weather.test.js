@@ -18,7 +18,7 @@ test('reloads vary the clock and weather even on repeated rolls, keeping the vil
     let previous;
     for (let i=0;i<10;i++) {
       const draw=createVillageView(()=>0);
-      const view=draw(0,profile,null);
+      const view=draw(0,profile);
       const {dayStart,weather,map,season}=view;
       assert.equal(map.seed,profile.seed);
       assert.ok(dayStart>=0 && dayStart<MINUTES_PER_DAY);
@@ -29,7 +29,7 @@ test('reloads vary the clock and weather even on repeated rolls, keeping the vil
         const difference=Math.abs(dayStart-previous.dayStart);
         assert.ok(Math.min(difference,MINUTES_PER_DAY-difference)>=180);
       }
-      const next=draw(50,{...profile,lodgeLevel:2},0);
+      const next=draw(50,{...profile,lodgeLevel:2});
       assert.equal(next.dayStart,dayStart);
       assert.equal(next.weather,weather);
       assert.equal(next.time,.05);
@@ -43,7 +43,7 @@ test('reloads vary the clock and weather even on repeated rolls, keeping the vil
 test('blocked session storage still allows a fresh village with a working night clock',()=>{
   globalThis.window={get sessionStorage(){throw new Error('Storage disabled');}};
   try {
-    const view=createVillageView(()=>0)(0,newVillageProfile(42),null);
+    const view=createVillageView(()=>0)(0,newVillageProfile(42));
     assert.equal(view.dayStart,0);
     assert.ok(view.weather.temperatureRate<=0);
   } finally {

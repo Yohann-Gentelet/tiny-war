@@ -121,3 +121,13 @@ export function manualOrder(session,order) {
   const outcome=executeOrder(session.game,1,order);
   return result(outcome.ok,outcome.ok ? 'Ordre rouge appliqué.' : 'Ordre refusé par le moteur.');
 }
+
+export function clearLocalStorage(storage=globalThis.window?.localStorage,location=globalThis.window?.location) {
+  try {
+    storage.clear();
+    location?.reload?.();
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,7 +1,7 @@
 import {squadSize} from '../../dist/game.js';
 import {DAY_MINUTES_PER_SECOND,MINUTES_PER_DAY} from '../../dist/day-night.js';
 import {chooseSeason,seasons} from '../../dist/seasons.js';
-import {createWeather,isRain,refreshWeatherTemperature,setWeather,snowCoverAt} from '../../dist/weather.js';
+import {createWeather,isRain,refreshWeatherTemperature,setSnowCover,setWeather,snowCoverAt} from '../../dist/weather.js';
 
 export const MAX_MAP_SEED=2**32-1;
 export const timeScales=Object.freeze([0,.25,.5,1,2,3,4,5,10,20]);
@@ -9,6 +9,7 @@ let current;
 let controlChanged=()=>{};
 let matchControls;
 let seasonMode='auto', mapSeedOverride;
+let villageViewState, villageSeasonMode='auto', villageTimeScale=1;
 export let showAllTroops=true;
 
 export function setShowAllTroops(enabled) {
@@ -32,23 +33,88 @@ export function setMapSeed(seed) {
   return true;
 }
 
+function applySeason(state,mode) {
+  const seed=state.map?.seed;
+  const season=chooseSeason(mode,seed);
+  if (season===state.season) return false;
+
+  const {temperature,temperatureLimits}=createWeather(seed,season);
+  const cover=snowCoverAt(state);
+  state.season=season;
+  state.weather={...state.weather,temperature,temperatureLimits,cover,sampledAt:state.time};
+  const {kind,automatic}=state.weather;
+  if (automatic && ((isRain(kind) && temperature<=0) || (kind==='snow' && temperature>0))) {
+    setWeather(state,'auto');
+  } else refreshWeatherTemperature(state);
+  return true;
+}
+
 export function setSeasonMode(mode) {
   if (!current || (mode!=='auto' && !Object.hasOwn(seasons,mode))) return false;
   seasonMode=mode;
-  const {game}=current, seed=game.map?.seed;
-  const season=chooseSeason(mode,seed);
-  if (season===game.season) return true;
-
-  const {temperature,temperatureLimits}=createWeather(seed,season);
-  const cover=snowCoverAt(game);
-  game.season=season;
-  game.weather={...game.weather,temperature,temperatureLimits,cover,sampledAt:game.time};
-  const {kind,automatic}=game.weather;
-  if (automatic && ((isRain(kind) && temperature<=0) || (kind==='snow' && temperature>0))) {
-    setWeather(game,'auto');
-  } else refreshWeatherTemperature(game);
-  matchControls?.update();
+  if (applySeason(current.game,mode)) matchControls?.update();
   return true;
+}
+
+export function wrapVillageView(inner) {
+  let virtualNow, lastNow;
+  return function villageView(now,profile,level) {
+    if (virtualNow===undefined) {
+      virtualNow=now;
+      lastNow=now;
+    }
+    const rawMs=Math.max(0,Math.min(100,now-lastNow));
+    lastNow=now;
+    let remaining=rawMs*villageTimeScale, view;
+    do {
+      const stepMs=Math.min(100,remaining);
+      virtualNow+=stepMs;
+      remaining-=stepMs;
+      view=inner(virtualNow,profile,level);
+      if (view!==villageViewState) {
+        villageViewState=view;
+        if (villageSeasonMode!=='auto') applySeason(view,villageSeasonMode);
+      }
+    } while (remaining>1e-6);
+    return view;
+  };
+}
+
+export function villageSession() {
+  if (!villageViewState) return undefined;
+  return {view:villageViewState,seasonMode:villageSeasonMode,timeScale:villageTimeScale};
+}
+
+export function setVillageTimeScale(scale) {
+  if (!timeScales.includes(scale)) return false;
+  villageTimeScale=scale;
+  return true;
+}
+
+export function setVillageTimeOfDay(minute) {
+  if (!villageViewState || !Number.isInteger(minute) || minute<0 || minute>=MINUTES_PER_DAY) return false;
+  const elapsed=villageViewState.time*DAY_MINUTES_PER_SECOND;
+  const shift=Math.max(0,Math.ceil((elapsed-minute)/MINUTES_PER_DAY))*MINUTES_PER_DAY;
+  let dayStart=minute-elapsed+shift;
+  if (dayStart+elapsed<minute+shift) dayStart+=1e-9;
+  villageViewState.dayStart=dayStart;
+  refreshWeatherTemperature(villageViewState);
+  return true;
+}
+
+export function setVillageSeasonMode(mode) {
+  if (mode!=='auto' && !Object.hasOwn(seasons,mode)) return false;
+  villageSeasonMode=mode;
+  if (villageViewState) applySeason(villageViewState,mode);
+  return true;
+}
+
+export function setVillageWeather(mode) {
+  return Boolean(villageViewState && setWeather(villageViewState,mode));
+}
+
+export function setVillageSnowCover(cover) {
+  return Boolean(villageViewState && setSnowCover(villageViewState,cover));
 }
 
 export function recordMatch(game) {

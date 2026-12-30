@@ -8,12 +8,15 @@ import {timeOfDay} from '../../dist/day-night.js';
 import {CASTLE_Z, create, deploy, rallySquads, snapshot, squadSize, step, TOWER_COOLDOWN, troops, WAVE_INTERVAL} from '../../dist/game.js';
 import {hostOrders} from '../../dist/duel-orders.js';
 import {createOpponent} from '../../dist/opponent.js';
+import {chooseSeason} from '../../dist/seasons.js';
+import {newVillageProfile} from '../../dist/village-profile.js';
+import {createVillageView} from '../../dist/village-map.js';
 import {setSnowCover,setWeather,snowCoverAt,temperatureAt} from '../../dist/weather.js';
 import {serveGame} from '../../server.mjs';
-import {addReserves, clearBoard, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
+import {addReserves, clearBoard, clearLocalStorage, deleteSquad, deploySquad, manualOrder, resetTowers, setLevel, setSpecialization, setTowerLocked} from './actions.js';
 import {developmentGame, serveDevelopment} from './server.mjs';
 import {createCombatLog} from './combat-log.js';
-import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, showAllTroops, simulationSteps, startAIDuel, takeManualControl} from './session.js';
+import {bindControlledTeam, bindMatchControls, controlOpponent, developmentSession, developmentSnapshot, isAIControlled, MAX_MAP_SEED, recordMatch, setAIControl, setControlledTeam, setMapSeed, setMilitiaPaused, setPassiveMode, setSeasonMode, setShowAllTroops, setTimeOfDay, setTimeScale, setVillageSeasonMode, setVillageSnowCover, setVillageTimeOfDay, setVillageTimeScale, setVillageWeather, showAllTroops, simulationSteps, startAIDuel, takeManualControl, villageSession, wrapVillageView} from './session.js';
 
 async function request(handler,url,{method='GET',host='127.0.0.1:4174'}={}) {
   const response={};
@@ -68,7 +71,7 @@ test('only the development host gets the console and production serves the origi
   assert.match(development.body,/<base href="\/dist\/"/);
   assert.match(development.body,/\/dev\/admin\/panel\.js/);
   assert.doesNotMatch(guest.body,/\/dev\/admin\//);
-  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js']) {
+  for (const route of ['/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js','/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js','/dist/__dev-village-map.js']) {
     assert.equal((await request(serveGame,route)).status,404);
     assert.equal((await request(serveDevelopment,route)).status,200);
   }
@@ -77,6 +80,7 @@ test('only the development host gets the console and production serves the origi
   assert.match((await request(serveDevelopment,'/dist/game.js?v=anything')).body,/recordMatch\(game\)/);
   assert.match((await request(serveDevelopment,'/dist/opponent.js')).body,/controlOpponent\(red,createAI\(0,options\)\)/);
   assert.match((await request(serveDevelopment,'/dist/art.js')).body,/withHitboxes\(canvas,createBattlefield\(canvas,layout\)\)/);
+  assert.match((await request(serveDevelopment,'/dist/village-map.js?v=houses1')).body,/wrapVillageView\(createView\(random\)\)/);
 });
 
 test('the development host separates village controls from battle tabs and the combat log',async()=>{
@@ -85,7 +89,7 @@ test('the development host separates village controls from battle tabs and the c
   );
   assert.match(page.body,/id="home-village"[^>]*hidden[\s\S]*src="\/dev\/admin\/panel.js"/);
   assert.doesNotMatch(script.body,/dev-tab-village/);
-  assert.match(script.body,/tiny-dev-village[\s\S]*<summary>Console du village<\/summary>[\s\S]*id="dev-village-form"/);
+  assert.match(script.body,/tiny-dev-village[\s\S]*<summary>Console du village<\/summary>[\s\S]*timeAndEnvironmentFieldsets\('village-'\)[\s\S]*id="dev-village-form"[\s\S]*id="dev-village-clear-storage"/);
   assert.match(script.body,/id="dev-camera-pose"[^>]*readonly/);
   const art=await request(serveDevelopment,'/dist/__dev-art.js');
   assert.match(art.body,/export let readVillageCamera/);
@@ -840,4 +844,75 @@ test('passive mode clears projectiles, suspends castle and archer fire and reset
 
   recordMatch(create());
   assert.equal(developmentSession().game.passiveCombat,undefined);
+});
+
+test('village console controls time scale, time of day, season, weather and snow cover',()=>{
+  const profile=newVillageProfile(4174);
+  const draw=wrapVillageView(createVillageView(()=>0));
+  try {
+    const view=draw(1000,profile);
+    assert.equal(villageSession().view,view);
+    assert.equal(villageSession().seasonMode,'auto');
+    assert.equal(villageSession().timeScale,1);
+
+    assert.ok(setVillageTimeScale(0));
+    draw(1050,profile);
+    assert.equal(view.time,0);
+    assert.equal(setVillageTimeScale(7),false);
+
+    assert.ok(setVillageTimeScale(10));
+    draw(1100,profile);
+    assert.ok(Math.abs(view.time-.5)<1e-9);
+    assert.ok(setVillageTimeScale(0));
+
+    assert.ok(setVillageTimeOfDay(0));
+    assert.equal(Math.floor(timeOfDay(view)),0);
+    assert.ok(view.dayStart>=0);
+    assert.ok(setVillageTimeOfDay(1439));
+    assert.equal(Math.floor(timeOfDay(view)),1439);
+    assert.equal(setVillageTimeOfDay(1440),false);
+
+    assert.ok(setVillageWeather('thunderstorm'));
+    assert.equal(view.weather.kind,'thunderstorm');
+    assert.equal(view.weather.automatic,false);
+    assert.equal(setVillageWeather('invalid'),false);
+
+    assert.ok(setVillageSnowCover(.6));
+    assert.equal(snowCoverAt(view),.6);
+    assert.equal(setVillageSnowCover(1.5),false);
+
+    const otherSeason=view.season==='winter' ? 'summer' : 'winter';
+    assert.ok(setVillageSeasonMode(otherSeason));
+    assert.equal(setVillageSeasonMode('invalid'),false);
+    assert.equal(view.season,otherSeason);
+    assert.equal(Math.floor(timeOfDay(view)),1439);
+    assert.equal(snowCoverAt(view),.6);
+    assert.equal(view.weather.kind,'thunderstorm');
+
+    const otherProfile=newVillageProfile(42);
+    const nextView=draw(1150,otherProfile);
+    assert.notEqual(nextView,view);
+    assert.equal(nextView.season,otherSeason);
+    assert.ok(setVillageSeasonMode('auto'));
+    assert.equal(nextView.season,chooseSeason(undefined,otherProfile.seed));
+
+    assert.ok(setVillageWeather('auto'));
+    assert.equal(nextView.weather.automatic,true);
+  } finally {
+    setVillageSeasonMode('auto');
+    setVillageTimeScale(1);
+  }
+});
+
+test('clearing local storage removes saved entries, reloads and handles blocked storage',()=>{
+  const entries=new Map([['tiny-war-village-profile','{}'],['tiny-war-audio','{}']]);
+  let reloaded=0;
+  assert.ok(clearLocalStorage(
+    {clear:()=>entries.clear()},
+    {reload:()=>{reloaded++;}}
+  ));
+  assert.equal(entries.size,0);
+  assert.equal(reloaded,1);
+  assert.equal(clearLocalStorage({clear(){throw new Error('blocked');}},{reload:()=>{reloaded++;}}),false);
+  assert.equal(reloaded,1);
 });

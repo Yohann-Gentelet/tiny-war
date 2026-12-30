@@ -56,7 +56,7 @@
 .tiny-dev .dev-choice-group { display: grid; gap: 3px; }
 .tiny-dev .dev-choice-groups { align-items: start; column-gap: 12px; }
 .tiny-dev .dev-choice-options { align-items: stretch; gap: 4px; }
-.tiny-dev #dev-time-scale .dev-choice-options {
+.tiny-dev :is(#dev-time-scale, #dev-village-time-scale) .dev-choice-options {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }

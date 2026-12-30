@@ -6,7 +6,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=horse-archer1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
 import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=player-placement1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=growth1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=houses1';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=horse-archer1';
 import {soldierSignal} from './soldier-signals.js?v=horse-archer1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
@@ -16,9 +16,9 @@ import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js
 import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=growth1';
+import {createHomeVillage} from './home-village.js?v=houses1';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
-import {createVillageStore,recordVillageBattle,villageProgress} from './village-profile.js?v=growth1';
+import {createVillageStore,recordVillageBattle,villageProgress} from './village-profile.js?v=houses1';
 
 const el = id => document.getElementById(id);
 const homeRoot=el('home-village'), battleRoot=el('battle');
@@ -51,6 +51,29 @@ const mapClouds=el('map-clouds'), mapStatus=el('map-loading-status');
 const loadingControls=[battleField,mapControls,el('tactics'),el('village')];
 let mapLoading=false, mapDrawn=false, prepareMap;
 const settings=el('settings'), audioSettings=el('audio-settings');
+const graphicsKey='tiny-war-graphics';
+const graphicsControls=[...el('graphics-settings').querySelectorAll('select')];
+const graphics={};
+const settingsTabs=[...settings.querySelectorAll('[role=tab]')];
+function selectSettingsTab(selected) {
+  for (const tab of settingsTabs) {
+    const active=tab===selected;
+    tab.setAttribute('aria-selected',String(active));
+    tab.tabIndex=active ? 0 : -1;
+    el(tab.getAttribute('aria-controls')).hidden=!active;
+  }
+  selected.focus();
+}
+settingsTabs.forEach((tab,index)=>{
+  tab.onclick=()=>selectSettingsTab(tab);
+  tab.onkeydown=event=>{
+    const count=settingsTabs.length;
+    const target={ArrowLeft:(index+count-1)%count,ArrowRight:(index+1)%count,Home:0,End:count-1}[event.key];
+    if (target===undefined) return;
+    event.preventDefault();
+    selectSettingsTab(settingsTabs[target]);
+  };
+});
 const mapSeedRow=el('settings-map'), mapSeedValue=el('settings-map-seed');
 const alignCastle=el('align-castle'), alignCastleKey='tiny-war-align-castle';
 const perspectiveCamera=el('perspective-camera'), perspectiveCameraKey='tiny-war-perspective-camera';
@@ -392,7 +415,10 @@ function setMapLoading(loading,animateCover=false) {
   for (const control of loadingControls) control.inert=loading;
 }
 function mapRenderer() {
-  renderer??=battlefield(board,{header:battleHeader,reserves:el('village'),weatherAudio,perspective:perspectiveCamera.checked});
+  if (!renderer) {
+    renderer=battlefield(board,{header:battleHeader,reserves:el('village'),weatherAudio,perspective:perspectiveCamera.checked});
+    renderer.setGraphics(graphics);
+  }
   return renderer;
 }
 function placeCameraControls(village) {
@@ -462,7 +488,7 @@ function showVillage() {
   endGesture();
   battleRoot.hidden=true;
   villageField.prepend(board);
-  board.setAttribute('aria-label','Village map. Select a villager to see their day. Drag to pan. Scroll to zoom. Hold Space and right-drag to rotate and tilt.');
+  board.setAttribute('aria-label','Village map. Choose a building in Construction, point at a house to preview, click to replace. Use the arrow keys to browse suitable houses. Select a villager to see their day. Drag to pan. Scroll to zoom. Hold Space and right-drag to rotate and tilt.');
   placeCameraControls(true);
   renderer?.setElevationVisible(false);
   home.open();
@@ -1317,9 +1343,10 @@ board.onpointerdown=e=>{
     },450);
   }
 };
-board.onpointerenter=e=>{if (homeRoot.hidden) trackHover(e);};
+board.onpointerenter=e=>{if (homeRoot.hidden) trackHover(e); else if (!gesture) home.hover(e);};
 board.onpointermove=e=>{
   if (homeRoot.hidden) trackHover(e);
+  else home.hover(gesture ? null : e);
   if (gesture?.id!==e.pointerId) return;
   const dx=e.clientX-gesture.x, dy=e.clientY-gesture.y;
   if (gesture.camera) {
@@ -1448,7 +1475,7 @@ board.onpointerup=e=>{
 board.onauxclick=e=>{if (e.button===1) e.preventDefault();};
 board.onlostpointercapture=endGesture;
 board.onpointercancel=e=>{hoverPointer=null;suppressClick=true;endGesture(e);};
-board.onpointerleave=()=>{hoverPointer=null;};
+board.onpointerleave=()=>{hoverPointer=null;home.hover(null);};
 // Pointer events report the first mouse-button press and the last release.
 document.addEventListener('mousedown',e=>{
   if (e.button!==2) return;
@@ -1511,6 +1538,7 @@ window.addEventListener('keydown',e=>{
     }
   }
   if (!homeRoot.hidden) {
+    if (!gesture) home.key(e);
     if (e.key==='Escape') {
       releaseCameraKey();
       endGesture();
@@ -1763,6 +1791,26 @@ try {
 }
 catch { /* The preference still works for this tab. */ }
 perspectiveCamera.checked=battlePerspective;
+let savedGraphics;
+try {
+  savedGraphics=JSON.parse(localStorage.getItem(graphicsKey));
+  if (!savedGraphics && localStorage.getItem('tiny-war-antialiasing')==='true') savedGraphics={aa:'msaa'};
+} catch { /* Use the defaults in the menu. */ }
+function readGraphics() {
+  for (const control of graphicsControls) graphics[control.name]=control.value;
+  el('graphics-settings').querySelector('[name=shadowAA]').disabled=graphics.shadows==='0';
+}
+for (const control of graphicsControls) {
+  const saved=savedGraphics?.[control.name];
+  if ([...control.options].some(option=>option.value===saved)) control.value=saved;
+  control.addEventListener('change',()=>{
+    readGraphics();
+    renderer?.setGraphics(graphics);
+    try { localStorage.setItem(graphicsKey,JSON.stringify(graphics)); }
+    catch { /* Keep the current settings for this tab. */ }
+  });
+}
+readGraphics();
 function setPerspective(enabled) {
   const village=!homeRoot.hidden;
   if (village) villagePerspective=enabled;

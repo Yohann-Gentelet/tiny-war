@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=growth1"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiny War · Castle Duel</title><link rel="stylesheet" href="style.css?v=houses1"><link rel="modulepreload" href="three.module.min.js"><link rel="preload" href="pixelify-sans.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="jacquard-12.ttf" as="font" type="font/ttf" crossorigin></head><body>
 <main id="battle">
 <header class="match-hud">
   <div class="match-identity">
@@ -122,14 +122,67 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
   <h2 id="settings-title">Settings</h2>
-  <p id="settings-map" hidden>Map seed <span id="settings-map-seed"></span></p>
-  <fieldset>
-    <legend>Camera</legend>
+  <div class="settings-tabs" role="tablist" aria-label="Settings categories">
+    <button role="tab" id="graphics-tab" aria-controls="graphics-settings" aria-selected="true">Graphics</button>
+    <button role="tab" id="gameplay-tab" aria-controls="gameplay-settings" aria-selected="false" tabindex="-1">Gameplay</button>
+    <button role="tab" id="audio-tab" aria-controls="audio-settings" aria-selected="false" tabindex="-1">Audio</button>
+  </div>
+  <section id="graphics-settings" role="tabpanel" aria-labelledby="graphics-tab">
+    <label>Render resolution
+      <select name="resolution">
+        <option value="50">50%</option>
+        <option value="75">75%</option>
+        <option value="80" selected>80% (default)</option>
+        <option value="100">100%</option>
+        <option value="125">125%</option>
+        <option value="150">150%</option>
+      </select>
+    </label>
+    <label>Antialiasing
+      <select id="antialiasing" name="aa">
+        <option value="off">Off</option>
+        <option value="fxaa">FXAA</option>
+        <option value="msaa">MSAA 4×</option>
+        <option value="both">MSAA 4× + FXAA</option>
+      </select>
+    </label>
+    <label>Shadow quality
+      <select name="shadows">
+        <option value="auto">Auto</option>
+        <option value="0">Off</option>
+        <option value="1024">Low · 1K</option>
+        <option value="2048">Medium · 2K</option>
+        <option value="4096">High · 4K</option>
+        <option value="8192">Ultra · 8K</option>
+      </select>
+    </label>
+    <label>Shadow antialiasing
+      <select name="shadowAA">
+        <option value="off">Off</option>
+        <option value="pcf">PCF</option>
+        <option value="soft">Soft PCF</option>
+      </select>
+    </label>
+    <label>Bloom
+      <select name="bloom">
+        <option value="0">Off</option>
+        <option value="0.5">Low</option>
+        <option value="1" selected>Normal</option>
+        <option value="2">High</option>
+      </select>
+    </label>
+    <label>Tilt-shift
+      <select name="tiltShift">
+        <option value="0">Off</option>
+        <option value="0.5">Low</option>
+        <option value="1" selected>Normal</option>
+        <option value="2">High</option>
+      </select>
+    </label>
     <label class="settings-toggle"><input id="perspective-camera" type="checkbox" role="switch"> Perspective</label>
+  </section>
+  <section id="gameplay-settings" role="tabpanel" aria-labelledby="gameplay-tab" hidden>
     <label class="settings-toggle"><input id="align-castle" type="checkbox" aria-label="Center my castle at the bottom when a match starts"> Start with my castle at the bottom</label>
-  </fieldset>
-  <fieldset>
-    <legend>Battlefield</legend>
     <div class="settings-toggle">
       <label for="rally-line-visibility">Rally lines</label>
       <select id="rally-line-visibility">
@@ -137,9 +190,9 @@
         <option value="focused">On hover or selection</option>
       </select>
     </div>
-  </fieldset>
-  <fieldset id="audio-settings">
-    <legend>Audio</legend>
+    <p id="settings-map" hidden>Map seed <span id="settings-map-seed"></span></p>
+  </section>
+  <section id="audio-settings" role="tabpanel" aria-labelledby="audio-tab" hidden>
     <label class="settings-toggle"><input name="muted" type="checkbox"> Mute</label>
     <label class="audio-level">Master <output aria-hidden="true">100%</output><input name="master" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Combat <output aria-hidden="true">100%</output><input name="combat" type="range" min="0" max="100" value="100"></label>
@@ -149,6 +202,6 @@
     <label class="audio-level">Thunder <output aria-hidden="true">100%</output><input name="thunder" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Wind in trees <output aria-hidden="true">100%</output><input name="trees" type="range" min="0" max="100" value="100"></label>
     <label class="audio-level">Rivers <output aria-hidden="true">100%</output><input name="rivers" type="range" min="0" max="100" value="100"></label>
-  </fieldset>
+  </section>
 </dialog>
-<script type="module" src="app.js?v=growth1"></script></body></html>
+<script type="module" src="app.js?v=houses1"></script></body></html>

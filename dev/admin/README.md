@@ -4,13 +4,15 @@ Lancer `node --watch dev/admin/server.mjs`, puis ouvrir [le jeu de développemen
 
 ## Utilisation
 
-Dans **Console du village**, choisir **Niveau du village** pour afficher immédiatement chaque étape sur la même carte. Le choix reste local à cet onglet et ne dépense aucune marque. Revenir à **Automatique (profil)** ou actualiser la page pour retrouver le niveau acquis. Les achats et exercices restent actifs pendant l’aperçu.
+Dans **Console du village**, choisir **Niveau du village** pour essayer chaque étape sur la même carte. L’aperçu conserve la position et l’orientation des bâtiments du profil. Les déplacements et constructions restent visibles en passant d’un niveau d’aperçu à un autre, sans modifier la sauvegarde. Revenir à **Automatique (profil)** ou actualiser la page pour retrouver le niveau acquis et les bâtiments enregistrés.
+
+Dans **Console du village**, les sections **Temps** et **Environnement** règlent directement l’horloge et la météo du village : vitesse de simulation de **Pause** à **×20**, curseur **Heure du jour** et boutons **Aube**, **Midi**, **Crépuscule** et **Minuit**, choix de la **Saison** (**Aléatoire**, **Printemps**, **Été**, **Automne**, **Hiver**), conditions **Météo** (**Automatique**, **Dégagé**, **Nuageux**, **Pluie**, **Orage**, **Neige**) et curseur **Enneigement**. Ces réglages restent locaux à l’onglet et ne modifient pas le profil enregistré.
 
 Dans **Console du village**, maintenir Espace et faire glisser avec le bouton droit pour tourner et incliner la caméra. **Copier les réglages** copie la rotation par rapport à l’orientation de référence de la carte, l’élévation au-dessus de l’horizon, le zoom, le centre, la projection et la taille de la vue. La copie ne change ni le profil ni la vue par défaut.
 
 En bataille, les onglets en haut de la console donnent accès aux réglages de **Temps**, **Carte**, **Troupes** (maisons et escouades), **Plateau** (tours et hitbox) et **Camps** (contrôle des camps en solo). Utiliser les flèches gauche et droite pour passer d’un onglet à l’autre au clavier.
 
-Dans la **Console du village**, modifier la graine, les marques de service, la recherche, le niveau de la maison des archers, les provisions et les exercices terminés, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. Le profil est stocké dans le navigateur à l’adresse de développement.
+Dans la **Console du village**, modifier la graine, les marques de service, le niveau de la maison des archers et les provisions, puis cliquer sur **Enregistrer le profil**. Le jeu applique les changements au village de cet onglet et aux prochains départs en solo. **Préparer un nouveau profil** remplit le formulaire avec une nouvelle graine et les valeurs de départ. **Vider le stockage local** efface toutes les données stockées dans `localStorage` à l’adresse de développement (profil du village et préférences locales) et recharge la page. Le profil est stocké dans le navigateur à l’adresse de développement.
 
 Chaque nouvelle partie commence avec les trois maisons des deux camps au niveau 3, sans spécialisation, et cinq lots en réserve par type. Les cases des tours et des hitbox sont décochées au début de chaque manche. Le camp rouge est sous contrôle manuel en solo.
 

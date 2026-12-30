@@ -1,7 +1,7 @@
 import {DAY_MINUTES_PER_SECOND,MINUTES_PER_DAY} from './day-night.js?v=seasons4';
 import {isRain} from './weather.js?v=storm-forecast1';
 import {villageResidents} from './village-routines.js?v=growth1';
-import {wardPoints,wardStalls,wardWells} from './village-wards.js?v=wards2';
+import {wardPoints,wardStalls,wardWells} from './village-wards.js?v=houses1';
 
 const goods={
   bucket:'water',basket:'a basket',sack:'grain',apples:'apples',bread:'loaves',
@@ -84,7 +84,19 @@ function meet(a,b,now) {
 // Only route at departures. The renderer consumes poses and never assigns work.
 export function createVillageLife({map,dayStart,layout,time:openingTime=0},walk) {
   const {stops,errands,doorsteps,streetDistance}=layout;
-  const people=villageResidents(layout).map(profile=>{
+  function open(id) {
+    if (!id) return true;
+    const {venue}=stops[id];
+    if (venue==='cottages') return !stops[id].closed && layout.level>=(layout.homes[id] ? 5 : 3);
+    if (venue.startsWith('row')) return layout.level===5;
+    if (wardStalls[venue]) return layout.level===5 && !!layout.locations.market;
+    if (wardWells.includes(venue)) return layout.level===5 && !!layout.locations.well;
+    return !!layout.locations[venue] || venue==='campfire' && layout.level<=2 ||
+      venue==='gate' && layout.level>=4 || venue==='cityGate' && layout.level===5;
+  }
+  const people=villageResidents(layout).filter(person=>
+    open(person.home) && open(person.shop) && person.round.every(visit=>open(visit.stop))
+  ).map(profile=>{
     let state=(map.seed^Math.imul(profile.id,0x9e3779b1))>>>0;
     const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
     const start=profile.opens+random()*.72, end=profile.closes+random()*.75;
@@ -192,7 +204,7 @@ export function createVillageLife({map,dayStart,layout,time:openingTime=0},walk)
   function stroll(person,now,wet,meal) {
     const choices=[];
     for (const [id,task] of Object.entries(leisure)) {
-      if (layout.level<5 && !layout.locations[stops[id].venue]) continue;
+      if (!open(id)) continue;
       if (stops[id].venue===person.venue || id===person.lastBreak) continue;
       const destination=available(id,!!person.shop);
       if (!destination) continue;
@@ -219,7 +231,7 @@ export function createVillageLife({map,dayStart,layout,time:openingTime=0},walk)
     person.waitSince??=now;
     person.leave=now+1+person.random();
     if (now-person.waitSince<4) return;
-    const spot=neighbor(person,true);
+    const spot=layout.level===5 && neighbor(person,true);
     if (spot) depart(person,{task:'Taking a short break',seconds:4,gesture:'rest',stroll:true},spot,now);
   }
 

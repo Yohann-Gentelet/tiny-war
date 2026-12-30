@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createVillageView} from '../dist/village-map.js';
+import {createVillageView,migrateVillageBuildings} from '../dist/village-map.js';
+import {availableBuildings} from '../dist/village-profile.js';
 import {wardPoints,wardStalls,wardWells} from '../dist/village-wards.js';
 
-const profile={seed:12,lodgeLevel:1,marks:10};
+const profile={seed:12,lodgeLevel:1,marks:10,placements:Object.fromEntries(availableBuildings(5).map(id=>[id,id]))};
+profile.placements=migrateVillageBuildings(profile);
 
 test('day and night each have at least ten times the original shift with individual jobs',()=>{
   for (const [hour,minimum,job] of [[12,340,'Doctor'],[0,80,'Midwife']]) {

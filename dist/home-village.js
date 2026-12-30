@@ -1,66 +1,16 @@
-import {troopStats} from './game.js?v=horse-archer1';
-import {applyVillageAction,villageProgress} from './village-profile.js?v=growth1';
+import {applyVillageAction,buildVillage,availableBuildings,villageProgress} from './village-profile.js?v=houses1';
+import {canPlace,housePose,snapBuilding} from './village-placement.js?v=houses1';
 import {AI_DIFFICULTIES} from './opponent.js?v=horse-archer1';
-import {createVillageView,villageBuildings,villagePoints,villagePosition,villagePlotsAtLevel} from './village-map.js?v=growth1';
-import {wardPoints} from './village-wards.js?v=wards2';
+import {createVillageView,villagePosition,villageModels,villageGround} from './village-map.js?v=houses1';
 import {timeOfDay} from './day-night.js?v=seasons4';
+import {buildingIcon} from './village-icons.js?v=build1';
 
-const places={...villagePoints,...wardPoints};
-const locations=Object.entries({...villageBuildings,...places});
 // Each character is one pixel. Dots are transparent.
 const pinPalette={'+':'#ffe8b1','#':'#ebc476','-':'#c38d49'};
 const pinIcons={
   tent:[
     '............','.....+......','.....++++...','.....+......','....+++.....','...++#++....',
     '...+#.#+....','..++#.#++...','.++#...#++..','.++#...#++..','----...----.','............'
-  ],
-  inn:[
-    '..........','.++++++...','.+#++#+...','.######++.','.######.#.',
-    '.######.#.','.######--.','.######...','.------...','..........'
-  ],
-  granary:[
-    '....++....','....##....','.++.#..++.','..##.###..','.++.##.++.',
-    '..##.###..','..+.##.+..','...###-...','....--....','....--....'
-  ],
-  bakery:[
-    '..........','..........','..++.++...','.+##+##++.','+###.##.#-',
-    '#########-','-#######--','.--------.','..........','..........'
-  ],
-  green:[
-    '....++....','...+##+...','..+####+..','.++#####+.','+########+',
-    '.###--###.','....##....','....##....','...----...','..........'
-  ],
-  washhouse:[
-    '...++.....','..+##+..+.','..+##+....','...--.....','++++++++++',
-    '.########.','.########.','..######..','..------..','..........'
-  ],
-  doctor:[
-    '..........','...++++...','...+##+...','.+++##+++.','.+######+.',
-    '.+######+.','.---##---.','...-##-...','...----...','..........'
-  ],
-  apothecary:[
-    '......++..','.....+#-..','....+#-...','...+#-....','++++++++++',
-    '.########.','.########.','..-####-..','...----...','..######..'
-  ],
-  school:[
-    '..........','+++....+++','+##+..+##+','+###++###+','+###++###+',
-    '+###++###+','+###++###+','----++----','....--....','..........'
-  ],
-  orchard:[
-    '.....+++..','....###...','..++.#.++.','.+#######+','+#########',
-    '+#########','.########.','.########.','..--##--..','..........'
-  ],
-  smithy:[
-    '.....++...','....+##+..','...+####+.','....###---','...+#-.-..',
-    '..+#-.....','.+#-......','+#-.......','--........','..........'
-  ],
-  weaver:[
-    '..++++++..','..------..','...++##...','...##++...','...++##...',
-    '...##++...','...++##--.','..++++++.-','..------.-','..........'
-  ],
-  pottery:[
-    '..++++++..','...####...','...####...','..+####+..','.+######+.',
-    '.#++++++#.','.########.','..######..','...----...','..........'
   ],
   castle:[
     '............',
@@ -74,34 +24,6 @@ const pinIcons={
     '.####..####.',
     '.####..####.',
     '.----..----.',
-    '............'
-  ],
-  barracks:[
-    '............',
-    '.....++.....',
-    '...++##++...',
-    '.++######++.',
-    '.+###..###-.',
-    '.+##....##-.',
-    '.+###..###-.',
-    '..+##..##-..',
-    '...+####-...',
-    '....+##-....',
-    '.....--.....',
-    '............'
-  ],
-  archery:[
-    '............',
-    '....++++....',
-    '..++####++..',
-    '..+......#..',
-    '.+........#.',
-    '.+...++...#.',
-    '.#...##...-.',
-    '.#........-.',
-    '..#......-..',
-    '..###-----..',
-    '....----....',
     '............'
   ],
   workshop:[
@@ -118,110 +40,6 @@ const pinIcons={
     '..--------..',
     '............'
   ],
-  stables:[
-    '............',
-    '.+++....+++.',
-    '.+##....##+.',
-    '.#.#....#.#.',
-    '.###....###.',
-    '.##......##.',
-    '.###....###.',
-    '..#.#..#.#..',
-    '..###--###..',
-    '...######...',
-    '....----....',
-    '............'
-  ],
-  research:[
-    '............',
-    '............',
-    '.+++....+++.',
-    '.+##+..+##+.',
-    '.+###++###+.',
-    '.+#--++--#+.',
-    '.+###++###+.',
-    '.+#--++--#+.',
-    '.+###++###+.',
-    '.---#++#---.',
-    '.....--.....',
-    '............'
-  ],
-  market:[
-    '............',
-    '..++++++++..',
-    '..+##++##+..',
-    '.++##++##++.',
-    '.+###++###+.',
-    '.###.##.###.',
-    '..+......+..',
-    '..+......+..',
-    '..++++++++..',
-    '..########..',
-    '..-......-..',
-    '............'
-  ],
-  well:[
-    '............',
-    '.....++.....',
-    '.....++.....',
-    '....+###....',
-    '....+###....',
-    '...++###-...',
-    '...+####-...',
-    '....----....',
-    '..+......+..',
-    '.##......##.',
-    '..--------..',
-    '............'
-  ],
-  gardens:[
-    '............',
-    '............',
-    '.......++++.',
-    '.+++..++##+.',
-    '.+##+.###-..',
-    '..###.##-...',
-    '...####-....',
-    '.....##.....',
-    '.....##.....',
-    '...++++++...',
-    '..--------..',
-    '............'
-  ],
-  chapel:[
-    '............',
-    '.....++.....',
-    '....++++....',
-    '.....++.....',
-    '.....++.....',
-    '....+##+....',
-    '...+####+...',
-    '..+######+..',
-    '...##++##...',
-    '...##..##...',
-    '..---..---..',
-    '............'
-  ]
-};
-
-const archer=troopStats('archer'), soldier=troopStats('soldier'), cavalry=troopStats('cavalry');
-const drills={
-  'long-shot':{
-    title:'The long shot', lesson:'Hit the target from here.',
-    type:'archer', distance:Math.round((archer.range+archer.holdRange)/2)
-  },
-  'close-the-gap':{
-    title:'Close the gap', lesson:'Move into range and fire.',
-    type:'archer', distance:archer.holdRange+3, marker:archer.holdRange+3-archer.range
-  },
-  'striking-distance':{
-    title:'Striking distance', lesson:'Pick a target in melee reach.',
-    type:'soldier'
-  },
-  'cavalry-charge':{
-    title:'Cavalry charge', lesson:'Pick the target riders hurt most.',
-    type:'cavalry'
-  }
 };
 
 function node(tag,text,className) {
@@ -267,9 +85,14 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
   const pins=root.querySelector('#home-buildings');
   const mapStatus=root.querySelector('#home-map-status');
   const buttons={};
-  let selected='castle', trial=null, currentView, activityList, activityText;
+  let selected, chosenBuilding, currentView, previewProfile, moving=false;
+  let aim, pointer, browsedAt, preview, hint, confirm, choices, choiceLabel;
+  const profileNow=()=>previewProfile??store.profile;
   let person, status, level;
-  const overhead=[];
+  const residentLabel=node('span','','home-resident-name');
+  residentLabel.setAttribute('aria-hidden','true');
+  residentLabel.hidden=true;
+  pins.append(residentLabel);
   const clock=node('span','','home-clock');
   root.querySelector('.home-header').append(clock);
 
@@ -278,19 +101,78 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     render();
   }
 
-  for (const [id,{name}] of locations) {
-    const button=action('',()=>{
-      selected=id;
-      person=null;
-      trial=null;
-      render();
-    });
-    button.className=places[id] ? 'home-pin home-place-pin' : 'home-pin';
-    if (wardPoints[id]) button.classList.add('home-ward-pin');
-    const label=node('span',name,'home-pin-label');
+  function select(id,building,move=false) {
+    selected=id;
+    chosenBuilding=building;
+    moving=move;
+    person=pointer=browsedAt=preview=aim=null;
+    render();
+  }
+
+  function updatePreview() {
+    if (!chosenBuilding || !currentView || currentView.layout.level!==level) return;
+    const {layout}=currentView;
+    const {placements}=profileNow();
+    if (!choices) {
+      choices=layout.remainingHouses.filter(home=>canPlace(layout,placements,chosenBuilding,housePose(home,chosenBuilding)));
+      aim??=choices[0];
+    }
+    preview=snapBuilding(layout,placements,chosenBuilding,aim);
+    const valid=!!preview?.valid;
+    const count=preview?.replaced.length;
+    const message=!choices.length ? 'No houses fit. Move another building to make room.' :
+      !valid ? 'Choose a house with enough space along the street.' :
+      count===1 ? 'Replaces 1 house.' : 'Replaces '+count+' houses.';
+    if (hint.textContent!==message) hint.textContent=message;
+    hint.classList.toggle('blocked',!valid);
+    confirm.disabled=!valid;
+    const index=valid ? choices.indexOf(preview.house) : -1;
+    const label=index<0 ? choices.length+' available' : 'Site '+(index+1)+' / '+choices.length;
+    if (choiceLabel.textContent!==label) choiceLabel.textContent=label;
+  }
+
+  function browse(step) {
+    if (!choices?.length) return;
+    if (pointer) browsedAt=pointer;
+    pointer=null;
+    const index=choices.indexOf(preview?.house);
+    const start=index<0 && step<0 ? 0 : index;
+    aim=choices[(start+step+choices.length)%choices.length];
+    updatePreview();
+  }
+
+  function stillBrowsing(event) {
+    return browsedAt && event.pointerType!=='touch' &&
+      Math.hypot(event.clientX-browsedAt.clientX,event.clientY-browsedAt.clientY)<4;
+  }
+
+  function place() {
+    if (!preview?.valid || !chosenBuilding) return;
+    const {id,pose}=preview;
+    const update=profile=>!!profile.placements[id]===moving ? buildVillage(profile,currentView.layout,id,pose) : profile;
+    let accepted=false;
+    const commit=profile=>{
+      const next=update(profile);
+      accepted=next!==profile;
+      return next;
+    };
+    if (previewProfile) previewProfile=commit(previewProfile);
+    else store.update(commit);
+    if (!accepted) {
+      hint.textContent='Village changed. Choose a new position.';
+      return;
+    }
+    const full=availableBuildings(level).every(key=>profileNow().placements[key]);
+    select(id==='castle' || id==='workshop' ? id : full ? 'castle' : null);
+    title.focus({preventScroll:true});
+  }
+
+  for (const id of ['castle','workshop']) {
+    const button=action('',()=>select(id));
+    button.className='home-pin';
+    const label=node('span','','home-pin-label');
     label.setAttribute('aria-hidden','true');
     button.append(pinIcon(id),label);
-    button.setAttribute('aria-label',name);
     button.setAttribute('aria-controls','home-building-details');
     pins.append(button);
     buttons[id]=button;
@@ -298,120 +180,39 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
   root.querySelector('#home-settings').addEventListener('click',onSettings);
 
   function change(id) {
-    store.update(profile=>applyVillageAction(profile,id));
-  }
-
-  function startDrill(id) {
-    trial={id,holding:false,moved:false,complete:false,startedAt:performance.now()};
-    content.replaceChildren();
-    playDrill();
-    title.focus();
-  }
-
-  function drillAction(id) {
-    const {title}=drills[id], complete=store.profile.drills.includes(id);
-    const button=action(title+(complete ? ' ✓' : ''),()=>startDrill(id),{primary:true});
-    if (complete) button.setAttribute('aria-label',title+' · Completed');
-    content.append(button);
-  }
-
-  function playDrill() {
-    const {id}=trial;
-    const {title:label,lesson,type,distance,marker}=drills[id];
-    title.textContent=label;
-    const status=node('p','', 'home-drill-feedback');
-    status.setAttribute('role','status');
-    const controls=node('div','', 'home-drill-actions');
-    const track=node('div','', 'home-range');
-    const unit=node('span','','home-range-start');
-    const target=node('span','','home-range-target');
-    track.setAttribute('aria-hidden','true');
-    track.append(unit,target);
-    function finish(message) {
-      if (trial.complete) return;
-      trial.complete=true;
-      change(id);
-      status.textContent=message+' Complete.';
-      track.classList.add('is-complete');
-      for (const button of controls.querySelectorAll('button')) button.disabled=true;
-      back.focus();
-    }
-
-    content.append(node('p',lesson),track,controls,status);
-    if (type==='archer') {
-      const readout=node('p','','home-range-readout');
-      track.after(readout);
-      const hold=action('Hold',()=>stance(true));
-      const advance=action('Advance',()=>stance(false));
-      function currentRange() { return trial.holding ? archer.holdRange : archer.range; }
-      function currentDistance() { return distance-(trial.moved ? marker : 0); }
-      function stance(holding) {
-        trial.holding=holding;
-        hold.setAttribute('aria-pressed',String(holding));
-        advance.setAttribute('aria-pressed',String(!holding));
-        readout.textContent=`Range ${currentRange()} · Target ${currentDistance()} tiles`;
-      }
-      controls.append(advance,hold);
-      if (marker) controls.append(action('Move up',()=>{
-        trial.moved=true;
-        unit.style.left='32%';
-        stance(false);
-        status.textContent='';
-      }));
-      controls.append(action('Fire',()=>{
-        if (currentDistance()>currentRange()) {
-          status.textContent='Out of range.';
-          return;
-        }
-        finish('Target hit.');
-      },{primary:true}));
-      stance(false);
-    } else if (type==='soldier') {
-      for (const distance of [1,3]) controls.append(action(`Strike · ${distance} tile${distance===1?'':'s'}`,()=>{
-        if (distance<=soldier.range) finish('Target hit.');
-        else status.textContent=`Out of reach (${soldier.range} tiles).`;
-      }));
-    } else {
-      controls.append(action('Infantry',()=>{
-        status.textContent=`${cavalry.attack} damage. Try the archers.`;
-      }),action('Archers',()=>{
-        finish(`${cavalry.attack+cavalry.archerBonus} damage.`);
-      }));
-    }
-    const back=action('Back',()=>{
-      trial=null;
+    if (previewProfile) {
+      previewProfile=applyVillageAction(previewProfile,id);
       render();
-      title.focus();
-    });
-    content.append(back);
+    } else store.update(profile=>applyVillageAction(profile,id));
   }
 
   function render() {
-    const profile=store.profile;
+    const profile=previewProfile??store.profile;
     marks.textContent=`${profile.marks} ${profile.marks===1?'mark':'marks'}`;
     saveStatus.hidden=store.persistent;
-    const progress=previewStage??villageProgress(profile);
-    const plots=villagePlotsAtLevel(progress.level);
+    const progress=villageProgress(profile);
+    const models=villageModels(progress.level);
     if (level!==progress.level) {
       level=progress.level;
-      person=null;
-      if (!plots[selected]) selected='castle';
-      buttons.castle.firstElementChild.replaceWith(pinIcon(level===1 ? 'tent' : 'castle'));
+      person=chosenBuilding=preview=null;
+      moving=false;
     }
+    const ids=availableBuildings(level);
+    const built=ids.filter(id=>profile.placements[id]);
+    const remaining=ids.filter(id=>!profile.placements[id]);
+    if (selected && !built.includes(selected)) selected=null;
+    if (chosenBuilding && !ids.includes(chosenBuilding)) chosenBuilding=preview=null;
     const heading=`Level ${level} · ${progress.name}`;
     if (stage.textContent!==heading) stage.textContent=heading;
+    root.classList.toggle('placing-building',!!chosenBuilding);
     for (const [id,button] of Object.entries(buttons)) {
-      const plot=plots[id];
-      button.hidden=!plot;
-      if (!plot) continue;
-      const name=id==='archery' && profile.lodgeLevel===2 ? 'Archery lodge II' : plot.name;
-      button.lastElementChild.textContent=name;
-      button.setAttribute('aria-label',name);
+      button.hidden=!built.includes(id) || !!chosenBuilding;
+      if (button.hidden) continue;
+      button.firstElementChild.replaceWith(pinIcon(id==='castle' && level===1 ? 'tent' : id));
+      button.lastElementChild.textContent=models[id].name;
+      button.setAttribute('aria-label',models[id].name);
       button.setAttribute('aria-pressed',String(!person && id===selected));
     }
-    if (trial) return;
-    activityList=null;
-    activityText=undefined;
     content.replaceChildren();
     const add=(...children)=>content.append(...children);
     if (person) {
@@ -425,17 +226,43 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
       updateActivity();
       return;
     }
-    const point=places[selected];
-    if (point) {
-      title.textContent=point.name;
-      add(node('p',point.description));
-      activityList=node('ul','','home-place-activity');
-      activityList.setAttribute('aria-label','Village activity');
-      add(activityList);
-      updateActivity();
+    if (chosenBuilding) {
+      choices=aim=null;
+      title.textContent=models[chosenBuilding].name;
+      const model=node('div','','home-model');
+      model.append(buildingIcon(chosenBuilding,models[chosenBuilding]));
+      const controls=node('div','','home-house-choices');
+      choiceLabel=node('strong');
+      const left=action('‹',()=>browse(-1)), right=action('›',()=>browse(1));
+      left.setAttribute('aria-label','Previous suitable house');
+      right.setAttribute('aria-label','Next suitable house');
+      controls.append(left,choiceLabel,right);
+      hint=node('p','Point at the village.','home-build-hint');
+      hint.setAttribute('role','status');
+      confirm=action(moving ? 'Move here' : 'Build here',place,{primary:true,disabled:true});
+      add(model,controls,hint,node('p','Click a house to place · Arrows to browse · Esc to cancel','home-shortcuts'),
+        confirm,action('Cancel',()=>select(null,null,moving)));
+      if (root.classList.contains('home-map-unavailable')) currentView=villageView(performance.now(),profile);
+      updatePreview();
       return;
     }
-    title.textContent=buttons[selected].lastElementChild.textContent;
+    if (!selected) {
+      if (!built.length) moving=false;
+      if (!remaining.length) moving=true;
+      title.textContent=moving ? 'Move buildings' : 'Construction';
+      const grid=node('div','','home-catalog');
+      for (const id of moving ? built : remaining) {
+        const card=action('',()=>select(null,id,moving));
+        card.append(buildingIcon(id,models[id]),node('span',models[id].name));
+        grid.append(card);
+      }
+      add(node('p',moving ? 'Choose a building to reposition.' : 'Choose a building to replace houses.','home-build-hint'),grid);
+      if (built.length && remaining.length) add(action(moving ? 'New buildings' : 'Move buildings',()=>select(null,null,!moving)));
+      if (built.includes('castle')) add(action('Command · '+models.castle.name,()=>select('castle'),{primary:true}));
+      else add(node('p','Build the '+models.castle.name.toLowerCase()+' to start battles.','home-milestone'));
+      return;
+    }
+    title.textContent=models[selected].name;
     switch (selected) {
       case 'castle':
         add(action('Solo battle',onSolo,{primary:true}));
@@ -467,29 +294,16 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
           add(node('p',`Next level · ${progress.next.name} in ${remaining} solo ${remaining===1?'battle':'battles'}`,'home-milestone'));
         }
         break;
-      case 'archery':
-        drillAction('long-shot');
-        if (profile.archeryResearch) drillAction('close-the-gap');
-        break;
-      case 'barracks':
-        drillAction('striking-distance');
-        break;
-      case 'stables':
-        drillAction('cavalry-charge');
-        break;
-      case 'research':
-        if (profile.archeryResearch) add(node('p','Close the gap unlocked.'));
-        else add(action('Unlock Close the gap · 1 mark',()=>change('research'),{
-          disabled:profile.marks<1,primary:true
-        }));
-        break;
       case 'workshop':
-        if (profile.lodgeLevel===2) add(node('p',`Solo supplies at the ${plots.castle.name.toLowerCase()}.`));
+        if (profile.lodgeLevel===2) add(node('p',`Solo supplies at the ${models.castle.name.toLowerCase()}.`));
+        else if (!built.includes('archery')) add(node('p','Build the archery lodge to unlock upgrades.'));
         else add(action('Upgrade lodge · 1 mark',()=>change('workshop'),{
           disabled:profile.marks<1,primary:true
         }));
+        if (built.includes('castle')) add(action(models.castle.name,()=>select('castle')));
         break;
     }
+    add(action(remaining.length ? 'Construction' : 'Move buildings',()=>select(null)));
   }
 
   function updateActivity() {
@@ -497,88 +311,50 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
       const current=currentView.units.find(unit=>unit.id===person.id);
       const task=current?.activity.task??'Resting at home';
       if (status.textContent!==task) status.textContent=task;
-      return;
     }
-    if (!activityList) return;
-    const visitors=currentView?.units.filter(unit=>unit.activity?.venue===selected)??[];
-    const text=visitors.map(unit=>unit.id+unit.activity.task).join('\n');
-    if (text===activityText) return;
-    activityText=text;
-    activityList.hidden=!visitors.length;
-    activityList.replaceChildren(...visitors.map(unit=>{
-      const {name,job,task}=unit.activity;
-      const row=node('li','');
-      const link=action(name,()=>showResident(unit));
-      row.append(link,document.createTextNode(' · '+job),node('div',task));
-      return row;
-    }));
   }
 
   function drawResidents(renderer) {
     const minute=Math.floor(timeOfDay(currentView));
     const label=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
     if (label!==clock.textContent) clock.textContent=label;
-    const labels=[];
-    const zoomed=renderer.zoomLevel()>1.6;
-    for (const unit of currentView.units) {
-      const watching=person?.id===unit.id;
-      if (!watching && unit.activity?.gesture!=='speak') continue;
-      if (!watching && ((!zoomed && unit.activity.venue.startsWith('row')) || labels.length>=5)) continue;
-      const point=renderer.project(unit.x,unit.z,1.7);
-      if (point && (watching || !labels.some(other=>Math.hypot(point.x-other.x,point.y-other.y)<62))) {
-        labels.push({...point,text:watching ? person.name : '•••',watching});
-      }
-    }
-    for (const [index,{x,y,text,watching}] of labels.entries()) {
-      if (!overhead[index]) {
-        const tag=node('span','','home-speech');
-        tag.setAttribute('aria-hidden','true');
-        pins.append(tag);
-        overhead.push(tag);
-      }
-      const tag=overhead[index];
-      if (tag.textContent!==text) {
-        tag.textContent=text;
-        tag.classList.toggle('is-name',!!watching);
-      }
-      tag.style.transform=`translate(${Math.round(x)}px,${Math.round(y)-6}px) translate(-50%,-100%)`;
-      if (tag.hidden) tag.hidden=false;
-    }
-    for (let i=labels.length;i<overhead.length;i++) if (!overhead[i].hidden) overhead[i].hidden=true;
+    const unit=person && currentView.units.find(unit=>unit.id===person.id);
+    const point=unit && renderer.project(unit.x,unit.z,1.7);
+    if (residentLabel.hidden!==!point) residentLabel.hidden=!point;
+    if (!point) return;
+    if (residentLabel.textContent!==person.name) residentLabel.textContent=person.name;
+    residentLabel.style.transform=`translate(${Math.round(point.x)}px,${Math.round(point.y)-6}px) translate(-50%,-100%)`;
   }
 
   function draw(now,renderer) {
-    const drillTime=trial && drills[trial.id].type==='archer' ? Math.max(0,now-trial.startedAt) : null;
-    currentView=villageView(now,store.profile,drillTime,level);
-    renderer.drawVillage(currentView);
+    currentView=villageView(now,previewProfile??store.profile,level);
+    if (chosenBuilding) {
+      if (pointer) {
+        const point=villageGround(currentView.map,renderer.point(pointer,.6));
+        if (point && (point.x!==aim?.x || point.depth!==aim?.depth)) {
+          aim=point;
+          updatePreview();
+        }
+      }
+      if (!preview) updatePreview();
+    }
+    renderer.drawVillage(currentView,preview);
     updateActivity();
     // Project every pin before moving any, and leave unmoved pins alone. A style
     // write between projections makes each canvas size read recompute the layout.
-    const points=locations.map(([id])=>{
+    const visible=Object.entries(buttons).filter(([,button])=>!button.hidden);
+    const points=visible.map(([id])=>{
       const plot=currentView.layout.locations[id];
       if (!plot) return null;
       const {x,depth,height}=plot;
       const position=villagePosition(currentView.map,x,depth,height);
       return renderer.project(position.x,position.z,position.y);
     });
-    // At low angles a tall chapel can eclipse the research house. Keep
-    // the primary controls anchored and slide the nearby place pin aside.
-    const gap=buttons.castle.offsetWidth+3;
-    for (const [i,[id]] of locations.entries()) {
-      const point=points[i];
-      if (!point || !villagePoints[id]) continue;
-      for (let j=0;j<i;j++) {
-        const other=points[j];
-        if (!other || Math.abs(point.x-other.x)>=gap || Math.abs(point.y-other.y)>=gap) continue;
-        if (Math.abs(point.x-other.x)>Math.abs(point.y-other.y)) {
-          point.x=other.x+(point.x<other.x ? -gap : gap);
-        } else point.y=other.y+(point.y<other.y ? -gap : gap);
-      }
-    }
     drawResidents(renderer);
-    for (const [index,[id]] of locations.entries()) {
-      const button=buttons[id], point=points[index];
-      if (button.hidden!==!point) button.hidden=!point;
+    for (const [index,[,button]] of visible.entries()) {
+      const point=points[index];
+      const visibility=point ? '' : 'hidden';
+      if (button.style.visibility!==visibility) button.style.visibility=visibility;
       if (!point) continue;
       const left=Math.round(point.x)+'px', top=Math.round(point.y)+'px';
       if (button.style.left!==left) button.style.left=left;
@@ -586,21 +362,43 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     }
   }
 
-  let previewStage;
-  store.subscribe(profile=>{
-    if (trial?.id==='close-the-gap' && !profile.archeryResearch) trial=null;
-    render();
-  });
+  store.subscribe(render);
   return {
     draw,
     previewLevel(stage) {
-      previewStage=stage;
-      selected='castle';
-      person=trial=null;
-      render();
+      previewProfile=stage && {...store.profile,marks:stage.marks,lodgeLevel:1,supplies:false,placements:profileNow().placements};
+      select(stage ? null : 'castle');
+    },
+    hover(event) {
+      if (!chosenBuilding || event && stillBrowsing(event)) return;
+      if (event) browsedAt=null;
+      pointer=event && {clientX:event.clientX,clientY:event.clientY};
+    },
+    key(event) {
+      if (!chosenBuilding || event.altKey || event.ctrlKey || event.metaKey ||
+          event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (event.key==='Escape') select(null,null,moving);
+      else if (['ArrowLeft','ArrowUp'].includes(event.key)) browse(-1);
+      else if (['ArrowRight','ArrowDown'].includes(event.key)) browse(1);
+      else if (event.key==='Enter' && !event.target.closest?.('button')) place();
+      else return;
+      event.preventDefault();
     },
     inspect(event,renderer) {
-      if (!currentView || trial || !renderer) return;
+      if (!currentView || !renderer) return;
+      if (chosenBuilding) {
+        if (stillBrowsing(event)) {
+          place();
+          return;
+        }
+        const point=villageGround(currentView.map,renderer.point(event,.6));
+        if (!point) return;
+        pointer=null;
+        aim=point;
+        updatePreview();
+        if (event.pointerType!=='touch') place();
+        return;
+      }
       const bounds=event.currentTarget.getBoundingClientRect();
       const unit=renderer.troopAt(event,bounds,currentView.units,.35);
       if (unit?.activity) showResident(unit);
@@ -613,10 +411,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     open() {
       if (!root.hidden) return;
       root.hidden=false;
-      selected='castle';
-      person=null;
-      trial=null;
-      render();
+      select('castle');
       title.focus({preventScroll:true});
     },
     close() {

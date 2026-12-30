@@ -13,13 +13,51 @@ test('the terrain shapes the walls and streets while equal maps reproduce the en
   const map=generateMap(layout.seed), original=structuredClone(map);
   const same=createVillageLayout(map);
   assert.deepEqual(map,original);
-  for (const key of ['perimeter','streets','locations','homes','chimneys','stops']) {
+  for (const key of ['perimeter','citadel','streets','locations','homes','chimneys','stops']) {
     assert.deepEqual(same[key],layout[key],key);
   }
   assert.deepEqual(same.villageRoute('inn','school'),layout.villageRoute('inn','school'));
   const uphill=createVillageLayout({...map,castleDepth:map.castleDepth+30});
   assert.notDeepEqual(uphill.perimeter,layout.perimeter);
+  assert.notDeepEqual(uphill.citadel,layout.citadel);
   assert.notDeepEqual(uphill.streets.map(r=>r.to),layout.streets.map(r=>r.to));
+});
+
+test('inner medieval lanes, house plots and 3D architecture vary organically across seeds',()=>{
+  const innerHouses=layout.houses.filter(h=>!h.outer);
+  const outerHouses=layout.houses.filter(h=>h.outer);
+  assert.ok(innerHouses.length>=36,`expected dense inner houses, got ${innerHouses.length}`);
+  assert.ok(outerHouses.length>=190,`expected dense outer houses, got ${outerHouses.length}`);
+  assert.ok(layout.houses.some(h=>h.attached),'expected contiguous attached rowhouses');
+  assert.ok(layout.streets.some(s=>s.close),'expected carved pedestrian closes');
+  const angles=new Set(innerHouses.map(h=>Math.round(h.yaw*10)));
+  const widths=new Set(layout.houses.map(h=>Math.round(h.box.w*20)));
+  const depths=new Set(layout.houses.map(h=>Math.round(h.box.d*20)));
+  assert.ok(angles.size>=8,`expected organic orientations, got ${angles.size}`);
+  assert.ok(widths.size>=5 && depths.size>=4,`expected wide house size variety, got ${widths.size}x${depths.size}`);
+  // Every house's doorway approach to its street node must remain unobstructed by other houses.
+  for (const h of layout.houses) {
+    const door=[h.x-Math.sin(h.yaw)*(h.box.d+.04),h.depth+Math.cos(h.yaw)*(h.box.d+.04)];
+    const dx=door[0]-h.street[0], dz=door[1]-h.street[1];
+    const steps=Math.max(4,Math.ceil(Math.hypot(dx,dz)/.16));
+    for (let i=1;i<steps;i++) {
+      const px=h.street[0]+dx*i/steps, pz=h.street[1]+dz*i/steps;
+      for (const other of layout.houses) {
+        if (other===h || other.outer!==h.outer) continue;
+        const ox=px-other.box.x, oz=pz-other.box.z;
+        const inside=Math.abs(ox*other.box.c+oz*other.box.s)<other.box.w-.01 &&
+          Math.abs(oz*other.box.c-ox*other.box.s)<other.box.d-.01;
+        assert.ok(!inside,`house at ${h.x.toFixed(2)},${h.depth.toFixed(2)} blocked by neighbor at ${other.x.toFixed(2)},${other.depth.toFixed(2)}`);
+      }
+    }
+  }
+  const tiles=[];
+  const {plazas}=buildVillageArchitecture((...tile)=>tiles.push(tile),()=>0,'#336699',layout);
+  assert.ok(Array.isArray(plazas) && plazas.length>=3);
+  const shapes=new Set(tiles.map(tile=>tile[9]).filter(Boolean));
+  for (const shape of ['gable','hip','cone','lean','foliage','dome']) {
+    assert.ok(shapes.has(shape),`missing medieval shape ${shape}`);
+  }
 });
 
 test('different maps have distinct connected neighborhoods and enough homes',()=>{
@@ -46,7 +84,7 @@ test('different maps have distinct connected neighborhoods and enough homes',()=
 test('outer destinations have stable, street-facing stops linked through the citadel gate',()=>{
   for (const id of ['doctor','apothecary','bakery','inn','green','washhouse','school',
     'granary','orchard','smithy','weaver','pottery']) {
-    assert.ok(wardPoints[id]?.description,id);
+    assert.ok(wardPoints[id]?.name,id);
   }
   for (const [id,lot] of Object.entries(wardLots)) {
     const {position,street,face,visits}=villageStops[id];

@@ -14,22 +14,42 @@ import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from 
 import {isSiege,ramCycle,ramWheelRadius} from './siege.js?v=battering-ram1';
 import {hasBow,isMounted,mountedBowDrawTime} from './troop-types.js?v=horse-archer1';
 import {angleDifference} from './mounted-motion.js?v=movement2';
-import {KEEP_FLAG_HEIGHT,villageBuildings,villagePosition} from './village-map.js?v=growth1';
-import {buildVillageArchitecture,CITY_RADIUS} from './village-architecture.js?v=growth1';
+import {KEEP_FLAG_HEIGHT,villagePosition} from './village-map.js?v=houses1';
+import {footprint as buildingFootprint,keepScale} from './village-placement.js?v=houses1';
+import {buildVillageArchitecture,CITY_RADIUS,outsideVillage} from './village-architecture.js?v=houses1';
 import {createVillageLights,villageLightLevel} from './village-lights.js?v=growth1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,villageCameraDefault,zoomCamera} from './map-camera.js?v=village-view1';
 const box = new T.BoxGeometry();
 export const CITY_KEEP_SETBACK=1.52;
 const gableProfile=new T.Shape().moveTo(-.5,-.5).lineTo(0,.5).lineTo(.5,-.5).closePath();
+const leanProfile=new T.Shape().moveTo(-.5,-.5).lineTo(-.5,.5).lineTo(.5,-.5).closePath();
 const wellProfile=new T.Shape().absarc(0,0,.5,0,Math.PI*2,false);
 wellProfile.holes.push(new T.Path().absarc(0,0,.37,0,Math.PI*2,true));
 const prism={depth:1,bevelEnabled:false,curveSegments:2};
+function hipGeometry() {
+ const fl=[-.5,-.5,-.5], fr=[.5,-.5,-.5], br=[.5,-.5,.5], bl=[-.5,-.5,.5];
+ const rl=[-.24,.5,0], rr=[.24,.5,0];
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',new T.Float32BufferAttribute([
+   ...fl,...rl,...fr, ...fr,...rl,...rr,
+   ...br,...rr,...bl, ...bl,...rr,...rl,
+   ...bl,...rl,...fl, ...fr,...rr,...br,
+   ...fl,...fr,...br, ...fl,...br,...bl
+ ],3));
+ geometry.computeVertexNormals();
+ return geometry;
+}
 const villageShapes={
  gable:new T.ExtrudeGeometry(gableProfile,prism).translate(0,0,-.5).rotateY(Math.PI/2),
+ lean:new T.ExtrudeGeometry(leanProfile,prism).translate(0,0,-.5).rotateY(Math.PI/2),
+ hip:hipGeometry(),
  round:new T.CylinderGeometry(.5,.5,1,10),
  ring:new T.ExtrudeGeometry(wellProfile,prism).translate(0,0,-.5).rotateX(-Math.PI/2),
  target:new T.CylinderGeometry(.5,.5,1,8).rotateX(Math.PI/2),
- spire:new T.ConeGeometry(Math.SQRT1_2,1,4).rotateY(Math.PI/4)
+ spire:new T.ConeGeometry(Math.SQRT1_2,1,4).rotateY(Math.PI/4),
+ cone:new T.ConeGeometry(.54,1,10),
+ foliage:new T.IcosahedronGeometry(.54,0),
+ dome:new T.SphereGeometry(.5,8,5,0,Math.PI*2,0,Math.PI/2).scale(1,2,1).translate(0,-.5,0)
 };
 const villageGeometries=new Set(Object.values(villageShapes));
 const colors = ['#64bdd4', '#eb7767'];
@@ -815,7 +835,6 @@ function battlefieldLighting(scene,lightGraphics) {
    const tint=.55*overcast;
    sun.color.copy(palette.sun).lerp(daySun,sunStrength).lerp(paleSun,tint);
    sun.intensity=2.35*sunStrength*(1-.40*overcast);
-   sun.castShadow=sunStrength>0;
    sky.color.copy(nightSky).lerp(daySky,daylight).lerp(palette.sky,twilight).lerp(greySky,tint*daylight);
    sky.groundColor.copy(nightGround).lerp(dayGround,daylight).lerp(palette.ground,twilight).lerp(greyGround,tint*daylight);
    sky.intensity=T.MathUtils.lerp(1.05,1.8,daylight);
@@ -955,10 +974,14 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
    minFilter:filter,magFilter:filter,depthTexture:new T.DepthTexture(1,1)
  });
  const field=makeTarget(T.LinearFilter), marks=makeTarget(T.NearestFilter), pixel=new T.Vector2();
+ const glow=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
+ let bloomScale=1, tiltScale=1;
+ const highlights=new T.Scene();
  const material=new T.ShaderMaterial({
    defines:lightGraphics ? {LIGHT_GRAPHICS:1} : {},
    uniforms:{
      fieldColor:{value:field.texture},fieldDepth:{value:field.depthTexture},
+     glowMap:{value:glow.texture},bloomStrength:{value:0},fxaa:{value:false},
      markColor:{value:marks.texture},markDepth:{value:marks.depthTexture},
      pixel:{value:pixel},ringColors:{value:ringColors},enemyColor:{value:enemyColor},
      focusPlane:{value:new T.Vector4()},
@@ -977,6 +1000,9 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
    `,
    fragmentShader:`
      uniform sampler2D fieldColor, fieldDepth, markColor, markDepth;
+     uniform sampler2D glowMap;
+     uniform float bloomStrength;
+     uniform bool fxaa;
      uniform sampler2D perimeterMap;
      uniform vec2 pixel, perimeterSize;
      uniform vec3 ringColors[3], enemyColor, fogColor;
@@ -988,8 +1014,29 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
      ${groundNoiseGLSL}
      ${overcastGLSL}
 
+     // Follow high-contrast edges in the scene before compositing tactical markers.
+     float luma(vec3 c) { return dot(c,vec3(0.299,0.587,0.114)); }
+     vec3 smoothEdge(vec2 uv, vec3 center) {
+       vec2 other=vec2(pixel.x,-pixel.y);
+       float nw=luma(texture2D(fieldColor,uv-pixel).rgb);
+       float ne=luma(texture2D(fieldColor,uv+other).rgb);
+       float sw=luma(texture2D(fieldColor,uv-other).rgb);
+       float se=luma(texture2D(fieldColor,uv+pixel).rgb);
+       float low=min(luma(center),min(min(nw,ne),min(sw,se)));
+       float high=max(luma(center),max(max(nw,ne),max(sw,se)));
+       if (high-low<max(0.025,high*0.125)) return center;
+       vec2 dir=vec2(sw+se-nw-ne,nw+sw-ne-se);
+       float reduce=max((nw+ne+sw+se)/32.0,1.0/128.0);
+       dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+reduce),-8.0,8.0)*pixel;
+       vec3 inner=0.5*(texture2D(fieldColor,uv-dir/6.0).rgb+texture2D(fieldColor,uv+dir/6.0).rgb);
+       vec3 wide=0.5*inner+0.25*(texture2D(fieldColor,uv-dir*0.5).rgb+texture2D(fieldColor,uv+dir*0.5).rgb);
+       float value=luma(wide);
+       return value<low || value>high ? inner : wide;
+     }
+
      vec4 softField(vec2 uv, float distanceFromFocus) {
        vec4 color=texture2D(fieldColor,uv);
+       if (fxaa) color.rgb=smoothEdge(uv,color.rgb);
        // Keep tilt-shift in the outer 12% of the board at the top and bottom.
        float edgeFade=smoothstep(0.38,0.48,abs(uv.y-0.5));
        float blur=0.75*tiltShiftStrength*edgeFade*smoothstep(0.32,1.0,distanceFromFocus);
@@ -1031,6 +1078,13 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
        float perimeter=texture2D(perimeterMap,ground/perimeterSize+0.5).r;
        float distanceFromFocus=abs(dot(focusPlane,world)/world.w);
        gl_FragColor=softField(screenUv,distanceFromFocus);
+       if (bloomStrength>0.0) {
+         vec2 d=3.0*pixel;
+         vec3 halo=texture2D(glowMap,screenUv+d).rgb+texture2D(glowMap,screenUv-d).rgb
+                  +texture2D(glowMap,screenUv+vec2(d.x,-d.y)).rgb
+                  +texture2D(glowMap,screenUv+vec2(-d.x,d.y)).rgb;
+         gl_FragColor.rgb+=0.25*bloomStrength*halo*(1.0-gl_FragColor.rgb);
+       }
        if (cloudShadow>0.0) gl_FragColor.rgb=paintCloudShadows(gl_FragColor.rgb,world.xyz/world.w);
        if (overcast>0.0) gl_FragColor.rgb=paintOvercast(gl_FragColor.rgb,perimeter);
        if (showTroopMask) {
@@ -1064,6 +1118,27 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
  screen.frustumCulled=false;
  composite.add(screen);
  const uniforms=material.uniforms;
+ // Average each 4x4 block with bilinear taps, isolating highlights in linear color.
+ const extract=new T.Mesh(screen.geometry,new T.ShaderMaterial({
+   uniforms:{fieldColor:uniforms.fieldColor,pixel:uniforms.pixel},
+   vertexShader:material.vertexShader,
+   fragmentShader:`
+     uniform sampler2D fieldColor;
+     uniform vec2 pixel;
+     varying vec2 screenUv;
+     vec3 highlight(vec2 offset) {
+       vec3 c=texture2D(fieldColor,screenUv+offset).rgb;
+       return c*smoothstep(0.35,0.8,dot(c,vec3(0.2126,0.7152,0.0722)));
+     }
+     void main() {
+       vec2 other=vec2(pixel.x,-pixel.y);
+       gl_FragColor=vec4(0.25*(highlight(pixel)+highlight(-pixel)+highlight(other)+highlight(-other)),1.0);
+     }
+   `,
+   depthTest:false,depthWrite:false
+ }));
+ extract.frustumCulled=false;
+ highlights.add(extract);
  // Draw flower pixels after tilt-shift and use the field depth to keep them behind scenery.
  const flowerPixels=new T.Points(new T.BufferGeometry(),new T.ShaderMaterial({
    uniforms:{perimeterMap:uniforms.perimeterMap,perimeterSize:uniforms.perimeterSize,fieldDepth:uniforms.fieldDepth,pixel:uniforms.pixel,flowerLight:{value:ambientTint},snowCover,windTime},
@@ -1103,6 +1178,16 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
  flowerPixels.geometry.setDrawRange(0,0);
  composite.add(flowerPixels);
  return {mask,flowerPixels,
+   setGraphics({aa,bloom,tiltShift}) {
+     bloomScale=Number(bloom);
+     tiltScale=Number(tiltShift);
+     uniforms.fxaa.value=aa==='fxaa' || aa==='both';
+     // The final canvas only receives a fullscreen composite. Multisample the 3D scene.
+     const samples=aa==='msaa' || aa==='both' ? Math.min(4,renderer.capabilities.maxSamples) : 0;
+     if (field.samples===samples) return;
+     field.dispose();
+     field.samples=samples;
+   },
    setFocusPlane(ground,viewX,viewZ,range) {
      // Tilt toward the camera and express distance in units of the focus range.
      const tilt=.35;
@@ -1133,10 +1218,16 @@ function battlefieldEffects(renderer,ringColors,enemyColor,{fog,ambientTint,haze
      uniforms.showTroopMask.value=showTroopMask;
      uniforms.showMarks.value=outlined;
      uniforms.fogTime.value=time;
-     uniforms.tiltShiftStrength.value=showElevation ? 0 : 1-.65/(zoom*zoom);
+     uniforms.tiltShiftStrength.value=showElevation ? 0 : tiltScale*(1-.65/(zoom*zoom));
      uniforms.worldFromClip.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
      renderer.setRenderTarget(field);
      renderer.render(scene,camera);
+     uniforms.bloomStrength.value=showElevation ? 0 : .075*bloomScale;
+     if (uniforms.bloomStrength.value>0) {
+       glow.setSize(Math.ceil(width/4),Math.ceil(height/4));
+       renderer.setRenderTarget(glow);
+       renderer.render(highlights,camera);
+     }
      if (showTroopMask) {
        marks.setSize(width,height);
        renderer.setRenderTarget(marks);
@@ -1171,16 +1262,10 @@ function grassTexture(colors,random) {
  return texture;
 }
 
-function pavementGeometry({perimeter,greens}) {
+function pavementGeometry({perimeter}) {
  if (!perimeter) return new T.BufferGeometry();
- // One continuous paved surface follows the wall. Openings expose the seasonal grass.
+ // One continuous paved surface follows the fortified wall with no grass inside.
  const shape=new T.Shape(perimeter.map(([x,z])=>new T.Vector2(x,z)));
- for (const [x,z,w,d,yaw=0] of greens) {
-   const center=new T.Vector2(x,z);
-   const corners=[[-1,-1],[-1,1],[1,1],[1,-1]].map(([u,v])=>
-     new T.Vector2(x+u*w/2,z+v*d/2).rotateAround(center,yaw));
-   shape.holes.push(new T.Path(corners));
- }
  return new T.ShapeGeometry(shape).rotateX(-Math.PI/2);
 }
 
@@ -1188,15 +1273,15 @@ function cityPavement(plan,snowCover) {
  const canvas=document.createElement('canvas');
  canvas.width=canvas.height=256;
  const pen=canvas.getContext('2d');
- const stones=['#938e84','#85837c','#9c988e','#908b80','#8a877e','#979187','#8f8e87'];
- pen.fillStyle='#69675f';
+ const stones=['#989081','#8c8577','#a19989','#928b7c','#8e8779','#9d9585','#948c7e'];
+ pen.fillStyle='#6f695d';
  pen.fillRect(0,0,256,256);
- const widths=[24,32,40,32,24,40,40,24];
+ const widths=[20,28,36,24,32,20,36,28,32];
  for (let row=0;row<16;row++) {
-   let x=-(row*13%24);
+   let x=-(row*17%28);
    for (let i=0;i<widths.length;i++) {
      const w=widths[(i+row)%widths.length];
-     pen.fillStyle=stones[(row*3+i*5+row*i*i)%stones.length];
+     pen.fillStyle=stones[(row*5+i*3+row*i*i)%stones.length];
      pen.fillRect(x,row*16,w-1,15);
      if (x<0) pen.fillRect(x+256,row*16,w-1,15);
      x+=w;
@@ -1205,7 +1290,7 @@ function cityPavement(plan,snowCover) {
  const texture=new T.CanvasTexture(canvas);
  texture.colorSpace=T.SRGBColorSpace;
  texture.wrapS=texture.wrapT=T.RepeatWrapping;
- texture.repeat.set(.2,.2);
+ texture.repeat.set(.24,.24);
  texture.magFilter=T.NearestFilter;
  const floor=new T.Mesh(pavementGeometry(plan),terrainMaterial(texture,snowCover));
  floor.receiveShadow=true;
@@ -1628,7 +1713,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  const tilePaint=new T.MeshLambertMaterial(), snowyTilePaint=snowyBoxMaterial(snowCover);
  const panePaint=new T.MeshLambertMaterial({emissive:0xffac49,emissiveIntensity:0});
  function tile(x,y,z,w,h,d,color,snowy=false,orientation,geometry=box,levels=allSceneryLevels,
-   material=snowy ? snowyTilePaint : tilePaint) {
+   material=snowy ? snowyTilePaint : tilePaint,home) {
    // Replacement silhouettes have their own batches. Parts that carry through
    // to full detail can share one mesh with a shorter instance count at low zoom.
    const replacement=levels===sceneryOverview || levels===sceneryStandard ? levels : 0;
@@ -1636,7 +1721,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    if (!batches.has(key)) batches.set(key,{material,geometry,tiers:new Map()});
    const {tiers}=batches.get(key);
    if (!tiers.has(levels)) tiers.set(levels,[]);
-   tiers.get(levels).push([x,y,z,w,h,d,orientation,color]);
+   tiers.get(levels).push([x,y,z,w,h,d,orientation,color,home]);
  }
  let seed=367;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
  const groundShape=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
@@ -2064,8 +2149,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  function landscapeVegetation(s,halfWidth,halfDepth) {
    const map=s.map, angle=map?.angle??0, cellSize=4;
    const noiseSeed=(map?.seed??367)^0x7d42ee6b;
-   const castles=[0,1].map(team=>({
-     x:0,z:castleZ(s,team),radius:(layoutVillage && team===0 ? villageRadius : 5.4)*castleScale(map)
+   const castles=layoutVillage ? [] : [0,1].map(team=>({
+     x:0,z:castleZ(s,team),radius:5.4*castleScale(map)
    }));
    const footprints=castles.concat(s.towers.map(tower=>({
      x:towerBuildingX(map,tower.x),z:tower.z,radius:1.55*towerScale(map)
@@ -2124,14 +2209,18 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
        if (Math.max(Math.abs(x),Math.abs(z))<=backdropRadius) place(x,z);
      }
    }
+   function outsideHome(site,padding) {
+     return outsideVillage(s.layout,site.x/layoutScale,(map.castleDepth-site.z)/layoutScale,padding/layoutScale);
+   }
    function clearOf(x,z,areas,padding) {
      const site=rotateBattlefieldPoint(x,z,-angle);
-     return !areas.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<area.radius**2)
+     return (!layoutVillage || outsideHome(site,padding))
+       && !areas.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<area.radius**2)
        && elevationPace(map,site,site,padding)>0;
    }
    // Trees come from the shared forest layout, which the rules also use for concealment.
-   const village=layoutVillage ? {blueCastleRadius:villageRadius} : undefined;
-   for (const {x,z,size,style,distant} of forestTrees(map,backdropRadius,village)) {
+   for (const {x,z,size,style,distant} of forestTrees(map,backdropRadius,{village:layoutVillage})) {
+     if (layoutVillage && !outsideHome(rotateBattlefieldPoint(x,z,-angle),2*size)) continue;
      markPlant(x,z);
      if (distant) distantTree(x,z,size,style);
      else tree(x,z,size,style);
@@ -2158,7 +2247,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    const meadowWidth=Math.max(...outline.map(({x})=>Math.abs(x)))+meadowFringe+3;
    const meadowDepth=Math.max(...outline.map(({z})=>Math.abs(z)))+meadowFringe+3;
    const meadowX=Math.min(backdropRadius,meadowWidth), meadowZ=Math.min(backdropRadius,meadowDepth);
-   if (surface?.river) riversideDetails(tufts,{angle,scatter,occupiedNear,markPlant,footprints,noiseSeed,meadowFringe,meadowX,meadowZ});
+   if (surface?.river) riversideDetails(tufts,{angle,scatter,occupiedNear,markPlant,footprints,outsideHome,noiseSeed,meadowFringe,meadowX,meadowZ});
    scatter(.83,-12,(x,z)=>{
      // Grass and flowers disappear into the perimeter mist. Skip the noise
      // and placement work for meadow cells deep in the forest backdrop.
@@ -2181,11 +2270,12 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      ({patch,riverside=0})=>dry.clone().lerp(lush,patch).lerp(bankGrass,.75*riverside));
    scatterWildflowers(map,tufts,noiseSeed);
  }
- function riversideDetails(tufts,{angle,scatter,occupiedNear,markPlant,footprints,noiseSeed,meadowFringe,meadowX,meadowZ}) {
+ function riversideDetails(tufts,{angle,scatter,occupiedNear,markPlant,footprints,outsideHome,noiseSeed,meadowFringe,meadowX,meadowZ}) {
    const {level,paths}=surface.river;
    const {smoothstep}=T.MathUtils;
    const awayFromBuildings=(x,z)=>{
      const site=rotateBattlefieldPoint(x,z,-angle);
+     if (layoutVillage) return outsideHome(site,.4);
      return !footprints.some(area=>(site.x-area.x)**2+(site.z-area.z)**2<(area.radius+.4)**2);
    };
    const fringeAt=(x,z)=>1-smoothstep(borderDistanceAt(x,z),8,meadowFringe);
@@ -2469,37 +2559,89 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    flag.position.set(0,base+4.44*scale,z+keepDepth*front*scale);
    flag.scale.set(1.08*scale,.65*scale,1.08*scale);
  }
- let cityFloor, villageLights, citySeed, cityLevel;
+ let cityFloor, villageLights, cityLayout;
  function expandedVillage(map,scale,layout) {
    const home=map.castleDepth;
    const ground=(x,depth)=>groundY(x*scale,home-depth*scale)/scale;
-   const place=(x,y,depth,width,height,length,color,snowy=true,orientation,shape)=>{
+   const place=(x,y,depth,width,height,length,color,snowy=true,orientation,shape,house)=>{
      tile(x*scale,y*scale,home-depth*scale,width*scale,height*scale,length*scale,color,snowy,orientation,
-       villageShapes[shape]??box,allSceneryLevels,shape==='pane' ? panePaint : undefined);
+       villageShapes[shape]??box,allSceneryLevels,shape==='pane' ? panePaint : undefined,house);
    };
    const plan=buildVillageArchitecture(place,ground,colors[0],layout);
    if (!cityFloor) {
      cityFloor=cityPavement(plan,snowCover);
      arena.add(cityFloor);
-   } else if (citySeed!==layout.seed || cityLevel!==layout.level) {
+   } else if (cityLayout!==layout) {
      cityFloor.geometry.dispose();
      cityFloor.geometry=pavementGeometry(plan);
    }
-   if (cityLevel!==layout.level) {
+   if (cityLayout!==layout) {
      villageLights?.dispose();
      villageLights=createVillageLights(plan.torches);
      cityFloor.add(villageLights.group);
    } else villageLights.relocate(plan.torches);
    while (villageChimneys.length<layout.chimneys.length) addVillageChimney(villageChimneys.length);
-   cityLevel=layout.level;
-   citySeed=layout.seed;
+   cityLayout=layout;
    cityFloor.visible=true;
    cityFloor.scale.setScalar(scale);
    cityFloor.position.set(0,(ground(0,0)+.018)*scale,home);
-   const {x,depth}=villageBuildings.castle;
+   if (!layout.locations.castle) return;
+   const {x,depth}=layout.locations.castle;
    const flag=castleFlags[0];
-   flag.position.set(x*scale,(ground(x,depth)+KEEP_FLAG_HEIGHT)*scale,home-depth*scale);
-   flag.scale.set(1.49*scale,.85*scale,1.49*scale);
+   flag.position.set(x*scale,(ground(x,depth)+KEEP_FLAG_HEIGHT*keepScale)*scale,home-depth*scale);
+   flag.scale.set(1.49*scale,.85*scale,1.49*scale).multiplyScalar(keepScale);
+ }
+
+ // Batch one local copy of the actual building. Hovering only moves this
+ // group and never regenerates the village, shadow casters or weather.
+ const ghost=new T.Group();
+ const ghostPaint=new T.MeshLambertMaterial({transparent:true,opacity:.54,depthWrite:false});
+ const edgePaint=new T.MeshBasicMaterial({transparent:true,opacity:.94,depthWrite:false});
+ ghost.visible=false;
+ arena.add(ghost);
+ let ghostModel;
+ const houseParts=new Map();
+ let hiddenHomes=[];
+ function showHouse(home,show) {
+   for (const {mesh,index,y} of houseParts.get(home)??[]) {
+     // Only change the vertical translation of this house's instances.
+     mesh.instanceMatrix.array[index*16+13]=show ? y : -1000;
+     mesh.instanceMatrix.needsUpdate=true;
+   }
+ }
+ function buildingPreview(s,preview) {
+   const covered=preview?.replaced??[];
+   for (const home of hiddenHomes) if (!covered.includes(home)) showHouse(home,true);
+   for (const home of covered) if (!hiddenHomes.includes(home)) showHouse(home,false);
+   hiddenHomes=covered;
+   ghost.visible=!!preview;
+   if (!preview) return;
+   const {id,valid,pose}=preview;
+   const key=s.layout.level+'-'+id;
+   if (ghostModel!==key) {
+     for (const mesh of ghost.children) mesh.dispose();
+     ghost.clear();
+     const part=(x,y,z,w,h,d,color,snow,angle,shape)=>{
+       tile(x,y,-z,w,h,d,color,false,angle,villageShapes[shape]??box,allSceneryLevels,ghostPaint);
+     };
+     buildVillageArchitecture(part,()=>0,colors[0],s.layout,id);
+     const {width:w,length:d}=buildingFootprint(id);
+     const edge=(x,z,width,depth,angle=0)=>tile(x,.095,-z,width,.04,depth,'#ffffff',
+       false,angle,box,allSceneryLevels,edgePaint);
+     for (const sign of [-1,1]) {
+       edge(0,sign*d/2,w,.05);
+       edge(sign*w/2,0,.05,d);
+       edge(sign*.17,d/2+.24,.48,.095,-sign*.68);
+     }
+     emitScenery(ghost,false);
+     ghostModel=key;
+   }
+   edgePaint.color.set(valid ? '#a4ffbc' : '#ff674c');
+   ghostPaint.emissive.set(valid ? '#579d88' : '#d43d30');
+   const {x,z}=villagePosition(s.map,pose.x,pose.depth);
+   ghost.position.set(x,groundY(x,z),z);
+   ghost.rotation.y=pose.yaw;
+   ghost.scale.setScalar(layoutScale);
  }
  const dummy=new T.Object3D();
  const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),0);
@@ -2955,7 +3097,7 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      let index=0;
      for (const [levels,tiles] of groups) {
        for (const level of sceneryLevels) if (levels&level) counts[level]=(counts[level]??0)+tiles.length;
-       for (const [x,y,z,w,h,d,orientation,color] of tiles) {
+       for (const [x,y,z,w,h,d,orientation,color,home] of tiles) {
          const yaw=typeof orientation==='number' ? orientation : 0;
          const tilt=typeof orientation==='number' ? undefined : orientation;
          if (yaw) dummy.quaternion.setFromAxisAngle(branchUp,yaw);
@@ -2965,6 +3107,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
          dummy.scale.set(w,h,d);
          dummy.updateMatrix();
          mesh.setMatrixAt(index,dummy.matrix);
+         if (home) {
+           if (!houseParts.has(home)) houseParts.set(home,[]);
+           houseParts.get(home).push({mesh,index,y});
+         }
          let tint=sceneryTints.get(color);
          if (!tint) sceneryTints.set(color,tint=new T.Color(color));
          mesh.setColorAt(index,tint);
@@ -3011,14 +3157,14 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
  let layoutVegetation=defaultVegetation, borderDistanceAt;
  function drawLayout(s,village) {
    if (layoutSeed===s.map?.seed && layoutRelief===s.map?.relief && layoutRiverbeds===s.map?.riverbeds
-     && layoutSeason===s.season && layoutVillage===village && (!village || villageLevel===s.layout.level)) return false;
+     && layoutSeason===s.season && layoutVillage===village && (!village || cityLayout===s.layout)) return false;
    layoutSeed=s.map?.seed;
    layoutRelief=s.map?.relief;
    layoutRiverbeds=s.map?.riverbeds;
    layoutSeason=s.season;
    layoutVillage=village;
    villageLevel=village ? s.layout.level : 0;
-   villageRadius=villageLevel===1 ? 5.6 : villageLevel<5 ? 9.5 : CITY_RADIUS;
+   villageRadius=villageLevel<5 ? 9.5 : CITY_RADIUS;
    layoutVegetation=vegetationPalettes.get(layoutSeason)??defaultVegetation;
    arena.rotation.y=maskArena.rotation.y=s.map?.angle??0;
    cosine=Math.cos(arena.rotation.y);
@@ -3089,8 +3235,10 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
      }
      emitScenery(structures,false);
    }
-   castleFlags[0].visible=!layoutVillage || villageLevel>=4;
+   castleFlags[0].visible=!layoutVillage || villageLevel>=4 && !!s.layout.locations.castle;
    castleFlags[1].visible=!layoutVillage;
+   houseParts.clear();
+   hiddenHomes=[];
    if (layoutVillage) expandedVillage(s.map,layoutScale,s.layout);
    else {
      if (cityFloor) cityFloor.visible=false;
@@ -3482,7 +3630,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  function screenPoint(e,r=canvas.getBoundingClientRect()){
    return {x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2};
  }
- let landscapeState, backdropRadius=0, resizePending=true;
+ let landscapeState, backdropRadius=0, resizePending=true, renderScale=.8;
  function resize(side){
    resizePending=false;
    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h;
@@ -3499,7 +3647,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    const minPitch=w>760 ? 27 : 21;
    const room=sidePanel ? w-250 : w;
    let pitch=Math.max(minPitch,Math.min(w/(sidePanel ? 29 : 18.7),h/30));
-   if (villageLevel===1) pitch=Math.min(room/10.8,h/10.6);
+   if (villageLevel===1) pitch=Math.min(room/16,h/14);
    if (villageLevel===2 || villageLevel===3) pitch=Math.max(minPitch,Math.min(room/20,h/18));
    if (villageLevel===4) pitch=Math.min(Math.max(minPitch,room/20),h/23);
    villageZoom=span*pitch/(layoutScale*h);
@@ -3526,7 +3674,8 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    perspectiveCamera.near=perspectiveDistance/4;
    perspectiveCamera.far=perspectiveDistance*6;
    orientCamera(side);
-   renderer.setSize(Math.max(1,Math.round(w/1.25)),Math.max(1,Math.round(h/1.25)),false);
+   const scale=Math.min(renderScale,renderer.capabilities.maxTextureSize/Math.max(w,h));
+   renderer.setSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),false);
  }
  function orientCamera(side,pivot){
    const pose=currentCamera();
@@ -3602,6 +3751,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      facing=side;
      resize(side);
    }
+   buildingPreview(s,village && preview.building);
    const pixelsPerTile=renderer.domElement.width/viewWidth;
    const nextSceneryLevel=sceneryLevelAt(pixelsPerTile,sceneryLevel);
    const sceneryLevelChanged=nextSceneryLevel!==sceneryLevel;
@@ -3691,6 +3841,7 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
      lightWeather=weather;
    }
    if (village) villageLights.update(panePaint.emissiveIntensity,now,layoutScale,reducedMotion.matches);
+   sun.castShadow=renderer.shadowMap.enabled && sun.intensity>0;
    const shadowGeometryChanged=changed || detailChanged || sceneryLevelChanged || newLightStart || timeRewound || s.time-shadowTime>=1/30
      || s.units.length!==shadowUnits || walls!==shadowWalls;
    if (shadowGeometryChanged && (sun.castShadow || flash)) {
@@ -3714,7 +3865,38 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
  }
  return {
  draw,
- drawVillage(s){draw(s,0,undefined,undefined,true);},
+ drawVillage(s,building){draw(s,0,{building},undefined,true);},
+ setGraphics(options){
+   effects.setGraphics(options);
+   const scale=Number(options.resolution)/100;
+   if (scale!==renderScale) {
+     renderScale=scale;
+     resizePending=true;
+   }
+   const size=options.shadows==='auto' ? (lightGraphics ? 4096 : 8192) : Number(options.shadows);
+   const type=options.shadowAA==='soft' ? T.PCFSoftShadowMap :
+     options.shadowAA==='pcf' ? T.PCFShadowMap : T.BasicShadowMap;
+   if (renderer.shadowMap.type!==type) {
+     renderer.shadowMap.type=type;
+     // Three selects the shadow filter at shader compile time.
+     scene.traverse(object=>{
+       if (!object.material) return;
+       for (const material of [object.material].flat()) material.needsUpdate=true;
+     });
+   }
+   renderer.shadowMap.enabled=size>0;
+   lightning.castShadow=size>0;
+   for (const light of [sun,lightning]) {
+     const shadow=light.shadow;
+     const width=Math.min(renderer.capabilities.maxTextureSize,light===sun ? size : size/2);
+     if (shadow.mapSize.x===width) continue;
+     shadow.map?.dispose();
+     shadow.map=null;
+     shadow.mapSize.setScalar(width);
+     shadow.needsUpdate=true;
+     shadowTime=-Infinity;
+   }
+ },
  setPerspective(enabled){
    const next=enabled ? perspectiveCamera : orthographicCamera;
    if (next===camera) return;
@@ -3789,9 +3971,12 @@ const previewPaint=fieldPaint('#fff1ab'), footprintPaint=fieldPaint('#e3ef90');
    if (clip && (Math.abs(screenVector.x)>.995 || Math.abs(screenVector.y)>.995 || Math.abs(screenVector.z)>1)) return null;
    return {x:(screenVector.x+1)*canvas.clientWidth/2,y:(1-screenVector.y)*canvas.clientHeight/2};
  },
- point(e){
+ point(e,height=0){
    ray.setFromCamera(screenPoint(e),camera);
    const hit=pickGround();
+   // Pick a cottage at wall height so hovering its roof selects the
+   // same street frontage as hovering its door.
+   if (height && hit) hit.addScaledVector(ray.ray.direction,height*layoutScale/ray.ray.direction.y);
    return hit && arena.worldToLocal(hit);
  }};
 }

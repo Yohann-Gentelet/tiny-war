@@ -1,57 +1,110 @@
-import {archeryTargets,campfire,KEEP_FLAG_HEIGHT,villageBuildings,villageCottages,villagePoints} from './village-map.js?v=growth1';
-import {VILLAGE_GATE_DEPTH,citadelWall as wall,citadelTowers,cityGate,lotPosition,plot,
-  villagePlots,villageRandom,wardStalls,wardWells} from './village-wards.js?v=wards2';
-export {CITY_RADIUS} from './village-wards.js?v=wards2';
+import {KEEP_FLAG_HEIGHT,villageBuildings,villagePoints} from './village-map.js?v=houses1';
+import {campfire,buildingBox,keepScale,shopScale} from './village-placement.js?v=houses1';
+import {wardPoints,VILLAGE_GATE_DEPTH,citadelWall as defaultWall,citadelTowers as defaultTowers,cityGate,
+  lotPosition,plot,pointInPolygon,polygonEdgeDistance,villagePlots,villageRandom,overlaps,wardStalls,wardWells} from './village-wards.js?v=houses1';
+export {CITY_RADIUS} from './village-wards.js?v=houses1';
 
-const masonry=['#aaa48f','#bbb29a','#9b9583','#aaa18b','#b2aa95'];
-const trim='#c7bda4', mortar='#827a69', shade='#37332b';
-const oak='#77583d', timber='#4b392d', plaster='#bc9e7b';
-const cobbles=['#b5ab96','#aba28f','#bdb29b','#a89e8d','#b8ac98'];
-const paving=['#9d9688','#a69f91','#a29b8c','#aca597','#a69e8e'];
-const dirt=['#968366','#a09072','#938068'];
-const roofs=['#a85339','#7c4840','#a06545','#b4754d','#546779','#8b4937','#56635e'];
-const facades=['#d1b995','#bf996f','#b4a58c','#dbc49f'];
+const stonePalettes=[
+  {masonry:['#aca48f','#bab19a','#9c9583','#a79f8a','#b3aa95'],trim:'#cac0a7',mortar:'#7f7766'},
+  {masonry:['#b2a58c','#bfb297','#a0957f','#aba088','#b6aa91'],trim:'#cfc2a6',mortar:'#837864'},
+  {masonry:['#a4a196','#b2afa2','#949187','#9f9c91','#aaa79c'],trim:'#c3bfb1',mortar:'#79776e'}
+];
+const shade='#353129';
+const oak='#7b5a3d', timber='#493628', darkOak='#5e432e', plaster='#cbb18d';
+const cobbles=['#b0a691','#a59c88','#b8ae97','#a29987','#b4aa95'];
+const paving=['#a29a89','#999180','#aba291','#9e9585','#a59c8b'];
+const dirt=['#988467','#a29173','#917e65','#9d8a6c'];
+const tileRoofs=['#a45137','#874435','#b36a44','#7d3e31','#964c38'];
+const slateRoofs=['#4e606e','#5a6861','#46545f','#5c6972'];
+const thatchRoofs=['#bc9550','#a88348','#c59f59','#977744'];
+const shingleRoofs=['#765944','#684f3e','#82634c','#5f493b'];
+const facades=['#dac7a6','#ceb58f','#c5ac86','#e2d4b8','#bfa37e','#cbb89d'];
+const leafPalettes=[
+  ['#587743','#6e8b47','#829c52','#4b683b'],
+  ['#617e45','#78934b','#8da457','#4e6a3c'],
+  ['#5a7547','#748b48','#8c964d','#49633c']
+];
 
-// Keep the gate on the central axis while the two halves of the citadel
-// trade sides. The same reflection applies to doors, props and roof angles.
-export function buildVillageArchitecture(emit,ground,banner,layout) {
-  const {perimeter,streets,lots,homes,hand,level,plots}=layout;
+// Before the walls go up, follow the outer tents, fences and cottages.
+const campEdge=[[-5,-2],[-3.6,-5.1],[1.5,-5.7],[3.4,-3.7],[4.6,-1],[4.7,2.2],[-3,3.8],[-4.8,2.7]];
+const hamletEdge=[[-7.2,-2],[-5.7,-5.7],[0,-6.7],[5.7,-6],[7.2,-3.5],[7.2,2],[3,4],[-3,4],[-7.2,.3]];
+const villageEdge=[...hamletEdge.slice(0,4),[7.7,-3.5],[7.7,2],[6.6,5.6],[4.9,7],[-5,7.2],[-7.4,4.4],[-7.7,0]];
+
+export function outsideVillage({level,hand,perimeter,citadel,locations,remainingHouses},x,z,padding) {
+  if (Math.max(Math.abs(x),Math.abs(z))>(level===5 ? 25 : 10)+padding) return true;
+  if (level<4) {
+    for (const h of remainingHouses) {
+      if (Math.hypot(x-h.x,z-h.depth)<Math.max(h.box.w,h.box.d)+.18+padding) return false;
+    }
+    for (const [id,pose] of Object.entries(locations)) {
+      const box=buildingBox(id,pose,padding+.12);
+      const dx=x-box.x, dz=z-box.z;
+      if (Math.abs(dx*box.c+dz*box.s)<box.w && Math.abs(dz*box.c-dx*box.s)<box.d) return false;
+    }
+  }
+  const innerWall=citadel??defaultWall.map(([u,v])=>[u*hand,v]);
+  if (level<4) x*=hand;
+  const edge=level===5 ? perimeter : level===4 ? innerWall : level===3 ? villageEdge : level===2 ? hamletEdge : campEdge;
+  // The dirt road and cart extend past the gatehouse.
+  if (level===5 && z>=cityGate-padding && z<=22.4+padding && Math.abs(x-.5)<1.9+padding) return false;
+  let inside=false;
+  for (let i=0,j=edge.length-1;i<edge.length;j=i++) {
+    const [a,b]=edge[j], [u,v]=edge[i], dx=u-a, dz=v-b;
+    if ((b>z)!==(v>z) && x<a+(z-b)*dx/dz) inside=!inside;
+    const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz)));
+    if ((x-a-t*dx)**2+(z-b-t*dz)**2<(padding+(level>=4 ? .35 : 0))**2) return false;
+    if (level>=4 && Math.abs(x-a)<.92+padding && Math.abs(z-b)<.92+padding) return false;
+  }
+  return !inside;
+}
+
+// A preview requests a single model at the origin. Both rendering paths
+// share the exact same roof, attachments, pivot and orientation.
+export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
+  const {perimeter,citadel,citadelTowers,streets,lots,hand,level,locations,models}=layout;
+  const stone=stonePalettes[(layout.seed>>>0)%stonePalettes.length];
+  const {masonry,trim,mortar}=stone;
+  const innerWall=citadel??defaultWall.map(([x,z])=>[x*hand,z]);
+  const innerTowers=citadelTowers??defaultTowers;
   const gate=VILLAGE_GATE_DEPTH;
   const greens=[], torches=[];
   let place=emit;
 
   function pave(from,to,width,colors,endWidth=width) {
     const dx=to[0]-from[0], dz=to[1]-from[1], length=Math.hypot(dx,dz);
-    const rows=Math.ceil(length/.39), columns=Math.ceil(width/.39);
+    const rows=Math.max(1,Math.ceil(length/.41)), columns=Math.max(1,Math.ceil(width/.41));
     const angle=Math.atan2(dz,dx), along=length/rows;
     for (let row=0;row<rows;row++) for (let column=0;column<columns;column++) {
       const progress=(row+.5)/rows;
       const across=(width+(endWidth-width)*progress)/columns;
-      const stagger=(column%2-.5)*along*.22;
+      const stagger=((column%2-.5)*.26+((row*11+column*5)%5-2)*.03)*along;
       const offset=(column+.5-columns/2)*across;
       const x=from[0]+dx*(progress+stagger/length)-dz*offset/length;
       const z=from[1]+dz*(progress+stagger/length)+dx*offset/length;
-      place(x,ground(x,z)+.012,z,along*.985,.08,across*.978,
-        colors[(row*7+column*3)%colors.length],true,angle);
+      place(x,ground(x,z)+.012,z,along*.99,.075,across*.96,
+        colors[(row*7+column*3+row*column)%colors.length],true,angle);
     }
   }
 
   function curtain(from,to,wallIndex,height) {
     const dx=to[0]-from[0], dz=to[1]-from[1], length=Math.hypot(dx,dz);
-    const yaw=Math.atan2(dz,dx), count=Math.ceil(length/.57), span=length/count;
+    const yaw=Math.atan2(dz,dx), count=Math.max(1,Math.ceil(length/.58)), span=length/count;
     const top=Math.max(ground(...from),ground(...to),ground((from[0]+to[0])/2,(from[1]+to[1])/2))+height;
     for (let index=0;index<count;index++) {
       const t=(index+.5)/count;
       const x=from[0]+dx*t, z=from[1]+dz*t;
-      const foot=ground(x,z)-.30;
-      place(x,(top+foot)/2,z,span+.025,top-foot,.40,mortar,true,yaw);
-      for (let course=0;course<Math.ceil(height/.27);course++) {
-        const shift=(course%2-.5)*span*.20;
-        place(x+dx/length*shift,top-.24-.26*course,z+dz/length*shift,span*.96,.235,.425,
+      const foot=ground(x,z)-.32;
+      // Battered stone base plinth + coursed ashlar body + parapet walk.
+      place(x,(foot+ground(x,z)+.24)/2,z,span+.02,.56,.52,masonry[2],true,yaw);
+      place(x,(top+foot)/2,z,span+.025,top-foot,.41,mortar,true,yaw);
+      for (let course=0;course<Math.ceil(height/.28);course++) {
+        const shift=(course%2-.5)*span*.2;
+        place(x+dx/length*shift,top-.24-.27*course,z+dz/length*shift,span*.96,.24,.44,
           masonry[(index*3+course+wallIndex)%masonry.length],true,yaw);
       }
-      place(x,top,z,span+.027,.15,.55,trim,true,yaw);
-      if (index%2===0) place(x,top+.18,z,span*.63,.24,.49,masonry[0],true,yaw);
+      place(x,top-.08,z,span+.025,.09,.49,mortar,true,yaw);
+      place(x,top,z,span+.027,.14,.58,trim,true,yaw);
+      if (index%2===0) place(x,top+.18,z,span*.61,.25,.48,masonry[0],true,yaw);
     }
   }
 
@@ -59,207 +112,362 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
     const across=Math.ceil(w/.46), along=Math.ceil(d/.46);
     for (const sign of [-1,1]) {
       for (let i=0;i<across;i++) {
-        place(x+(i-(across-1)/2)*w/across,y,z+sign*d/2,w/across*.65,.24,.21,trim);
+        place(x+(i-(across-1)/2)*w/across,y,z+sign*d/2,w/across*.64,.24,.21,trim);
       }
       for (let i=0;i<along;i++) {
-        place(x+sign*w/2,y,z+(i-(along-1)/2)*d/along,.21,.24,d/along*.65,trim);
+        place(x+sign*w/2,y,z+(i-(along-1)/2)*d/along,.21,.24,d/along*.64,trim);
       }
     }
   }
 
-  function tower(x,z,w,h,base=ground(x,z),round=false) {
+  function tower(x,z,w,h,base=ground(x,z),round=false,conicalRoof=false) {
     const shape=round ? 'round' : undefined;
     const foot=Math.min(base,ground(x-w*.43,z-w*.43),ground(x+w*.43,z+w*.43))-.44;
     for (const [bottom,top,width,color] of [
-      [foot,base+.30,w+.15,masonry[2]],
-      [base+.30,base+h-.27,w,masonry[0]],
-      [base+h-.27,base+h-.13,w+.15,mortar],
-      [base+h-.13,base+h,w+.26,trim]
+      [foot,base+.34,w+.18,masonry[2]],
+      [base+.34,base+h-.28,w,masonry[0]],
+      [base+h-.28,base+h-.14,w+.16,mortar],
+      [base+h-.14,base+h,w+.28,trim]
     ]) place(x,(bottom+top)/2,z,width,top-bottom,width,color,true,undefined,shape);
-    if (round) {
+    if (conicalRoof) {
+      // Conical medieval turret spire perched cleanly over corbelled eaves.
+      const roofH=w*1.12;
+      place(x,base+h+roofH/2+.02,z,w*1.32,roofH,w*1.32,'#465868',true,0,'cone');
+      place(x,base+h+roofH+.1,z,.08,.22,.08,'#dfba68',false);
+    } else if (round) {
       for (let i=0;i<8;i++) {
         const angle=i*Math.PI/4;
-        place(x+Math.cos(angle)*w*.47,base+h+.11,z+Math.sin(angle)*w*.47,
-          .27,.24,.27,trim,true,angle);
+        place(x+Math.cos(angle)*w*.48,base+h+.12,z+Math.sin(angle)*w*.48,
+          .26,.24,.26,trim,true,angle);
       }
-    } else battlementSquare(x,base+h+.11,z,w,w);
-    for (let y=base+h-.62;y>base+.35;y-=.86) {
-      place(x,y,z+w*.499,.105,.34,.06,shade,false);
-      place(x+w*.499,y,z,.06,.34,.105,shade,false);
+    } else battlementSquare(x,base+h+.12,z,w,w);
+    for (let y=base+h-.62;y>base+.4;y-=.84) {
+      place(x,y,z+w*.499,.10,.34,.06,shade,false);
+      place(x+w*.499,y,z,.06,.34,.10,shade,false);
     }
   }
 
   function torch(x,z) {
     const y=ground(x,z);
     place(x,y+.13,z,.19,.25,.19,masonry[2]);
-    place(x,y+.61,z,.086,.89,.086,timber,false);
+    place(x,y+.61,z,.084,.89,.084,timber,false);
     place(x,y+1,z,.16,.15,.16,'#433934',false,0,'round');
     place(x,y+1.08,z,.23,.058,.23,'#846139',false,0,'round');
     torches.push({x,depth:z});
   }
 
-  function gatehouse(x,z,span,h,color) {
+  function gatehouse(x,z,span,h,color,roofed=false) {
     const base=Math.max(ground(x-span,z),ground(x+span,z),ground(x,z));
-    const radius=span-.53, spring=h*.43;
+    const radius=span-.52, spring=h*.43;
     for (const side of [-1,1]) {
       const pier=x+side*span;
-      torch(x+side*(radius+.12),z+.75);
-      tower(pier,z,1.12,h,base,true);
-      place(pier,base+h-.85,z+.57,.28,.59,.049,color,false);
-      place(x+side*(radius+.1),base+spring/2,z,.24,spring,.84,masonry[1]);
+      torch(x+side*(radius+.14),z+.75);
+      tower(pier,z,1.14,h+(roofed ? .2 : 0),base,true,roofed);
+      place(pier,base+h-.84,z+.58,.28,.6,.05,color,false);
+      place(x+side*(radius+.1),base+spring/2,z,.24,spring,.86,masonry[1]);
     }
     const archTop=spring+radius;
-    place(x,base+(archTop+h)/2,z,span*2,h-archTop,.86,masonry[0]);
-    place(x,base+h-.04,z,span*2+.19,.14,1.00,trim);
+    place(x,base+(archTop+h)/2,z,span*2,h-archTop,.9,masonry[0]);
+    place(x,base+h-.14,z,span*2+.16,.09,.98,mortar);
+    place(x,base+h-.03,z,span*2+.22,.14,1.04,trim);
+    // Raised iron-and-oak portcullis teeth under the stone arch.
+    place(x,base+archTop-.16,z-.04,radius*1.65,.09,.08,timber,false);
+    for (let i=-2;i<=2;i++) {
+      place(x+i*radius*.34,base+archTop-.3,z-.04,.06,.34,.06,timber,false);
+    }
     for (let i=0;i<9;i++) {
       const angle=Math.PI*i/8, dx=Math.cos(angle), dy=Math.sin(angle);
       place(x+dx*(radius+.08),base+spring+dy*(radius+.08),z+.09,
-        .235,.32,.94,i%2 ? masonry[1] : trim,true,[dx,dy,0]);
-      const offset=(i-4)*span*.205;
-      place(x+offset,base+h+.105,z+.4,.20,.23,.25,trim);
+        .24,.32,.96,i%2 ? masonry[1] : trim,true,[dx,dy,0]);
+      if (!roofed) {
+        const offset=(i-4)*span*.205;
+        place(x+offset,base+h+.11,z+.42,.2,.23,.25,trim);
+      }
+    }
+    if (roofed) {
+      place(x,base+h+.44,z,span*1.5,.84,1.18,'#485968',true,0,'gable');
+      place(x,base+h+.87,z,span*1.54,.055,.095,'#6b7882');
     }
   }
 
   function keep() {
     const {x,depth:z}=villageBuildings.castle;
-    const base=ground(x,z), terrace=base+1.79, w=4.36, length=2.84, body=4.80;
+    const base=ground(x,z), terrace=base+1.79, w=4.36, length=2.84, body=4.84;
     const front=z+length/2;
     const foot=Math.min(ground(-2.95,z+1.63),ground(2.95,z+1.63),ground(0,z-1.6),base)-.52;
-    place(x,(terrace+foot)/2,z,6.12,terrace-foot,3.98,masonry[2],true,undefined,'round');
-    place(x,terrace-.19,z,6.18,.32,4.06,mortar,true,undefined,'round');
-    place(x,terrace-.06,z,6.27,.17,4.12,trim,true,undefined,'round');
-    place(x,terrace+.19,z,w+.45,.41,length+.44,masonry[2]);
+    // Battered terraced stone motte foundation.
+    place(x,(terrace+foot)/2,z,6.18,terrace-foot,4.02,masonry[2],true,undefined,'round');
+    place(x,terrace-.19,z,6.24,.32,4.1,mortar,true,undefined,'round');
+    place(x,terrace-.06,z,6.32,.17,4.16,trim,true,undefined,'round');
+    place(x,terrace+.22,z,w+.48,.46,length+.46,masonry[2]);
     place(x,terrace+body/2,z,w,body,length,masonry[0]);
-    for (const floor of [1.32,2.73,4.30]) {
-      place(x,terrace+floor,z,w+.08,.105,length+.08,masonry[2]);
+    for (const floor of [1.34,2.76,4.34]) {
+      place(x,terrace+floor,z,w+.1,.11,length+.1,masonry[2]);
     }
-    place(x,terrace+body-.25,z,w+.22,.15,length+.27,mortar);
-    place(x,terrace+body,z,w+.37,.19,length+.39,trim);
-    place(x,terrace+body+.08,z,w-.19,.06,length-.21,mortar);
+    // Machicolation corbel course and parapet.
+    place(x,terrace+body-.24,z,w+.24,.15,length+.28,mortar);
+    place(x,terrace+body,z,w+.38,.19,length+.4,trim);
+    place(x,terrace+body+.08,z,w-.18,.06,length-.2,mortar);
     battlementSquare(x,terrace+body+.18,z,w+.18,length+.24);
-    place(x,terrace+body+.435,z-.07,3.54,.71,2.24,'#536168',true,undefined,'gable');
-    place(x,terrace+body+.80,z-.07,3.60,.064,.11,'#727b7c');
+    place(x,terrace+body+.48,z-.06,3.58,.8,2.28,'#4d5e6b',true,undefined,'gable');
+    place(x,terrace+body+.89,z-.06,3.64,.065,.11,'#6d7b83');
 
+    // Dressed stone courses & weathered quoins.
     for (const [offset,y,width,tone] of [
       [-1.23,.46,.39,1],[1.23,.48,.35,2],[-1.40,1.09,.29,3],[.99,1.19,.47,1],
       [-.44,1.71,.31,4],[.64,2.20,.32,2],[-.91,2.43,.30,1],[1.15,2.61,.39,4],
       [-1.16,3.00,.38,2],[.54,3.08,.38,1],[-.50,3.84,.49,1],[1.11,3.80,.36,3],
       [-1.37,4.07,.27,4],[.35,4.13,.40,2]
-    ]) place(x+offset,terrace+y,front+.011,width,.126,.031,masonry[tone]);
+    ]) place(x+offset,terrace+y,front+.012,width,.126,.032,masonry[tone]);
 
+    // Rear round turrets with tall conical slate spires + front crenellated watch-turrets.
     for (const side of [-1,1]) {
-      tower(x+side*1.98,z-1.07,1.11,5.93,terrace);
-      tower(x+side*1.96,z+1.12,1.27,5.22,terrace);
-      for (const level of [1.93,3.42]) {
-        const y=terrace+level, col=x+side*.96;
-        place(col,y,front+.029,.29,.49,.082,trim);
-        place(col,y+.027,front+.078,.161,.40,.035,shade,false,0,'pane');
-        place(col,y-.23,front+.105,.37,.11,.21,masonry[1]);
-        place(side*(w/2+.021),y,z-.29,.046,.44,.17,shade,false,0,'pane');
+      tower(x+side*1.98,z-1.08,1.14,5.75,terrace,true,true);
+      tower(x+side*1.96,z+1.12,1.26,5.24,terrace,false,false);
+      for (const floor of [1.94,3.44]) {
+        const y=terrace+floor, col=x+side*.96;
+        place(col,y,front+.03,.3,.52,.085,trim);
+        place(col,y+.025,front+.08,.17,.42,.036,shade,false,0,'pane');
+        place(col,y-.24,front+.105,.38,.11,.21,masonry[1]);
+        place(side*(w/2+.022),y,z-.28,.048,.46,.18,shade,false,0,'pane');
       }
-      place(x+side*.68,terrace+2.55,front+.068,.23,1.03,.076,banner,false);
-      place(x+side*.68,terrace+3.09,front+.08,.38,.050,.13,oak,false);
+      place(x+side*.68,terrace+2.56,front+.07,.24,1.06,.078,banner,false);
+      place(x+side*.68,terrace+3.12,front+.082,.4,.052,.13,oak,false);
     }
 
-    place(x,terrace+.74,front+.023,.83,1.32,.11,trim);
-    place(x,terrace+.68,front+.089,.63,1.11,.07,shade,false);
-    place(x,terrace+.64,front+.139,.51,1.00,.06,timber,false);
-    place(x,terrace+3.34,front+.030,.55,.44,.082,trim);
-    place(x,terrace+3.34,front+.079,.41,.30,.035,banner,false);
-    for (const offset of [-.15,0,.15]) place(x+offset,terrace+3.41,front+.102,.050,.13,.025,trim,false);
+    // Portcullis keep portal and royal crest above.
+    place(x,terrace+.76,front+.024,.88,1.38,.12,trim);
+    place(x,terrace+.69,front+.09,.66,1.16,.07,shade,false);
+    place(x,terrace+.65,front+.14,.54,1.04,.06,timber,false);
+    for (const dx of [-.14,0,.14]) place(x+dx,terrace+.65,front+.175,.045,.96,.03,darkOak,false);
+    place(x,terrace+3.36,front+.032,.56,.46,.084,trim);
+    place(x,terrace+3.36,front+.08,.42,.32,.036,banner,false);
+    for (const offset of [-.15,0,.15]) place(x+offset,terrace+3.43,front+.104,.05,.13,.026,trim,false);
 
     const footDepth=-2.98, topDepth=front+.15, apron=ground(x,footDepth)-.08;
     for (let i=0;i<11;i++) {
       const progress=(i+1)/11, y=apron+(terrace-apron)*progress;
       const depth=footDepth+(topDepth-footDepth)*progress;
-      place(x,(y+apron)/2,depth,1.44,y-apron+.06,.22,masonry[(i+2)%masonry.length]);
-      place(x,y,depth,1.51,.075,.22,trim);
+      place(x,(y+apron)/2,depth,1.46,y-apron+.06,.22,masonry[(i+2)%masonry.length]);
+      place(x,y,depth,1.54,.075,.22,trim);
     }
     place(x,base+(KEEP_FLAG_HEIGHT-1.86),z,.105,2.18,.105,timber,false);
+    for (const dx of [-1,0,1]) place(x+dx,terrace+4.74,front+.05,.16,.18,.04,shade,false,0,'pane');
   }
 
   function rotatedPlace(cx,cz,yaw) {
     if (!yaw) return place;
+    const output=place;
     const c=Math.cos(yaw), s=Math.sin(yaw);
     return (x,y,z,w,h,d,color,snowy,angle=0,shape)=>{
       const dx=x-cx, dz=z-cz;
-      const orientation=Array.isArray(angle) ? [s*angle[2],angle[1],c*angle[2]] : yaw+angle;
-      place(cx+c*dx-s*dz,y,cz+s*dx+c*dz,w,h,d,color,snowy,orientation,shape);
+      const orientation=Array.isArray(angle)
+        ? [c*angle[0]+s*angle[2],angle[1],-s*angle[0]+c*angle[2]]
+        : yaw+angle;
+      output(cx+c*dx-s*dz,y,cz+s*dx+c*dz,w,h,d,color,snowy,orientation,shape);
     };
   }
 
-  function house(id,{x,depth:z,width:w,length:d,wallHeight:h,roofHeight:r,roof,facing=1,plaster:walls=plaster,yaw}) {
-    const place=rotatedPlace(x,z,yaw);
-    const base=ground(x,z);
-    const stable=id==='stables', workshop=id==='workshop', cottage=id==='cottage';
-    const front=z+facing*d/2, bottom=base+.12, eave=bottom+h;
-    const plinth=Math.min(ground(x-w*.47,z-d*.45),ground(x+w*.47,z+d*.45),base)-.26;
-    place(x,(bottom+plinth)/2,z,w+.11,bottom-plinth,d+.11,masonry[2]);
-    place(x,bottom+h/2,z,w,h,d,workshop ? '#ad9f89' : walls);
-    place(x,bottom+.067,z,w+.045,.106,d+.057,mortar);
-    place(x,eave-.039,z,w+.059,.085,d+.055,timber,false);
-    place(x,eave+r/2,z,w+.22,r,d+.26,roof,true,undefined,'gable');
-    place(x,eave+r+.012,z,w+.24,.052,.086,roof);
-    for (const side of [-1,1]) {
-      const end=x+side*w*.47;
-      for (const face of [-1,1]) {
-        place(end,bottom+h/2,z+face*(d/2+.019),.073,h,.07,timber,false);
-        place(x,bottom+h*.52,z+face*(d/2+.018),w,.053,.049,timber,false);
+  function foliageCrown(put,x,y,z,size,palette,fruit=false) {
+    const [dark,mid,light]=palette;
+    put(x-.22*size,y,z+.06*size,.84*size,.76*size,.82*size,dark,true,.3,'foliage');
+    put(x+.24*size,y+.12*size,z-.12*size,.82*size,.74*size,.8*size,mid,true,1.1,'foliage');
+    put(x,y+.42*size,z+.02*size,.74*size,.68*size,.74*size,light,true,2.1,'foliage');
+    if (fruit) {
+      for (const [a,b,dy] of [[-.32,.28,.04],[.22,.24,.12],[.34,-.28,.08],[-.18,-.26,.16]]) {
+        put(x+a*size,y+dy*size,z+b*size,.12,.13,.12,'#bf452e',false,0,'round');
       }
-      const wy=bottom+h*.68;
+    }
+  }
+
+  function house(id,{x,depth:z,width:w,length:d,wallHeight:h,roofHeight:r,roof,facing=1,plaster:walls=plaster,yaw,
+      jetty=false,stoneLower=false,gableFront=false,thatch=false,leanSide=0,chimneySide=0,dormer=false}) {
+    const put=rotatedPlace(x,z,yaw);
+    const base=ground(x,z);
+    const stable=id==='stables', workshop=id==='workshop', cottage=id==='cottage', research=id==='research';
+    const front=z+facing*d/2, bottom=base+.12;
+    const plinth=Math.min(ground(x-w*.46,z-d*.44),ground(x+w*.46,z+d*.44),base)-.26;
+    put(x,(bottom+plinth)/2,z,w+.11,bottom-plinth,d+.11,masonry[2]);
+
+    const lowerH=jetty ? h*.48 : h;
+    const upperH=jetty ? h-lowerH : 0;
+    const upperW=jetty ? w+.12 : w;
+    const upperD=jetty ? d+.1 : d;
+    const eave=bottom+h;
+    const lowerWallColor=stoneLower ? masonry[0] : workshop ? '#aca08b' : walls;
+
+    // Ground storey body
+    put(x,bottom+lowerH/2,z,w,lowerH,d,lowerWallColor);
+    put(x,bottom+.065,z,w+.045,.1,d+.055,mortar);
+
+    // Optional overhanging jettied medieval second storey (colombage).
+    if (jetty) {
+      put(x,bottom+lowerH,z,upperW+.02,.08,upperD+.02,timber,false);
+      // Exposed oak floor joist corbels along the overhanging front edge.
+      for (const frac of [-.38,-.13,.13,.38]) {
+        put(x+frac*w,bottom+lowerH-.055,front+facing*.04,.065,.07,.09,darkOak,false);
+      }
+      put(x,bottom+lowerH+upperH/2,z,upperW,upperH,upperD,walls);
+    }
+
+    // Wall plate timber under the eaves
+    put(x,eave-.038,z,upperW+.06,.08,upperD+.06,timber,false);
+
+    // Main pitched roof (EXACTLY one 'gable' piece per house, preserving invariants).
+    const eaveOver=cottage ? .16 : .24;
+    const roofW=gableFront ? upperD+eaveOver : upperW+eaveOver;
+    const roofD=gableFront ? upperW+eaveOver+.02 : upperD+eaveOver+.02;
+    const roofYaw=gableFront ? Math.PI/2 : 0;
+    put(x,eave+r/2,z,roofW,r,roofD,roof,true,roofYaw,'gable');
+    if (thatch) {
+      // Thick rounded thatch ridge cap & warm bundled eaves fascia.
+      put(x,eave+r+.015,z,gableFront ? .11 : roofW+.02,.075,gableFront ? roofW+.02 : .11,'#8b6d3f',true);
+      put(x,eave+.028,z,upperW+eaveOver-.02,.07,upperD+eaveOver-.02,roof,true);
+    } else {
+      put(x,eave+r+.012,z,gableFront ? .08 : roofW+.02,.05,gableFront ? roofW+.02 : .08,roof);
+    }
+
+    // Authentic medieval half-timber framing (corner posts, rails, and diagonal braces).
+    const frameW=upperW, frameD=upperD;
+    const winW=cottage ? Math.min(.22,frameW*.28) : .235;
+    const paneW=cottage ? Math.min(.125,winW*.6) : .132;
+    for (const side of [-1,1]) {
+      const end=x+side*(frameW*.475);
+      for (const face of [-1,1]) {
+        put(end,bottom+h/2,z+face*(frameD/2+.015),.062,h,.058,timber,false);
+        put(x,bottom+h*.52,z+face*(frameD/2+.014),frameW,.046,.042,timber,false);
+      }
+      // Subtle diagonal oak corner bracing on timber-framed stories.
+      if ((!stoneLower || jetty) && frameW>=.64) {
+        const braceY=jetty ? bottom+lowerH+upperH*.5 : bottom+h*.56;
+        const braceH=jetty ? upperH*.74 : h*.58;
+        put(x+side*(frameW*.35),braceY,front+facing*(frameD/2-d/2+.018),.044,braceH,.042,timber,false,[side*.48,.88,0]);
+      }
+      put(end,bottom+h*.54,z+frameD*.24,.05,h*.58,.05,timber,false,[0,.86,side*.51]);
+
+      // Shuttered mullioned windows (glow warmly at night via 'pane').
+      const wy=jetty ? bottom+lowerH+upperH*.54 : bottom+h*.66;
       if (!stable) {
-        const wx=x+side*w*.32;
-        place(wx,wy,front+facing*.030,.245,.224,.066,timber,false);
-        place(wx,wy,front+facing*.072,.137,.145,.024,shade,false,0,'pane');
-        place(wx,wy-.12,front+facing*.076,.274,.044,.11,oak);
-        if (cottage) {
-          place(wx,wy+.05,z-facing*(d/2+.033),.159,.163,.058,timber,false);
-          place(wx,wy+.05,z-facing*(d/2+.073),.091,.101,.027,shade,false,0,'pane');
+        const wx=x+side*frameW*.29;
+        const wFront=z+facing*(frameD/2);
+        put(wx,wy,wFront+facing*.025,winW,.20,.056,timber,false);
+        put(wx,wy,wFront+facing*.06,paneW,.132,.022,shade,false,0,'pane');
+        put(wx,wy-.11,wFront+facing*.064,winW+.03,.038,.085,oak);
+        if (cottage && frameW>=.66) {
+          put(wx,wy+.04,z-facing*(frameD/2+.028),.14,.145,.05,timber,false);
+          put(wx,wy+.04,z-facing*(frameD/2+.062),.082,.092,.024,shade,false,0,'pane');
         }
       }
-      place(end,bottom+h*.52,z,.052,.18,.23,shade,false);
-      place(end,bottom+h*.58,z+d*.28,.059,h*.64,.059,timber,false,[0,.86,side*.51]);
+      if (!cottage) put(end,bottom+h*.52,z,.05,.18,.22,shade,false);
+    }
+
+    // Gable-end loft shutter / timber hoist beam when gable faces the lane.
+    if (gableFront) {
+      put(x,eave+r*.42,front+facing*.03,.17,.19,.05,darkOak,false);
+      put(x,eave+r*.72,front+facing*.08,.06,.06,.18,timber,false);
+    }
+
+    // Optional stone chimney stack on cottage/townhouse gable or rear slope.
+    if (chimneySide) {
+      const cx=x+chimneySide*(w*.38), cz=z-facing*(d*.22);
+      const ch=h+r+.26;
+      put(cx,bottom+ch/2,cz,.22,ch,.22,masonry[1]);
+      put(cx,bottom+ch+.04,cz,.27,.07,.27,trim);
+    }
+
+    // Optional roof dormer (using 'lean', never a second 'gable'!).
+    if (dormer && !gableFront) {
+      const dy=eave+r*.45, dz=z+facing*(upperD*.22);
+      put(x,dy,dz,.32,.26,.3,walls);
+      put(x,dy+.15,dz+.02,.38,.12,.36,roof,true,facing>0 ? 0 : Math.PI,'lean');
+      put(x,dy-.01,dz+facing*.16,.16,.15,.03,shade,false,0,'pane');
+    }
+
+    // Optional side lean-to annex (L-shaped artisan wing/woodshed tucked tightly inside footprint).
+    if (leanSide && cottage) {
+      const aw=.26, ah=h*.54, ad=d*.64;
+      const ax=x+leanSide*(w/2+aw*.34), az=z-facing*(d*.14);
+      put(ax,bottom+ah/2,az,aw,ah,ad,darkOak);
+      put(ax+leanSide*.02,bottom+ah+.13,az,aw+.12,.26,ad+.12,roof,true,leanSide>0 ? -Math.PI/2 : Math.PI/2,'lean');
     }
 
     if (stable) {
-      for (const offset of [-.74,0,.74]) {
-        place(x+offset,bottom+.38,front+.034,.60,.77,.055,shade,false);
-        place(x+offset,bottom+.18,front+.075,.52,.33,.06,oak,false);
-        place(x+offset,bottom+.35,front+.11,.57,.07,.07,timber,false);
+      const bay=w/2.7;
+      // Overhanging lean-to shelter along the front horse-stall aisle.
+      put(x,bottom+h*.82,front+.26,w+.12,.24,.48,roof,true,0,'lean');
+      for (const offset of [-.92*bay,.92*bay]) put(x+offset,bottom+h*.4,front+.44,.07,h*.8,.07,oak);
+      for (const offset of [-.74*bay,0,.74*bay]) {
+        put(x+offset,bottom+.38,front+.032,.6*bay,.77,.055,shade,false);
+        put(x+offset,bottom+.18,front+.072,.52*bay,.33,.06,oak,false);
+        put(x+offset,bottom+.35,front+.105,.57*bay,.07,.07,timber,false);
       }
+      // Wooden watering trough & golden hay bale outside the stables.
+      put(x-w*.32,bottom+.13,front+.35,.48,.22,.22,oak);
+      put(x-w*.32,bottom+.21,front+.35,.4,.05,.15,'#578998',false);
+      put(x+w*.34,bottom+.16,front+.34,.36,.28,.28,'#c8a052',true,0,'round');
     } else {
-      const width=cottage ? .32 : .45, height=cottage ? .49 : .69;
-      place(x,bottom+height/2,front+facing*.031,width+.082,height+.045,.064,timber,false);
-      place(x,bottom+height/2,front+facing*.078,width,height,.065,oak,false);
-      place(x+width*.28,bottom+height*.48,front+facing*.119,.040,.035,.025,'#c7a361',false);
-      place(x,bottom-.025,front+facing*.15,width+.20,.13,.29,trim);
-      if (id==='barracks') place(x,eave-.167,front+.12,.27,.39,.052,banner,false);
+      const dw=cottage ? Math.min(.28,w*.36) : .46, dh=cottage ? Math.min(.46,h*.78) : .7;
+      put(x,bottom+dh/2,front+facing*.026,dw+.07,dh+.04,.056,timber,false);
+      put(x,bottom+dh/2,front+facing*.064,dw,dh,.056,oak,false);
+      put(x+dw*.27,bottom+dh*.48,front+facing*.098,.035,.032,.022,'#c9a45f',false);
+      put(x,bottom-.02,front+facing*.095,dw+.16,.11,.17,trim);
+      if (id==='barracks') {
+        put(x,eave-.16,front+.12,.28,.4,.052,banner,false);
+        // Covered lean-to armory rack on one side of the barracks front.
+        put(x-w*.3,bottom+.42,front+.22,.64,.16,.34,roof,true,0,'lean');
+        for (const ox of [-.24,.24]) put(x-w*.3+ox,bottom+.2,front+.34,.055,.42,.055,timber);
+        put(x+w*.36,bottom+.22,front+.18,.26,.38,.26,oak,'round');
+      }
       if (workshop) {
-        place(x+.78,bottom+.34,front+.16,.39,.06,.34,oak);
-        place(x+.78,bottom+.48,front+.16,.20,.23,.16,'#515154',false);
+        // Side lumber shed lean-to + workbench, anvil & stacked timber planks.
+        put(x-w*.34,bottom+.46,front+.22,.62,.16,.36,roof,true,0,'lean');
+        put(x-w*.34,bottom+.16,front+.22,.52,.18,.24,oak);
+        put(x+w*.34,bottom+.34,front+.18,.42,.06,.34,oak);
+        put(x+w*.34,bottom+.48,front+.18,.2,.23,.16,'#4d5054',false);
+        put(x+w*.34,bottom+.17,front+.18,.32,.28,.24,timber);
+      }
+      if (research) {
+        // Attached round scholar's study turret with tall conical slate spire!
+        const tx=x+w*.46, tz=z-d*.14, th=h+r*.72;
+        put(tx,bottom+th/2,tz,.72,th,.72,masonry[0],true,0,'round');
+        put(tx,bottom+th+.02,tz,.8,.1,.8,trim,true,0,'round');
+        put(tx,bottom+th+.46,tz,.96,.82,.96,'#45585e',true,0,'cone');
+        put(tx,bottom+th+.92,tz,.05,.18,.05,'#dfc06c',false);
+        put(tx,bottom+th-.26,tz+.36,.15,.26,.04,shade,false,0,'pane');
       }
     }
   }
 
   function church() {
     const {x,depth:front}=villagePoints.chapel, z=front-1, base=ground(x,z);
-    place(x,base+.45,z,1.11,1.41,2.10,masonry[2]);
-    place(x,base+1.35,z,1.26,.61,2.21,'#565c5a',true,Math.PI/2,'gable');
-    place(x,base+.47,z-1.03,.88,1.30,.66,masonry[1],true,undefined,'round');
-    place(x,base+1.75,front,.83,3.06,.82,masonry[0]);
-    place(x,base+2.54,front,.95,.1,.91,trim);
-    place(x,base+2.79,front+.417,.29,.36,.044,shade,false,0,'pane');
-    place(x,base+2.79,front+.448,.055,.34,.034,mortar);
-    place(x,base+3.29,front,1.01,.71,.99,'#576064',true,undefined,'spire');
-    place(x,base+3.74,front,.042,.28,.042,oak,false);
-    place(x,base+3.785,front,.21,.046,.046,oak,false);
-    place(x,base+.52,front+.421,.46,.74,.07,trim);
-    place(x,base+.46,front+.467,.32,.64,.06,timber,false);
-    for (const depth of [.35,1.00,1.53]) {
-      place(x+.561,base+.82,depth,.041,.37,.137,shade,false,0,'pane');
-      place(x+.587,base+.62,depth,.12,.064,.23,trim);
+    // Dressed-stone nave + side buttresses + pitched slate roof.
+    place(x,base+.48,z,1.14,1.46,2.14,masonry[2]);
+    place(x,base+1.4,z,1.32,.66,2.24,'#4d585e',true,Math.PI/2,'gable');
+    place(x,base+1.74,z,.08,.06,2.28,'#6c767a');
+    for (const side of [-1,1]) for (const dz of [-.65,0,.65]) {
+      place(x+side*.62,base+.42,z+dz,.16,.95,.18,masonry[1]);
+      place(x+side*.63,base+.94,z+dz,.18,.12,.2,trim,true,side>0 ? -Math.PI/2 : Math.PI/2,'lean');
     }
-    for (const [dx,dz] of [[-.91,-.80],[-1.01,-.21],[.90,-.88]]) {
+    // Semicircular stone apse crowned with conical slate roof.
+    place(x,base+.48,z-1.06,.92,1.32,.72,masonry[1],true,undefined,'round');
+    place(x,base+1.34,z-1.06,1.02,.46,.82,'#4d585e',true,undefined,'cone');
+    // Tall stone west bell tower with belfry lancets & tapered steeple.
+    place(x,base+1.78,front,.88,3.12,.86,masonry[0]);
+    place(x,base+2.56,front,1.0,.11,.96,trim);
+    place(x,base+2.84,front+.44,.28,.38,.045,shade,false,0,'pane');
+    place(x,base+2.84,front+.47,.055,.36,.035,mortar);
+    place(x,base+3.42,front,1.06,.98,1.06,'#46555f',true,undefined,'cone');
+    place(x,base+3.96,front,.042,.28,.042,oak,false);
+    place(x,base+4.0,front,.21,.046,.046,oak,false);
+    // Recessed stone portal arch + timber door.
+    place(x,base+.52,front+.44,.48,.76,.08,trim);
+    place(x,base+.46,front+.48,.32,.64,.06,timber,false);
+    for (const depth of [.35,1.00,1.53]) {
+      place(x+.58,base+.84,depth,.042,.38,.14,shade,false,0,'pane');
+      place(x+.6,base+.63,depth,.12,.064,.24,trim);
+    }
+    // Weathered stone headstones in the churchyard.
+    for (const [dx,dz] of [[-.92,-.80],[-1.02,-.21],[.92,-.88]]) {
       const y=ground(x+dx,z+dz);
       place(x+dx,y+.16,z+dz,.18,.38,.095,masonry[2]);
       place(x+dx,y+.32,z+dz,.084,.085,.095,trim);
@@ -267,29 +475,30 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
   }
 
   function well(x,z,yaw=0) {
-    const place=rotatedPlace(x,z,yaw);
+    const put=rotatedPlace(x,z,yaw);
     const base=ground(x,z);
-    place(x,base+.20,z,.87,.40,.87,masonry[2],true,undefined,'ring');
-    place(x,base+.40,z,.94,.13,.94,trim,true,undefined,'ring');
-    place(x,base+.10,z,.62,.045,.62,'#52696a',false,undefined,'round');
-    for (const sign of [-1,1]) place(x+sign*.40,base+.60,z,.080,1.19,.082,oak);
-    place(x,base+.68,z,.93,.079,.084,timber,false);
-    place(x,base+.54,z,.027,.29,.029,'#b19b7e',false);
-    place(x,base+1.16,z,1.04,.077,.79,oak);
-    place(x,base+1.29,z,1.12,.29,.86,'#79614d',true,undefined,'gable');
+    put(x,base+.025,z,1.18,.05,1.18,paving[0],true,0,'round');
+    put(x,base+.20,z,.87,.40,.87,masonry[2],true,undefined,'ring');
+    put(x,base+.40,z,.94,.13,.94,trim,true,undefined,'ring');
+    put(x,base+.10,z,.62,.045,.62,'#52696a',false,undefined,'round');
+    for (const sign of [-1,1]) put(x+sign*.40,base+.60,z,.080,1.19,.082,oak);
+    put(x,base+.68,z,.93,.079,.084,timber,false);
+    put(x,base+.54,z,.027,.29,.029,'#b19b7e',false);
+    put(x,base+1.16,z,1.04,.077,.79,oak);
+    put(x,base+1.29,z,1.12,.29,.86,'#79614d',true,undefined,'gable');
   }
 
   function stall(x,z,cloth,yaw=0,goods) {
-    const place=rotatedPlace(x,z,yaw);
+    const put=rotatedPlace(x,z,yaw);
     const base=ground(x,z);
     for (const i of [-1,1]) for (const j of [-1,1]) {
-      place(x+i*.49,base+.46,z+j*.31,.062,.92,.063,oak);
+      put(x+i*.49,base+.46,z+j*.31,.062,.92,.063,oak);
     }
-    place(x,base+.42,z+.093,1.06,.093,.51,oak);
+    put(x,base+.42,z+.093,1.06,.093,.51,oak);
     for (let i=0;i<5;i++) {
       const offset=x+(i-2)*.216;
-      place(offset,base+.94,z,.22,.28,.84,i%2 ? '#cbbb9b' : cloth,false,undefined,'gable');
-      const item=(height,w,h,d,color,shape)=>place(offset,base+height,z+.17,w,h,d,color,false,0,shape);
+      put(offset,base+.94,z,.22,.28,.84,i%2 ? '#d3c2a1' : cloth,false,undefined,'gable');
+      const item=(height,w,h,d,color,shape)=>put(offset,base+height,z+.17,w,h,d,color,false,0,shape);
       switch (goods) {
         case 'apples': item(.54,.16,.15,.16,i%2 ? '#a9bd50' : '#c9472f','round'); break;
         case 'cheese': item(.53,.19,.13,.2,'#efc166','round'); break;
@@ -300,7 +509,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
           item(.54,.14,.08,.07,'#555967');
           break;
         case 'flowers':
-          item(.55,.14,.17,.17,'#64814a','round');
+          item(.55,.14,.17,.17,'#64814a','foliage');
           item(.66,.13,.1,.13,i%2 ? '#f0ce62' : '#bb6c92','round');
           break;
         default: item(.513,.128,.10,.14,i%2 ? '#b98556' : '#858455','round');
@@ -308,42 +517,15 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
     }
   }
 
-  function fence(x,z,length,yaw) {
-    const count=Math.ceil(length/.53), dx=Math.cos(yaw), dz=Math.sin(yaw);
-    for (let i=0;i<=count;i++) {
-      const offset=length*(i/count-.5), px=x+dx*offset, pz=z+dz*offset;
-      place(px,ground(px,pz)+.17,pz,.080,.49,.082,oak);
-    }
-    for (const height of [.13,.29]) place(x,ground(x,z)+height,z,length,.063,.071,oak,true,yaw);
-  }
-
   function beds(x,z,paired=false) {
     if (!paired) greens.push([x,z,1.26,1.36]);
     const base=ground(x,z);
-    place(x,base+.052,z,.83,.15,.96,oak);
-    place(x,base+.121,z,.73,.027,.86,'#6d5641',false);
+    place(x,base+.052,z,.84,.14,.96,oak);
+    place(x,base+.118,z,.74,.027,.86,'#6a533e',false);
     for (const offset of [-.18,.18]) for (let i=0;i<4;i++) {
-      place(x+offset,base+.17,z+(i-1.5)*.212,.16,.13,.16,
-        i%2 ? '#6d8253' : '#80945d',true,undefined,'round');
+      place(x+offset,base+.17,z+(i-1.5)*.212,.17,.14,.17,
+        i%2 ? '#657d4b' : '#7b9157',true,i*.8,'foliage');
     }
-  }
-
-  function bench(x,z) {
-    const base=ground(x,z);
-    for (const offset of [-.26,.26]) place(x+offset,base+.14,z,.08,.28,.29,timber);
-    place(x,base+.29,z,.77,.081,.27,oak);
-    place(x,base+.45,z-.13,.77,.19,.075,oak);
-  }
-
-  function cart(x,z) {
-    const base=ground(x,z);
-    place(x,base+.29,z,.64,.095,.89,oak);
-    for (const side of [-1,1]) {
-      place(x+side*.30,base+.39,z,.070,.18,.89,oak);
-      place(x+side*.37,base+.23,z,.41,.41,.091,timber,true,Math.PI/2,'target');
-      place(x+side*.26,base+.27,z+.57,.064,.051,.48,oak);
-    }
-    place(x,base+.42,z-.13,.44,.22,.37,'#a0895c');
   }
 
   function outerWall() {
@@ -351,94 +533,226 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
       if (i) curtain(perimeter[i-1],[x,z],i,1.55);
       if (!i || i===perimeter.length-1) continue;
       const roofed=i%3===1, y=ground(x,z);
-      tower(x,z,1.32,2.5,y,!roofed);
-      if (roofed) {
-        place(x,y+3.26,z,1.85,1.65,1.85,'#445868',true,0,'spire');
-        place(x,y+4.1,z,.1,.22,.1,'#e1ba68');
-        place(x,y+1.79,z+.68,.38,.9,.055,banner,false);
-      }
+      tower(x,z,1.32,2.52,y,true,roofed);
+      if (roofed) place(x,y+1.82,z+.68,.36,.88,.055,banner,false);
     }
-    gatehouse(0,cityGate,1.6,3.05,banner);
-    place(0,ground(0,cityGate)+3.6,cityGate,3.57,.96,1.55,'#495969',true,0,'gable');
+    gatehouse(0,cityGate,1.6,3.05,banner,true);
   }
 
-  function belfry(x,z) {
-    const y=ground(x,z);
-    tower(x,z,1.4,3.24,y);
-    place(x,y+3.75,z,1.06,1.03,1.06,masonry[1]);
-    for (const sign of [-1,1]) {
-      place(x,y+3.8,z+sign*.54,.36,.63,.04,shade,false,0,'pane');
-      place(x+sign*.54,y+3.8,z,.04,.63,.36,shade,false,0,'pane');
-    }
-    place(x,y+4.28,z,1.35,.15,1.35,trim);
-    place(x,y+5.25,z,1.56,1.95,1.56,'#486679',true,0,'spire');
-    place(x,y+6.25,z,.13,.32,.13,'#dcac52');
-  }
+  const random=villageRandom(layout.seed^0x985ca0d5);
+  const leafPalette=leafPalettes[(layout.seed>>>0)%leafPalettes.length];
+  const dominantTile=tileRoofs[(layout.seed>>>0)%tileRoofs.length];
+  const localUrbanRoofs=[...tileRoofs,dominantTile,dominantTile,...slateRoofs];
+  const localOuterRoofs=[...tileRoofs,...shingleRoofs,...thatchRoofs.slice(0,2),...slateRoofs.slice(0,2)];
 
-  function cypress(x,z,h,lawn=true) {
+  function slenderTree(x,z,h,lawn=true) {
     if (lawn) greens.push([x,z,1.05,1.05]);
     const y=ground(x,z);
-    place(x,y+.34,z,.15,.68,.15,timber);
-    place(x,y+h*.52,z,.68,h*.65,.68,'#38543e',true,.4,'round');
-    place(x,y+h*.8,z,.55,h*.46,.55,'#577344',true,.4,'spire');
+    place(x,y+.32,z,.14,.64,.14,timber);
+    place(x,y+h*.52,z,.64,h*.54,.64,leafPalette[3],true,.4,'foliage');
+    place(x,y+h*.82,z,.48,h*.44,.48,leafPalette[1],true,1.2,'cone');
   }
 
   function grove(x,z) {
     greens.push([x,z,2.52,2.38]);
     const y=ground(x,z);
     for (const side of [-1,1]) {
-      const u=x+side*.54, v=z+side*.38;
-      if (random()<.3) {
-        cypress(u,v,1.6+random(),false);
+      const u=x+side*.52, v=z+side*.36;
+      if (random()<.28) {
+        slenderTree(u,v,1.55+random()*.85,false);
         continue;
       }
-      const h=1.14+random()*.72;
-      place(u,y+h*.45,v,.17,h*.9,.17,timber);
-      const leaf=pick(['#728e43','#527745','#9a9c45','#668348']);
-      for (const [dx,dz,dy,size] of [[-.23,.06,0,.94],[.26,-.13,.14,.93],[0,0,.48,.86]]) {
-        place(u+dx,y+h+dy,v+dz,size,.88,size,leaf,true,undefined,'round');
-      }
+      const h=1.08+random()*.64;
+      place(u,y+h*.44,v,.16,h*.88,.16,timber);
+      foliageCrown(place,u,y+h,v,.86+random()*.28,leafPalette,random()<.25);
     }
   }
 
-  // A block shares side walls, but each household has its own door and roof.
-  const random=villageRandom(layout.seed^0x985ca0d5);
-  const localRoofs=roofs.concat(Array(4).fill(roofs[layout.seed%roofs.length]));
-  const pick=list=>list[Math.floor(random()*list.length)];
-  function townhouses(x,z,width,depth,yaw,count) {
-    const draw=rotatedPlace(x,z,yaw), base=ground(x,z);
-    let left=x-width/2;
-    for (let i=0;i<count;i++) {
-      const remaining=count-i;
-      const w=(x+width/2-left)/remaining*(remaining===1 ? 1 : .9+.2*random());
-      const cx=left+w/2, d=depth*(.84+.16*random()), front=z+d/2;
-      left+=w;
-      const h=.60+random()*.28, eave=base+h, roof=pick(localRoofs);
-      const gable=random()<.46, r=(gable ? .37 : .26)+random()*.15;
-      draw(cx,base+.04,z,w,.16,d+.03,masonry[2]);
-      draw(cx,base+h/2+.05,z,w,h-.1,d,pick(facades));
-      draw(cx,eave-.035,z,w,.07,d+.055,timber,false);
-      if (gable) {
-        draw(cx,eave+r/2,z,d+.16,r,w,roof,true,Math.PI/2,'gable');
-        draw(cx,eave+.12,front+.085,.13,.14,.026,shade,false,0,'pane');
-      } else {
-        draw(cx,eave+r/2,z,w,r,d+.16,roof,true,0,'gable');
-        draw(cx,eave+r,z,w,.048,.067,roof);
-      }
-      for (const sign of [-1,1]) {
-        draw(cx+sign*(w/2-.03),base+h/2,front+.012,.06,h,.045,timber,false);
-        draw(cx+sign*w*.23,eave-.22,z-d/2-.02,.13,.19,.05,shade,false);
-        if (sign<0 ? i===0 : i===count-1) {
-          draw(cx+sign*w/2,eave-.28,z,.04,.22,.15,timber,false);
-        }
-      }
-      draw(cx-.13,base+.29,front+.025,.29,.49,.06,timber,false);
-      draw(cx+.18,base+.41,front+.036,.14,.18,.05,shade,false,0,'pane');
-      if (random()<.34) {
-        draw(cx+w*.23,eave+r,z-.11,.14,.46,.16,masonry[2]);
-        draw(cx+w*.23,eave+r+.23,z-.11,.18,.07,.2,trim);
-      }
+  function yardProp(x,z,yaw=0) {
+    const put=rotatedPlace(x,z,yaw);
+    const y=ground(x,z);
+    const roll=random();
+    if (roll<.32) {
+      // Stacked medieval firewood rack under a tiny lean-to or open pile.
+      for (let i=0;i<3;i++) put(x,y+.08+i*.09,z+(i%2-.5)*.05,.62,.1,.32,i%2 ? oak : darkOak,true,0,'round');
+      put(x-.32,y+.22,z,.06,.44,.06,timber);
+      put(x+.32,y+.22,z,.06,.44,.06,timber);
+    } else if (roll<.62) {
+      // Golden thatched hayrick / medieval haystack on timber base.
+      put(x,y+.05,z,.76,.1,.76,oak,true,0,'round');
+      put(x,y+.36,z,.72,.58,.72,'#c6a158',true,0,'dome');
+      put(x,y+.5,z,.06,.75,.06,timber,false);
+    } else if (roll<.84) {
+      // Low dry-stone backyard garden wall + leafy bush.
+      put(x,y+.18,z,.95,.36,.2,masonry[2],true);
+      put(x,y+.38,z,.98,.06,.24,trim,true);
+      put(x+.18,y+.28,z-.28,.44,.4,.44,leafPalette[1],true,.6,'foliage');
+    } else {
+      // Medieval stone wayside cross / village shrine.
+      put(x,y+.09,z,.54,.18,.54,masonry[2],true);
+      put(x,y+.22,z,.34,.12,.34,trim,true);
+      put(x,y+.54,z,.12,.56,.12,masonry[0],true);
+      put(x,y+.66,z,.36,.09,.1,masonry[0],true);
     }
+  }
+
+  function annexWing(put,x,z,w,d,bottom,h,rH,walls,roof,shape='hip',roofYaw=0,stoneBase=false) {
+    put(x,bottom-.08,z,w+.06,.24,d+.06,masonry[2],true,0);
+    put(x,bottom+h/2,z,w,h,d,stoneBase ? masonry[0] : walls,true,0);
+    put(x,bottom+h-.03,z,w+.04,.065,d+.04,timber,false,0);
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      put(x+sx*(w*.46),bottom+h/2,z+sz*(d*.46),.052,h,.052,timber,false,0);
+    }
+    const rw=Math.abs(roofYaw)>.5 && Math.abs(roofYaw)<2.5 ? d+.12 : w+.12;
+    const rd=Math.abs(roofYaw)>.5 && Math.abs(roofYaw)<2.5 ? w+.12 : d+.12;
+    put(x,bottom+h+rH/2,z,rw,rH,rd,roof,true,roofYaw,shape);
+    put(x,bottom+h*.56,z+d/2+.02,.14,.14,.025,shade,false,0,'pane');
+  }
+
+  function residence(home) {
+    // Style depends on the original house, never its position in a
+    // shortened array. Adjacent roofs stay identical after construction.
+    const {style,box,outer,attached}=home;
+    const prev=place;
+    place=(x,y,z,w,h,d,color,snow,angle,shape)=>emit(x,y,z,w,h,d,color,snow,angle,shape,home);
+    const fullW=2*box.w, fullD=2*box.d;
+    const bw=attached ? Math.max(.56,fullW-.02) : Math.max(.52,fullW-.1);
+    const bd=Math.max(.48,fullD-.12);
+    const put=rotatedPlace(home.x,home.depth,home.yaw);
+    const base=ground(home.x,home.depth), bottom=base+.12;
+
+    if (level===1) {
+      // Level 1 (Camp): low rustic timber-and-thatch pioneer huts & camp shelters.
+      const thatchColor=thatchRoofs[style%thatchRoofs.length];
+      house('cottage',{...home,width:bw,length:bd,
+        wallHeight:.42+(style%4)*.035,roofHeight:.36+(style%3)*.04,
+        roof:thatchColor,plaster:facades[(style>>5)%3],thatch:true});
+      place=prev;
+      return;
+    }
+
+    const pickRoof=(isThatch,shift=0)=>{
+      const pool=isThatch ? thatchRoofs
+        : level===3 ? [...shingleRoofs,...tileRoofs.slice(0,2)]
+        : outer ? localOuterRoofs : localUrbanRoofs;
+      return pool[((style>>2)+shift)%pool.length];
+    };
+    const walls=facades[(style>>5)%facades.length];
+    const altWalls=facades[((style>>5)+2)%facades.length];
+    const flip=(style>>8)%2 ? 1 : -1;
+    const isOuterRural=outer && Math.hypot(home.x,home.depth)>15.5;
+    const mode=style%10;
+
+    // 1. Grand Courtyard Burgher House with attached round stone stair turret (Tourelle d'escalier).
+    if (level>=4 && fullW>=1.06 && fullD>=.94 && mode<3) {
+      const mainD=bd*.66, wingD=bd-mainD;
+      const frontZ=home.depth+bd/2-mainD/2;
+      const rearZ=home.depth-bd/2+wingD/2;
+      const roof=pickRoof(false);
+      const h=.82+(style%4)*.045, rH=.42+((style>>3)%3)*.04;
+      const [fx,fz]=lotPosition(home,0,frontZ-home.depth);
+      house('cottage',{...home,x:fx,depth:fz,width:bw,length:mainD,wallHeight:h,roofHeight:rH,
+        roof,plaster:walls,jetty:true,stoneLower:true,chimneySide:flip,dormer:bw>=.82});
+      // Attached round stone stair turret in the rear corner + rear courtyard wing.
+      const tx=home.x+flip*(bw*.31), tz=rearZ+.04, th=h+rH*.58;
+      put(tx,bottom+th/2,tz,.42,th,.42,masonry[0],true,0,'round');
+      put(tx,bottom+th+.02,tz,.48,.07,.48,trim,true,0,'round');
+      put(tx,bottom+th+.28,tz,.56,.46,.56,'#475866',true,0,'cone');
+      put(tx,bottom+th-.22,tz+.21,.09,.16,.03,shade,false,0,'pane');
+      annexWing(put,home.x-flip*(bw*.22),rearZ,bw*.48,Math.max(.32,wingD+.04),bottom,h*.62,.24,altWalls,pickRoof(false,1),'hip',0,true);
+      place=prev;
+      return;
+    }
+
+    // 2. Split-Level Double Burgage (Maison jumelée: two joined volumes of different height & color).
+    if (level>=3 && fullW>=1.04 && mode>=3 && mode<6) {
+      const wA=bw*.56, wB=bw-wA+.02;
+      const xA=home.x-flip*(bw/2-wA/2), xB=home.x+flip*(bw/2-wB/2);
+      const hA=.72+(style%4)*.05, hB=.52+((style>>2)%3)*.04;
+      const rA=.42+((style>>3)%3)*.03, rB=.30+((style>>4)%3)*.03;
+      const roofA=pickRoof(level===2), roofB=pickRoof(level===2,2);
+      const [ax,az]=lotPosition(home,xA-home.x,0);
+      house('cottage',{...home,x:ax,depth:az,width:wA,length:bd,wallHeight:hA,roofHeight:rA,
+        roof:roofA,plaster:walls,jetty:level>=4,gableFront:(style>>9)%2===0,chimneySide:-flip});
+      // Second joined sub-house with its own lower hipped roof, door & color.
+      const subD=bd*.86, subZ=home.depth+(bd-subD)/2;
+      annexWing(put,xB,subZ,wB,subD,bottom,hB,rB,altWalls,roofB,'hip',0,level>=4 && (style>>10)%2===0);
+      put(xB,bottom+.21,subZ+subD/2+.02,.18,.38,.05,oak,false);
+      place=prev;
+      return;
+    }
+
+    // 3. L-Shaped Cross-Wing Artisan Compound (main front hall + perpendicular rear cross-wing).
+    if (level>=2 && fullW>=.96 && fullD>=.86 && mode>=6 && mode<9) {
+      const frontD=bd*.58, wingD=bd-frontD+.04;
+      const frontZ=home.depth+bd/2-frontD/2;
+      const rearZ=home.depth-bd/2+wingD/2;
+      const isThatch=level===2 || (isOuterRural && (style>>9)%2===0);
+      const roof=pickRoof(isThatch);
+      const h=.64+(style%4)*.05, rH=.38+((style>>3)%3)*.04;
+      const [fx,fz]=lotPosition(home,0,frontZ-home.depth);
+      house('cottage',{...home,x:fx,depth:fz,width:bw,length:frontD,wallHeight:h,roofHeight:rH,
+        roof,plaster:walls,jetty:level>=4 && (style>>10)%2===0,thatch:isThatch,chimneySide:-flip});
+      // Perpendicular rear cross-wing forming an L-shaped private work yard.
+      const wingW=bw*.48, wx=home.x+flip*(bw/2-wingW/2);
+      annexWing(put,wx,rearZ,wingW,Math.max(.34,wingD),bottom,h*.82,.3,altWalls,roof,'hip',Math.PI/2,false);
+      // Courtyard firewood stack tucked inside the open corner of the L.
+      put(home.x-flip*(bw*.24),bottom+.1,rearZ,.28,.18,.22,oak,true,0,'round');
+      place=prev;
+      return;
+    }
+
+    // 4. Tall Narrow Deep Burgage Townhouse + Rear Kitchen Extension (pignon sur rue + burgage tail).
+    if (level>=3 && fullW<.94 && fullD>=.94) {
+      const frontD=bd*.68, tailD=bd-frontD+.03;
+      const frontZ=home.depth+bd/2-frontD/2;
+      const rearZ=home.depth-bd/2+tailD/2;
+      const roof=pickRoof(false);
+      const h=.78+(style%5)*.045, rH=.46+((style>>3)%3)*.04;
+      const [fx,fz]=lotPosition(home,0,frontZ-home.depth);
+      house('cottage',{...home,x:fx,depth:fz,width:bw,length:frontD,wallHeight:h,roofHeight:rH,
+        roof,plaster:walls,jetty:true,gableFront:true,stoneLower:level>=4 && (style>>7)%2===0,chimneySide:flip});
+      annexWing(put,home.x,rearZ,bw*.84,Math.max(.3,tailD),bottom,h*.54,.24,altWalls,pickRoof(false,1),'lean',Math.PI,false);
+      place=prev;
+      return;
+    }
+
+    // 5. Broad Rural Longhouse with Side Lean-To Woodshed (Longère).
+    if (fullW>=1.02 && fullD<.9) {
+      const mainW=bw*.74, shedW=bw-mainW+.02;
+      const mainX=home.x-flip*(bw/2-mainW/2), shedX=home.x+flip*(bw/2-shedW/2);
+      const isThatch=level<=3 || isOuterRural;
+      const roof=pickRoof(isThatch);
+      const h=.52+(style%4)*.04, rH=.38+((style>>3)%3)*.035;
+      const [mx,mz]=lotPosition(home,mainX-home.x,0);
+      house('cottage',{...home,x:mx,depth:mz,width:mainW,length:bd,wallHeight:h,roofHeight:rH,
+        roof,plaster:walls,thatch:isThatch,chimneySide:-flip});
+      put(shedX,bottom+h*.34,home.depth,shedW,h*.64,bd*.84,darkOak,true);
+      put(shedX,bottom+h*.66+.1,home.depth,shedW+.08,.22,bd*.9,roof,true,flip>0 ? -Math.PI/2 : Math.PI/2,'lean');
+      place=prev;
+      return;
+    }
+
+    // 6 & 7. Classic Attached Half-Timbered Rowhouse (Colombage) or Humble Peasant Cottage.
+    const small=fullW<.78 && fullD<.82;
+    const archetype=level===2 || small ? 2
+      : level===3 ? [2,1,0,2,0][style%5]
+      : isOuterRural ? [2,1,0,4,2][style%5]
+      : [0,1,4,0,2][style%5];
+    const isThatch=level===2 || (level===3 && archetype===2) || (outer && archetype===2 && (style>>9)%2===0);
+    const roof=pickRoof(isThatch);
+    const gableFront=archetype===1;
+    const jetty=(archetype===0 || archetype===4) && level>=3 && !small;
+    const stoneLower=archetype===4 && level>=4;
+    const chimneySide=level>=2 && (!small || (style>>10)%2===0) ? flip : 0;
+    const dormer=archetype===4 && level>=4 && bw>=.76;
+    const baseH=small ? .44 : archetype===2 ? .50 : archetype===0 || archetype===4 ? .72 : .62;
+    const wallHeight=baseH+(style%5)*.045+(level>=4 && !outer ? .05 : 0);
+    const roofHeight=(gableFront ? .44 : .36)+((style>>3)%4)*.04;
+
+    house('cottage',{...home,width:bw,length:bd,wallHeight,roofHeight,roof,plaster:walls,
+      jetty,stoneLower,gableFront,thatch:isThatch,chimneySide,dormer});
+    place=prev;
   }
 
   function wardVenue(id,lot) {
@@ -448,9 +762,9 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
       const [px,pz]=lotPosition(lot,dx,dz);
       place(px,base+y,pz,w,h,d,color,snowy,yaw,shape);
     }
-    function shop(roof,h=1.05,w=1.94,walls='#dec9a5') {
+    function shop(roof,h=1.06,w=1.94,walls='#dcc8a5',extra={}) {
       const [cx,cz]=lotPosition(lot,0,-.46);
-      house(id,{x:cx,depth:cz,width:w,length:1.2,yaw,roof,plaster:walls,wallHeight:h,roofHeight:.51});
+      house(id,{x:cx,depth:cz,width:w,length:1.2,yaw,roof,plaster:walls,wallHeight:h,roofHeight:.54,...extra});
     }
     function seat(dx,dz) {
       for (const side of [-1,1]) part(dx+side*.26,.13,dz,.08,.26,.25,timber);
@@ -466,13 +780,9 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
       }
     }
     function tree(dx,dz,size,fruit=false) {
-      part(dx,.51,dz,.18,1.02,.18,timber);
-      for (const [a,b,y,leaf] of [[-.26,.04,1,'#597b45'],[.25,-.08,1.13,'#769349'],[0,0,1.47,'#88a655']]) {
-        part(dx+a*size,y*size,dz+b,.8*size,.68*size,.8*size,leaf,'round');
-      }
-      if (fruit) for (const [a,b] of [[-.35,.34],[.19,.28],[.39,-.32],[-.2,-.28]]) {
-        part(dx+a,1.18,dz+b,.12,.14,.12,'#ba4730','round');
-      }
+      part(dx,.5*size,dz,.18*size,1.0*size,.18*size,timber);
+      const put=(px,py,pz,w,h,d,color,snow,angle,shape)=>part(px,py,pz,w,h,d,color,shape,snow);
+      foliageCrown(put,dx,1.06*size,dz,.95*size,leafPalette,fruit);
     }
     function clothesline(dx,color) {
       for (const dz of [.32,1.1]) part(dx,.53,dz,.055,1.06,.055,oak);
@@ -484,14 +794,12 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
 
     if (id==='green' || id==='orchard') {
       greens.push([x,z,2.46,2.43,yaw]);
-      part(0,.01,0,2.46,.045,2.43,'#819356');
+      if (level<5) part(0,.01,0,2.46,.045,2.43,'#7e9154');
     }
     part(0,.025,.81,.56,.05,1.02,trim);
     switch (id) {
       case 'inn':
-        shop('#954331',1.54,2.19);
-        part(0,1.02,.19,2.16,.11,.14,timber);
-        for (const dx of [-.65,0,.65]) part(dx,1.3,.22,.24,.31,.06,'#efbd65','pane',false);
+        shop('#954331',1.52,2.2,'#decba7',{jetty:true,stoneLower:true,chimneySide:-1});
         for (const dz of [.42,.97]) seat(.72,dz);
         part(.72,.37,.69,.88,.11,.3,oak);
         for (const dx of [-.92,-.53]) {
@@ -500,7 +808,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         }
         break;
       case 'granary':
-        shop('#aa7442',1.17,2.24,'#ad8151');
+        shop('#aa7442',1.18,2.24,'#b48a5c',{stoneLower:true});
         part(0,.55,.2,.77,.91,.08,timber);
         for (const dx of [-.85,-.56,.56,.85]) {
           part(dx,.26,.65,.29,.49,.39,'#d7b879','round');
@@ -509,13 +817,14 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         for (const y of [.35,.77]) part(0,y,.25,.78,.08,.05,oak);
         break;
       case 'bakery':
-        shop('#bf5c37');
-        counter('#bb5231');
+        shop('#b95836',1.06,1.96,'#decba7',{chimneySide:-1});
+        counter('#b54f30');
         for (const dx of [.52,.75,.98]) part(dx,.5,.61,.18,.15,.32,'#efb957','round',false);
-        part(-.77,.36,.63,.77,.72,.72,'#a86348','round');
-        part(-.77,.75,.63,.59,.19,.56,'#c27d52','round');
-        part(-.77,.32,.99,.43,.33,.06,shade);
-        part(-.77,.26,1.03,.33,.13,.04,'#ff9945',undefined,false);
+        // Domed medieval brick bake-oven.
+        part(-.77,.28,.63,.78,.56,.74,'#a86348','round');
+        part(-.77,.72,.63,.76,.4,.74,'#b9734f','dome');
+        part(-.77,.32,.99,.42,.32,.06,shade);
+        part(-.77,.26,1.03,.32,.13,.04,'#ff9945',undefined,false);
         break;
       case 'green':
         tree(0,-.48,1.35);
@@ -526,7 +835,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         break;
       case 'washhouse':
         for (const dx of [-.92,.92]) for (const dz of [-.95,.06]) part(dx,.55,dz,.09,1.1,.09,oak);
-        part(0,1.27,-.45,2.32,.48,1.46,'#597587','gable');
+        part(0,1.27,-.45,2.32,.48,1.46,'#567080','gable');
         for (const dx of [-.54,.54]) {
           part(dx,.24,-.43,.95,.48,.92,masonry[0],'ring');
           part(dx,.36,-.43,.74,.05,.72,'#5993a3','round',false);
@@ -535,7 +844,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         seat(-.73,.62);
         break;
       case 'doctor':
-        shop('#397268',1.18);
+        shop('#3d6f66',1.2,1.96,'#e1d2b6',{jetty:true});
         seat(-.77,.61);
         part(.83,.69,.69,.085,1.38,.085,timber);
         part(.83,1.19,.72,.66,.65,.09,'#f6ead3');
@@ -543,22 +852,22 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         part(.83,1.19,.78,.14,.44,.04,'#31715d');
         break;
       case 'apothecary':
-        shop('#526744');
+        shop('#516645',1.06,1.94,'#d9c5a2',{gableFront:true});
         counter('#5b875a');
         greens.push([...lotPosition(lot,-.75,.66),1.02,1.05,yaw]);
         for (const dx of [.53,.75,.97]) part(dx,.55,.6,.17,.26,.17,'#528a7c','round');
         part(-.75,.12,.66,.78,.24,.8,oak);
         for (const dx of [-.96,-.73,-.5]) for (const dz of [.4,.65,.9]) {
-          part(dx,.32,dz,.2,.26,.22,'#70894a','round');
+          part(dx,.32,dz,.22,.26,.22,'#6b8549','foliage');
           part(dx,.47,dz,.13,.14,.12,dz===.65 ? '#fff1bb' : '#aa86bf','round');
         }
         break;
       case 'school':
-        shop('#55677d',1.11,2.2);
+        shop('#516378',1.12,2.2,'#dcc8a5',{stoneLower:true});
         part(0,1.86,-.46,.59,.62,.59,oak);
         part(0,1.95,-.15,.42,.38,.04,shade);
         part(0,1.91,-.1,.24,.22,.17,'#dca55b','round');
-        part(0,2.39,-.46,.82,.59,.82,'#425c72','spire');
+        part(0,2.42,-.46,.82,.64,.82,'#425a70','cone');
         for (const dx of [-.77,.77]) seat(dx,.65);
         break;
       case 'orchard':
@@ -569,7 +878,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         for (const dx of [.53,.75,.97]) part(dx,.36,.65,.2,.15,.23,'#c1492a','round');
         break;
       case 'smithy':
-        shop('#485262',1,2.07,'#948876');
+        shop('#485260',1.02,2.08,'#9c907d',{stoneLower:true,chimneySide:-1});
         part(-.8,.29,.64,.7,.58,.68,mortar);
         part(-.8,.6,.64,.58,.06,.52,'#f78835',undefined,false);
         part(.68,.21,.6,.43,.42,.41,timber);
@@ -577,7 +886,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         part(.68,.64,.6,.64,.1,.28,'#363e42');
         break;
       case 'weaver':
-        shop('#8e5147',1.17);
+        shop('#8c4f45',1.18,1.96,'#decba8',{jetty:true});
         clothesline(-.86,'#327e96');
         counter('#974e75');
         for (const [i,color] of ['#337e99','#c88a44','#9a506d'].entries()) {
@@ -585,9 +894,10 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
         }
         break;
       case 'pottery':
-        shop('#a05d3b',.94);
-        part(-.76,.49,.64,.79,.98,.79,'#a45939','round');
-        part(-.76,1.04,.64,.59,.21,.59,'#bf7849','ring');
+        shop('#9e5a39',.96,1.94,'#d2ba95',{chimneySide:-1});
+        // Domed medieval pottery kiln.
+        part(-.76,.38,.64,.79,.76,.79,'#a45939','round');
+        part(-.76,.96,.64,.78,.42,.78,'#bb7246','dome');
         part(-.76,.31,1,.39,.39,.11,shade);
         for (const dx of [.59,1]) for (const dz of [.47,.91]) {
           part(dx,.2,dz,.33,.36,.33,'#bd704e','round');
@@ -600,101 +910,70 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
   function outerWards() {
     outerWall();
     const {occupied,vacant}=villagePlots(layout);
+    const built=Object.entries(locations).map(([id,pose])=>buildingBox(id,pose,.08));
     for (const {from,to,width,paved} of streets) pave(from,to,width,paved ? cobbles : paving);
     pave([0,cityGate],[.7,22.2],1.85,dirt,1.15);
 
-    for (const [id,lot] of Object.entries({...lots,...homes})) {
-      const {x,depth:z,width,length,yaw}=lot;
-      if (homes[id]) {
-        const [cx,cz]=lotPosition(lot,0,-.24);
-        house('cottage',{x:cx,depth:cz,yaw,width:1.26,length:.86,wallHeight:.69,
-          roofHeight:.43,roof:pick(localRoofs)});
-      } else if (wardWells.includes(id)) well(x,z,yaw);
-      else if (wardStalls[id]) stall(x,z,lot.cloth,yaw,lot.goods);
-      else {
-        wardVenue(id,lot);
-        const side=id==='green' ? 1 : -1;
-        torch(...lotPosition(lot,side*(width/2-.1),length/2-.09));
-      }
+    for (const [id,lot] of Object.entries(lots)) {
+      if (locations.well && wardWells.includes(id)) well(lot.x,lot.depth,lot.yaw);
+      if (locations.market && wardStalls[id]) stall(lot.x,lot.depth,lot.cloth,lot.yaw,lot.goods);
     }
-
-    // Leave room for gardens and small groves before filling the blocks.
-    // The bells are spaced across districts and visible over the rooftops.
-    const bells=[];
-    for (let i=0;i<600 && bells.length<3;i++) {
-      const x=(random()-.5)*40, z=(random()-.5)*31;
-      const site=plot(x,z,1.9,1.9);
-      if (!vacant(site) || bells.some(([a,b])=>Math.hypot(x-a,z-b)<13)) continue;
-      occupied.push(site);
-      bells.push([x,z]);
-      belfry(x,z);
-    }
-    // Grow larger gardens around the green and orchard, then scatter
-    // smaller plots in the surrounding alleys.
-    const gardens=4+Math.floor(random()*8);
-    for (let i=0;i<gardens;i++) {
-      const anchor=[lots.orchard,lots.green][i];
-      const x=anchor?.x??(random()-.5)*39, z=anchor?.depth??(random()-.5)*30;
-      for (let j=0;j<36;j++) {
-        const u=x+random()*8-4, v=z+random()*8-4;
-        const large=j<22, site=large ? plot(u,v,2.65,2.5) : plot(u,v,1.27,1.37);
-        if (!vacant(site)) continue;
-        occupied.push(site);
-        if (large) grove(u,v);
-        else if (random()<.48) beds(u,v);
-        else cypress(u,v,1.25+random()*1.8);
-      }
-    }
-    // Fit connected blocks first, then tuck individual houses into irregular gaps.
-    const blocks=[];
-    const attempts=6200+Math.floor(random()*8500);
-    for (let attempt=0;attempt<attempts;attempt++) {
-      const road=pick(streets), t=random(), side=random()<.5 ? 1 : -1;
-      const count=attempt<attempts*.17 ? pick([2,3,3,4]) : attempt<attempts*.38 ? 2 : 1;
-      const width=count*(.74+random()*.42), depth=.69+random()*.46;
-      const offset=side*((road.width+depth)/2+.13+random()**2*5.25);
-      const x=road.from[0]+t*road.dx-road.dz*offset/road.length;
-      const z=road.from[1]+t*road.dz+road.dx*offset/road.length;
-      const yaw=road.angle+(side>0 ? Math.PI : 0)+(random()-.5)*(count>1 ? .48 : .95);
-      const site=plot(x,z,width+.04,depth+.19,yaw);
-      if (!vacant(site)) continue;
-      occupied.push(site);
-      blocks.push({x,z,width,depth,yaw});
-      townhouses(x,z,width,depth,yaw,count);
-    }
-    // Extend existing blocks at the ends and across their backyards before planting trees.
-    for (const {x,z,width,depth,yaw} of blocks) {
-      const c=Math.cos(yaw), s=Math.sin(yaw);
-      for (const sign of [-1,1]) {
-        const along=sign*(width/2+.43), back=depth/2+.56;
-        for (const [dx,dz,angle] of [[along,0,yaw],[sign*(width/2-.38),-back,yaw+Math.PI]]) {
-          const cx=x+c*dx-s*dz, cz=z+s*dx+c*dz;
-          const site=plot(cx,cz,.8,.86,angle);
-          if (!vacant(site)) continue;
-          occupied.push(site);
-          townhouses(cx,cz,.76,.68,angle,1);
-        }
-      }
-    }
+    // Gardens, orchards, hayricks and backyard walls remain in their seeded
+    // gaps inside each city block. A new roof clears only what sits beneath it.
     for (let i=0;i<1400;i++) {
       const x=(random()-.5)*46, z=(random()-.5)*34;
-      const site=plot(x,z,1.08,1.1);
+      const large=i<140, site=large ? plot(x,z,2.65,2.5) : plot(x,z,1.27,1.37);
       if (!vacant(site)) continue;
-      const garden=plot(x,z,1.27,1.37);
-      if (random()<.35 && vacant(garden)) {
-        occupied.push(garden);
-        beds(x,z);
-      } else {
-        occupied.push(site);
-        cypress(x,z,1.18+random()*1.63);
+      occupied.push(site);
+      const prev=place, count=greens.length;
+      const covered=built.some(box=>overlaps(site,box));
+      if (covered) place=()=>{};
+      if (large) grove(x,z);
+      else {
+        const roll=random();
+        if (roll<.34) beds(x,z);
+        else if (roll<.66) slenderTree(x,z,1.2+random()*1.45);
+        else yardProp(x,z,random()*Math.PI*2);
       }
+      if (covered) greens.length=count;
+      place=prev;
+    }
+  }
+
+  function innerYards() {
+    // Organic medieval greenery, garden beds, fruit trees, firewood and yard walls
+    // behind inner village houses so the core feels lived-in instead of bare ground.
+    if (level<2) return;
+    const taken=[...layout.infrastructure];
+    for (const home of layout.houses) if (!home.outer) taken.push(plot(home.x,home.depth,home.box.w*2+.16,home.box.d*2+.16,home.yaw));
+    const built=Object.entries(locations).map(([id,pose])=>buildingBox(id,pose,.12));
+    for (let i=0;i<180;i++) {
+      const x=(random()-.5)*15.4, z=-1.1+(random()-.5)*13.6;
+      if (!pointInPolygon(innerWall,x,z) || polygonEdgeDistance(innerWall,x,z)<.88) continue;
+      if (Math.hypot(x,z-4.3)<1.45) continue;
+      const site=plot(x,z,1.12,1.12);
+      if (taken.some(other=>overlaps(site,other))) continue;
+      taken.push(site);
+      const prev=place, count=greens.length;
+      const covered=built.some(box=>overlaps(site,box));
+      if (covered) place=()=>{};
+      const roll=random();
+      if (roll<.32) beds(x,z);
+      else if (roll<.56) {
+        const y=ground(x,z), h=.95+random()*.45;
+        place(x,y+h*.44,z,.14,h*.88,.14,timber);
+        foliageCrown(place,x,y+h,z,.72+random()*.22,leafPalette,random()<.35);
+      } else if (roll<.74) slenderTree(x,z,1.1+random()*.8);
+      else yardProp(x,z,random()*Math.PI*2);
+      if (covered) greens.length=count;
+      place=prev;
     }
   }
 
   function tent(id,{x,depth:z,width:w,length:d,height,yaw}) {
     const put=rotatedPlace(x,z,yaw);
     const y=ground(x,z), h=height-.22, front=z+d/2;
-    const canvas=id==='castle' ? '#f2d89e' : '#dbb47c';
+    const canvas=id==='castle' ? '#f0d79d' : '#dab47c';
     const band={castle:banner,archery:'#ad6042',barracks:'#517789',stables:'#976445'}[id]??'#87674b';
     // The wedge runs front to back. Reinforced canvas bands wrap both slopes.
     put(x,y+h/2,z,d,h,w,canvas,true,Math.PI/2,'gable');
@@ -732,141 +1011,121 @@ export function buildVillageArchitecture(emit,ground,banner,layout) {
     torches.push({...campfire,campfire:true});
   }
 
-  function settlement() {
-    if (level<=2) hearth();
-    for (const id of Object.keys(villageBuildings)) {
-      const building=plots[id];
-      if (!building) continue;
-      if (level===1 || level===2 && (id==='workshop' || id==='research')) tent(id,building);
-      else house(id,building);
+  function building(id,pose) {
+    const {x,depth:z,yaw}=pose;
+    const site={...models[id],...pose};
+    if (level===1 || level===2 && ['workshop','research'].includes(id)) {
+      tent(id,site);
+      return;
     }
-    if (level===1) {
-      for (const [x,z] of [[-2.61,-3.96],[-3.14,-4.58],[2.67,-4.4],[4.32,1.84],[-4.34,2.35]]) {
-        cypress(x,z,1.7+random()*1.7,false);
+    if (id==='castle' && level>=4 || id==='chapel') {
+      const castle=id==='castle';
+      const source=castle ? villageBuildings.castle : villagePoints.chapel;
+      const scale=castle ? keepScale : 1, base=ground(x,z);
+      const draw=rotatedPlace(x,z,yaw);
+      // These landmarks are assemblies of towers and terraces. Transform
+      // every part around a single ground pivot, including the front steps.
+      const prev=place, floor=ground;
+      ground=()=>0;
+      place=(u,y,v,w,h,d,color,snow,angle,shape)=>draw(x+(u-source.x)*scale,base+y*scale,
+        z+(v-source.depth+(castle ? 0 : .95))*scale,w*scale,h*scale,d*scale,color,snow,angle,shape);
+      if (castle) keep();
+      else church();
+      place=prev;
+      ground=floor;
+    } else if (villageBuildings[id]) {
+      const extras={
+        thatch:level===2,
+        jetty:level>=3 && (id==='castle' || id==='barracks'),
+        stoneLower:level>=3 && (id==='castle' || id==='workshop' || id==='barracks'),
+        chimneySide:id==='workshop' || id==='archery' ? 1 : id==='castle' && level===3 ? -1 : 0
+      };
+      house(id,{...site,...extras});
+      const draw=rotatedPlace(x,z,yaw), base=ground(x,z);
+      if (id==='castle' && level===2) {
+        // Saxon/Norman longhouse ridge smoke-louvre & timber porch.
+        draw(x,base+2.05,z,.68,.38,.56,'#8d6c3d',true,0,'hip');
+        draw(x,base+.78,z+site.length/2+.16,.84,.22,.36,'#b38b49',true,0,'lean');
       }
-      return;
+      if (id==='castle' && level===3) {
+        // Medieval guildhall belfry turret with conical slate spire & covered porch.
+        draw(x,base+2.56,z,.96,1.1,.96,oak);
+        draw(x,base+2.88,z+.49,.72,.22,.04,shade,false,0,'pane');
+        draw(x,base+3.52,z,1.34,.96,1.34,site.roof,true,0,'cone');
+        draw(x,base+4.06,z,.07,.28,.07,'#e1ba64');
+        draw(x,base+.92,z+site.length/2+.18,.96,.24,.42,site.roof,true,0,'lean');
+      }
+      if (id==='archery') {
+        const front=z+site.length/2+.14;
+        draw(x-.56,base+.52,front,.34,.34,.08,'#e6c087',true,0,'target');
+        draw(x-.56,base+.52,front+.05,.18,.18,.036,'#905944',false,0,'target');
+        // Wooden tripod legs behind the archery target.
+        for (const s of [-1,1]) draw(x-.56+s*.12,base+.22,front-.04,.045,.44,.045,timber,false,[s*.24,.97,0]);
+      }
+    } else if (id==='market') stall(x,z,'#9b6150',yaw);
+    else if (id==='well') well(x,z,yaw);
+    else if (id==='gardens') {
+      greens.push([x,z,1.95,1.45,yaw]);
+      const prev=place;
+      place=rotatedPlace(x,z,yaw);
+      for (const side of [-1,1]) beds(x+side*.45,z-side*.13,true);
+      place=prev;
+    } else if (wardPoints[id]) {
+      const prev=place, floor=ground, base=ground(x,z);
+      ground=()=>base;
+      place=(u,y,v,w,h,d,...rest)=>prev(x+(u-x)*shopScale,base+(y-base)*shopScale,
+        z+(v-z)*shopScale,w*shopScale,h*shopScale,d*shopScale,...rest);
+      const start=greens.length;
+      wardVenue(id,site);
+      place=prev;
+      ground=floor;
+      for (let i=start;i<greens.length;i++) {
+        const [u,v,w,d]=greens[i];
+        greens[i]=[x+(u-x)*shopScale,z+(v-z)*shopScale,w*shopScale,d*shopScale,yaw];
+      }
+      torch(...lotPosition(pose,id==='green' ? .95 : -.95,.94));
     }
-    well(villagePoints.well.x,villagePoints.well.depth);
-    pave([-5.1,-3],[5.1,-3],.65,dirt);
-    pave([0,-3],[0,3.8],.72,dirt);
-    pave([0,.31],[5.9,.37],.62,dirt);
-    pave([0,2.64],[5.52,3.21],.67,dirt);
-    fence(5.58,-3.46,1.26,0);
-    fence(6.23,-3.99,1.17,Math.PI/2);
-    cart(5.92,-3.04);
-    if (level===2) {
-      for (const x of [-2,2]) cypress(x,3.44,2,false);
-      return;
-    }
-
-    // A timber lookout rises over the hall before the stone keep is built.
-    const hall=plots.castle, z=hall.depth, y=ground(0,z);
-    place(0,y+2.55,z,1.02,1.12,.97,oak);
-    place(0,y+2.87,z+.49,.76,.22,.04,shade,false,0,'pane');
-    place(0,y+3.45,z,1.33,.81,1.24,hall.roof,true,0,'spire');
-    place(0,y+3.92,z,.07,.29,.07,'#e1ba64');
-    pave([0,2.64],[-5.25,3.04],.79,dirt);
-    pave([-5.15,.2],[0,.31],.59,dirt);
-    church();
-    for (const cottage of villageCottages.slice(0,6)) house('cottage',cottage);
-    stall(villagePoints.market.x,villagePoints.market.depth,'#9b6150');
-    const {x,depth}=villagePoints.gardens;
-    for (const side of [-1,1]) {
-      beds(x+side*.45,depth-side*.13,true);
-      fence(side*3.65,5.51,3.74,0);
-      torch(side*1.35,-3.7);
-      torch(side*.94,4.23);
-      cypress(side*6.86,-1.25,2.37,false);
-    }
-    torch(-3.13,.71);
-    bench(-3.76,1.24);
   }
 
+  if (previewId) {
+    building(previewId,{x:0,depth:0,yaw:0});
+    return;
+  }
+  if (level<=2) hearth();
   if (level===5) outerWards();
-  const firstGreen=greens.length, firstTorch=torches.length;
-  if (hand<0) {
-    place=(x,y,z,w,h,d,color,snowy,angle,shape)=>{
-      const yaw=Array.isArray(angle) ? [-angle[0],angle[1],angle[2]] : -(angle??0);
-      emit(-x,y,z,w,h,d,color,snowy,yaw,shape);
+  if (level>=4) {
+    innerWall.slice(0,-1).forEach((start,i)=>curtain(start,innerWall[i+1],i,1.05));
+    for (const [idx,i] of innerTowers.entries()) {
+      tower(...innerWall[i],1.1,1.72,undefined,true,idx%2===1);
+    }
+    gatehouse(0,gate,1.38,2.32,banner,level>=4);
+  }
+  if (level>=3) for (const side of [-1,1]) torch(side*.86,5.22);
+  for (const lane of layout.paths) {
+    for (let i=1;i<lane.length;i++) pave(lane[i-1],lane[i],level>=4 ? .6 : .48,level>=4 ? cobbles : dirt);
+  }
+  innerYards();
+  for (const home of layout.remainingHouses) residence(home);
+  for (const [id,pose] of Object.entries(locations)) building(id,pose);
+
+  // Build organic cobbled medieval squares (gate courts & crossroads) instead
+  // of flooding the entire city interior with flat stone pavement.
+  const plazas=[];
+  if (level>=4) {
+    const innerCross=layout.innerNodes?.lowerCross??[0,2.2];
+    const square=(cx,cz,rx,rz)=>{
+      const pts=[];
+      for (let i=0;i<8;i++) {
+        const a=i*Math.PI/4+.2;
+        const w=.88+.2*Math.sin(i*2.3+cx+cz);
+        pts.push([cx+Math.cos(a)*rx*w,cz+Math.sin(a)*rz*w]);
+      }
+      return pts;
     };
+    plazas.push(square(0,gate-.55,1.65,1.15));
+    plazas.push(square(innerCross[0],innerCross[1],1.25,1.05));
   }
-  function citadel() {
-    wall.slice(0,-1).forEach((start,i)=>curtain(start,wall[i+1],i,1.03));
-    for (const i of citadelTowers) tower(...wall[i],1.09,1.68,undefined,true);
-    gatehouse(0,gate,1.38,2.30,banner);
-    curtain([-8.16,-2.14],[-1.15,-2.28],1,1.32);
-    curtain([1.15,-2.28],[8.12,-2.45],3,1.32);
-    gatehouse(0,-2.28,1.07,2.56,banner);
-
-    pave([0,5.98],[0,-2.84],1.33,cobbles,1.75);
-    pave([-3.32,2.83],[2.65,2.70],2.20,cobbles,1.91);
-    pave([-6.05,2.59],[-5.17,2.55],.53,paving);
-    pave([-5.17,2.55],[-4.58,3.13],.52,paving);
-    pave([-4.58,3.13],[-3.32,3.12],.55,paving);
-    pave([2.58,2.76],[6.88,3.23],.84,paving,.55);
-    pave([-5.25,.17],[-.51,.03],.67,cobbles);
-    pave([.48,.19],[6.06,.36],.66,cobbles,.51);
-    pave([-5.16,-3.03],[5.21,-3.05],.87,cobbles);
-    pave([1.66,-1.80],[5.68,-1.82],.54,paving,.43);
-
-    keep();
-    for (const [id,building] of Object.entries(villageBuildings)) {
-      if (id!=='castle') house(id,building);
-    }
-    for (const [i,cottage] of villageCottages.entries()) {
-      const yaw=[0,.12,-.19,-.12,0,.24,-.48,.29,.46,-.38,.22][i];
-      if (!cottage.chimney && random()<.24) cypress(cottage.x,cottage.depth,1.3+random());
-      else house('cottage',{...cottage,roof:pick(localRoofs),yaw});
-    }
-    townhouses(-2.87,-1.06,2.4,.95,.08,3);
-    townhouses(-6.87,-3.47,1.96,.79,-1.12,2);
-    townhouses(6.96,-3.4,1.92,.8,1.2,2);
-    townhouses(5.04,-.78,1.11,1.13,-.09,1);
-    townhouses(-3.98,-6.84,1.83,.77,-.32,2);
-    townhouses(3.96,-6.85,1.85,.78,.28,2);
-    church();
-
-    house('hall',{x:-4.19,depth:-5.62,width:2.21,length:1.04,wallHeight:1.36,roofHeight:.80,roof:'#646767',plaster:'#aca28a'});
-    house('store',{x:4.16,depth:-5.71,width:1.79,length:1.12,wallHeight:.85,roofHeight:.52,roof:'#79654d'});
-    well(villagePoints.well.x,villagePoints.well.depth);
-    well(2.60,-3.66);
-    stall(villagePoints.market.x,villagePoints.market.depth,'#9b6150');
-    stall(1.67,2.92,'#677776');
-    stall(-2.02,.52,'#a48557');
-    bench(-3.76,1.24);
-    for (const [x,z] of [[-.94,4.23],[.94,4.23],[.97,1.44],[-1.42,2.77],
-      [-3.13,.71],[3.95,2.74],[-1.66,-3.49],[1.66,-3.49]]) torch(x,z);
-
-    fence(-3.94,5.66,1.09,0);
-    fence(3.74,5.63,1.20,0);
-    fence(7.20,.52,1.22,Math.PI/2);
-    fence(5.58,-3.46,1.26,0);
-    fence(6.23,-3.99,1.17,Math.PI/2);
-    const {x:gardenX,depth:gardenDepth}=villagePoints.gardens;
-    greens.push([gardenX,gardenDepth,2.24,1.66]);
-    beds(gardenX+.45,gardenDepth-.13,true);
-    beds(gardenX-.45,gardenDepth+.13,true);
-    for (const [x,z] of [[-3.45,5.27],[3.70,5.29],[6.81,.49],[-6.56,-1.03]]) beds(x,z);
-    for (const [x,z] of [[-3.59,2.16],[5.92,-3.04]]) cart(x,z);
-    if (level===5) cart(1.82,19.45);
-    for (const [x,z] of [[-5.67,-3.33],[5.92,-4.48],[6.12,-4.63],[5.78,.44],[-1.94,1.34],[3.05,2.37],[1.88,5.40]]) {
-      const y=ground(x,z);
-      place(x,y+.18,z,.29,.36,.29,oak,true,undefined,'round');
-      for (const height of [.08,.25]) place(x,y+height,z,.306,.046,.306,timber,false,undefined,'round');
-    }
-  }
-  if (level>=4) citadel();
-  else settlement();
-  for (const [x,z] of archeryTargets(level)) {
-    const y=ground(x,z);
-    place(x,y+.27,z,.081,.52,.082,oak);
-    place(x,y+.52,z,.34,.34,.080,'#c5ab73',true,undefined,'target');
-    place(x,y+.52,z+.051,.18,.18,.036,'#905944',false,undefined,'target');
-  }
-  if (hand<0) {
-    for (const green of greens.slice(firstGreen)) green[0]*=-1;
-    for (const torch of torches.slice(firstTorch)) torch.x*=-1;
-  }
-  const boundary=level===5 ? perimeter : level===4 ? wall.map(([x,z])=>[x*hand,z]) : null;
-  return {perimeter:boundary,greens,torches};
+  if (level===5 && layout.plazas) plazas.push(...layout.plazas);
+  const boundary=level===5 ? perimeter : level===4 ? innerWall : null;
+  return {perimeter:boundary,greens,torches,plazas};
 }

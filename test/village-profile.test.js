@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  applyVillageAction, createVillageStore, newVillageProfile, recordVillageBattle,
+  applyVillageAction, buildVillage, createVillageStore, newVillageProfile, recordVillageBattle, availableBuildings,
   validVillageProfile, VILLAGE_PROFILE_KEY
 } from '../dist/village-profile.js';
 import {castleScale,generateMap,movementMargin,onBattlefield} from '../dist/terrain.js';
 import {CITY_RADIUS} from '../dist/village-wards.js';
-import {createVillageView,villageBuildings,villagePoints,villagePosition} from '../dist/village-map.js';
+import {snapBuilding} from '../dist/village-placement.js';
+import {createVillageView,migrateVillageBuildings,villageBuildings,villagePoints,villagePosition} from '../dist/village-map.js';
+
+const oldCity=Object.fromEntries(availableBuildings(5).map(id=>[id,id]));
+const city=migrateVillageBuildings({...newVillageProfile(4174),marks:10,placements:oldCity});
 
 function checkVillageMap(map,seed) {
   const battle=generateMap(seed);
@@ -20,30 +24,31 @@ function checkVillageMap(map,seed) {
 }
 
 test('the village sits inland on the saved map while its actors and weather advance',()=>{
-  const draw=createVillageView(()=>690/1440), profile={...newVillageProfile(4174),marks:10};
-  const view=draw(1000,profile,null), map=view.map;
+  const draw=createVillageView(()=>690/1440), profile={...newVillageProfile(4174),marks:10,placements:city};
+  const view=draw(1000,profile), map=view.map;
   checkVillageMap(map,profile.seed);
   assert.equal(view.towers.length,0);
   assert.ok(view.units.filter(unit=>unit.activity).length>=340);
   const before={...view.units[0]}, layout=view.layout;
-  assert.equal(draw(1050,profile,0).map,map);
+  assert.equal(draw(1050,profile).map,map);
   assert.equal(view.layout,layout);
   assert.notDeepEqual(view.units[0],before);
-  assert.equal(view.units.filter(unit=>unit.type==='archer').length,3);
+  assert.ok(view.units.every(unit=>unit.activity));
   assert.equal(new Set(view.units.map(unit=>unit.id)).size,view.units.length);
   const {x,depth,height}=villageBuildings.castle;
   assert.ok(villagePosition(map,x,depth,height).z>map.castleDepth);
-  const other=draw(1100,{...profile,seed:9907},null);
+  const other=draw(1100,{...profile,seed:9907});
   checkVillageMap(other.map,9907);
-  assert.notDeepEqual(other.layout.locations,layout.locations);
-  assert.deepEqual(draw(1200,profile,null).layout.locations,layout.locations);
+  assert.notDeepEqual(other.layout.perimeter,layout.perimeter);
+  assert.deepEqual(other.layout.locations,layout.locations);
+  assert.deepEqual(draw(1200,profile).layout.locations,layout.locations);
 });
 
 test('residents arrive, work in place, and carry supplies to their next stop',()=>{
-  const draw=createVillageView(()=>690/1440), profile={...newVillageProfile(4174),marks:10};
+  const draw=createVillageView(()=>690/1440), profile={...newVillageProfile(4174),marks:10,placements:city};
   const previous=new Map(), visits=new Map();
   for (let frame=0;frame<=720;frame++) {
-    for (const {id,x,z,heading,activity,cargo} of draw(frame*100,profile,null).units) {
+    for (const {id,x,z,heading,activity,cargo} of draw(frame*100,profile).units) {
       const {name,venue,moving}=activity;
       assert.ok(Number.isFinite(heading));
       const last=previous.get(id);
@@ -75,28 +80,26 @@ test('residents arrive, work in place, and carry supplies to their next stop',()
   }
 });
 
-test('solo battle marks unlock research and the lodge upgrade without changing the home seed',()=>{
+test('solo battle marks unlock the lodge upgrade without changing the home seed',()=>{
   const start=newVillageProfile(12345);
   assert.equal(applyVillageAction(start,'research'),start);
   assert.equal(applyVillageAction(start,'close-the-gap'),start);
   assert.equal(applyVillageAction(start,'supplies'),start);
 
   const afterFirstBattle=recordVillageBattle(start,'defeat',{solo:true});
-  const researched=applyVillageAction(afterFirstBattle,'research');
-  const trained=applyVillageAction(researched,'close-the-gap');
-  assert.equal(trained.marks,0);
-  assert.deepEqual(trained.drills,['close-the-gap']);
-  assert.equal(applyVillageAction(trained,'close-the-gap'),trained);
-  assert.equal(applyVillageAction(trained,'workshop'),trained);
-
-  const afterSecondBattle=recordVillageBattle(trained,'victory',{solo:true});
-  const upgraded=applyVillageAction(afterSecondBattle,'workshop');
+  assert.equal(applyVillageAction(afterFirstBattle,'workshop'),afterFirstBattle);
+  const {layout}=createVillageView(()=>.5)(0,afterFirstBattle);
+  const firstSite=(id,placements)=>layout.remainingHouses.map(h=>snapBuilding(layout,placements,id,h)).find(p=>p.valid).pose;
+  const workshop=buildVillage(afterFirstBattle,layout,'workshop',firstSite('workshop',{}));
+  assert.equal(applyVillageAction(workshop,'workshop'),workshop);
+  const ready=buildVillage(workshop,layout,'archery',firstSite('archery',workshop.placements));
+  const upgraded=applyVillageAction(ready,'workshop');
   const packed=applyVillageAction(upgraded,'supplies');
   const afterDuel=recordVillageBattle(packed,'defeat');
   assert.deepEqual(afterDuel,{...packed,lastBattle:'defeat'});
   const afterPreparedBattle=recordVillageBattle(afterDuel,'draw',{solo:true,prepared:true});
   assert.deepEqual(afterPreparedBattle,{
-    ...trained,marks:1,lodgeLevel:2,supplies:false,lastBattle:'draw'
+    ...ready,marks:1,lodgeLevel:2,supplies:false,lastBattle:'draw'
   });
   assert.ok(validVillageProfile(afterPreparedBattle));
 });
@@ -113,6 +116,12 @@ test('a profile survives reloads, propagates admin edits, and rejects invalid im
     const admin=createVillageStore();
     assert.equal(game.profile.seed,admin.profile.seed);
 
+    const {layout}=createVillageView(()=>.5)(0,game.profile);
+    const stables=layout.remainingHouses.map(h=>snapBuilding(layout,{},'stables',h)).find(p=>p.valid).pose;
+    game.update(profile=>buildVillage(profile,layout,'stables',stables));
+    assert.deepEqual(admin.profile.placements,{stables});
+    assert.deepEqual(createVillageStore().profile.placements,admin.profile.placements);
+
     game.update(profile=>recordVillageBattle(profile,'victory',{solo:true}));
     assert.equal(admin.profile.marks,1);
     admin.save({...admin.profile,seed:0,lodgeLevel:2,supplies:true});
@@ -122,6 +131,21 @@ test('a profile survives reloads, propagates admin edits, and rejects invalid im
     assert.throws(()=>admin.save({...admin.profile,seed:-1}),/Invalid village profile/);
     assert.throws(()=>admin.save({...admin.profile,lodgeLevel:1}),/Invalid village profile/);
 
+    const previous={...game.profile,version:1,archeryResearch:true,drills:['close-the-gap']};
+    storage.set(VILLAGE_PROFILE_KEY,JSON.stringify(previous));
+    const migrated=createVillageStore();
+    assert.deepEqual(migrated.profile,{...game.profile,marks:2,placements:migrateVillageBuildings(game.profile)});
+    migrated.save(migrated.profile);
+    assert.equal(createVillageStore().profile.marks,2);
+
+    const {placements,...legacy}=game.profile;
+    storage.set(VILLAGE_PROFILE_KEY,JSON.stringify(legacy));
+    assert.deepEqual(createVillageStore().profile,{...legacy,placements:{}});
+    storage.set(VILLAGE_PROFILE_KEY,JSON.stringify({...legacy,seed:4174,marks:10,placements:oldCity}));
+    const converted=createVillageStore();
+    assert.deepEqual(converted.profile.placements,city);
+    assert.equal(Object.keys(city).length,availableBuildings(5).length);
+    assert.ok(validVillageProfile(converted.profile));
     storage.set(VILLAGE_PROFILE_KEY,'broken save');
     const recovered=createVillageStore();
     assert.ok(validVillageProfile(recovered.profile));

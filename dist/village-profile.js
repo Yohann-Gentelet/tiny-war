@@ -1,29 +1,30 @@
+import {availableBuildings,canPlace,validPose,villageProgress} from './village-placement.js?v=houses1';
+import {migrateVillageBuildings} from './village-map.js?v=houses1';
+export {availableBuildings,villageProgress,villageLevels} from './village-placement.js?v=houses1';
+
 export const MAX_VILLAGE_SEED=0xffffffff;
 export const VILLAGE_PROFILE_KEY='tiny-war-village-profile';
-export const VILLAGE_DRILLS=['long-shot','close-the-gap','striking-distance','cavalry-charge'];
 const profileChange='tiny-war-village-profile-change';
 const battleResults=['victory','defeat','draw'];
 
-export const villageLevels=[
-  {level:1,name:'Camp',marks:0},
-  {level:2,name:'Hamlet',marks:1},
-  {level:3,name:'Village',marks:3},
-  {level:4,name:'Citadel',marks:6},
-  {level:5,name:'Fortified city',marks:10}
-];
+// Revalidate the exact preview against the most recent saved buildings.
+export function buildVillage(profile,plan,id,pose) {
+  if (profile.seed!==plan.seed || villageProgress(profile).level!==plan.level ||
+      !canPlace(plan,profile.placements,id,pose)) return profile;
+  const {x,depth,yaw}=pose;
+  return {...profile,placements:{...profile.placements,[id]:{x,depth,yaw}}};
+}
 
-// Both permanent upgrades cost one mark. Counting them back in also gives
-// existing saves their full progress without a second counter to synchronize.
-export function villageProgress({marks=0,archeryResearch,lodgeLevel}) {
-  const earned=marks+Number(!!archeryResearch)+Number(lodgeLevel===2);
-  const stage=villageLevels.findLast(stage=>earned>=stage.marks);
-  return {...stage,earned,next:villageLevels[stage.level]};
+function validPlacements(placements) {
+  const ids=availableBuildings(5);
+  return !!placements && typeof placements==='object' && !Array.isArray(placements) &&
+    Object.entries(placements).every(([id,pose])=>ids.includes(id) && validPose(pose));
 }
 
 export function newVillageProfile(seed=Math.floor(Math.random()*2**32)) {
   return {
-    version:1, seed, marks:0, drills:[], archeryResearch:false, lodgeLevel:1,
-    supplies:false, lastBattle:null
+    version:3, seed, marks:0, lodgeLevel:1,
+    supplies:false, lastBattle:null, placements:{}
   };
 }
 
@@ -32,13 +33,10 @@ function isInteger(value,min,max) {
 }
 
 export function validVillageProfile(profile) {
-  return profile?.version===1
+  return profile?.version===3
+    && validPlacements(profile.placements)
     && isInteger(profile.seed,0,MAX_VILLAGE_SEED)
     && isInteger(profile.marks,0,Number.MAX_SAFE_INTEGER)
-    && Array.isArray(profile.drills)
-    && new Set(profile.drills).size===profile.drills.length
-    && profile.drills.every(drill=>VILLAGE_DRILLS.includes(drill))
-    && (profile.archeryResearch===true || profile.archeryResearch===false && !profile.drills.includes('close-the-gap'))
     && isInteger(profile.lodgeLevel,1,2)
     && (profile.supplies===false || profile.supplies===true && profile.lodgeLevel===2)
     && (profile.lastBattle===null || battleResults.includes(profile.lastBattle));
@@ -46,8 +44,22 @@ export function validVillageProfile(profile) {
 
 function readProfile() {
   try {
-    const profile=JSON.parse(window.localStorage.getItem(VILLAGE_PROFILE_KEY));
+    let profile=JSON.parse(window.localStorage.getItem(VILLAGE_PROFILE_KEY));
+    if (profile && profile.placements===undefined) profile.placements={};
+    // Refund the mark spent on the retired archery exercise.
+    if (profile?.version===1 && isInteger(profile.marks,0,Number.MAX_SAFE_INTEGER)) {
+      const {archeryResearch,drills,...saved}=profile;
+      const marks=Math.min(Number.MAX_SAFE_INTEGER,saved.marks+Number(archeryResearch===true));
+      profile={...saved,version:2,marks};
+    }
     if (validVillageProfile(profile)) return profile;
+    // Legacy profiles assigned a building name to a plot or saved a free
+    // pose. Imported buildings adopt a compatible house's street frontage.
+    if ([2,3].includes(profile?.version) && validVillageProfile({...profile,version:3,placements:{}}) &&
+        profile.placements && typeof profile.placements==='object' && !Array.isArray(profile.placements) &&
+        Object.values(profile.placements).every(value=>typeof value==='string' || validPose(value))) {
+      return {...profile,version:3,placements:migrateVillageBuildings(profile)};
+    }
   } catch { /* The village can run with a profile kept in memory. */ }
 }
 
@@ -105,17 +117,9 @@ export function createVillageStore() {
 
 export function applyVillageAction(profile,action) {
   switch (action) {
-    case 'long-shot':
-    case 'close-the-gap':
-    case 'striking-distance':
-    case 'cavalry-charge':
-      if (profile.drills.includes(action) || action==='close-the-gap' && !profile.archeryResearch) return profile;
-      return {...profile,drills:[...profile.drills,action]};
-    case 'research':
-      if (profile.archeryResearch || profile.marks<1) return profile;
-      return {...profile,marks:profile.marks-1,archeryResearch:true};
     case 'workshop':
-      if (profile.lodgeLevel===2 || profile.marks<1) return profile;
+      if (profile.lodgeLevel===2 || profile.marks<1 ||
+          !profile.placements.workshop || !profile.placements.archery) return profile;
       return {...profile,marks:profile.marks-1,lodgeLevel:2};
     case 'supplies':
       if (profile.lodgeLevel!==2) return profile;

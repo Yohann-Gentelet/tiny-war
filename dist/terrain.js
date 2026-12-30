@@ -1000,24 +1000,25 @@ export function forestFringe(distance,woodland,scrub) {
 
 // Trees in world coordinates within `radius` of the origin: {x,z,size,style,distant}.
 // The renderer passes its backdrop radius; trees inside a smaller radius do not depend on it.
-export function forestTrees(map,radius,{blueCastleRadius=5.4}={}) {
-  const {trees}=forestRecord(map), key=radius+':'+blueCastleRadius;
+export function forestTrees(map,radius,{village=false}={}) {
+  const {trees}=forestRecord(map), key=radius+':'+village;
   let layout=trees.get(key);
   if (!layout) {
     if (trees.size>=4) trees.delete(trees.keys().next().value);
-    layout=plantForest(map,radius,blueCastleRadius);
+    layout=plantForest(map,radius,village);
     trees.set(key,layout);
   }
   return layout;
 }
 
-function plantForest(map,radius,blueCastleRadius) {
+function plantForest(map,radius,village) {
   const angle=map?.angle??0, cosine=Math.cos(angle), sine=Math.sin(angle), cellSize=4;
   const noiseSeed=(map?.seed??367)^0x7d42ee6b;
   const {halfWidth,halfDepth}=battlefieldSize(map);
   const castleDepth=map?.castleDepth??H/2-4, scale=castleScale(map);
   const towers=map ? [{x:-map.towerX,z:-map.towerZ},{x:map.towerX,z:map.towerZ}] : [{x:-W/3,z:0},{x:W/3,z:0}];
-  const clearings=[{x:0,z:castleDepth,radius:blueCastleRadius*scale+8},{x:0,z:-castleDepth,radius:5.4*scale+8}]
+  // Home scenery is clipped to the current settlement by the renderer.
+  const clearings=village ? [] : [castleDepth,-castleDepth].map(z=>({x:0,z,radius:5.4*scale+8}))
     .concat(towers.map(tower=>({...tower,radius:TOWER_SPAWN_RADIUS*towerScale(map)+4})));
   const surface=battlefieldElevation(map), river=surface?.river;
   const borderDistanceAt=perimeterDistances(map).sample;
@@ -1100,7 +1101,7 @@ function plantForest(map,radius,blueCastleRadius) {
     const x=(col<0 ? -cx.center : cx.center)+(rand()-.5)*cx.width*.87;
     const z=(row<0 ? -cz.center : cz.center)+(rand()-.5)*cz.width*.87;
     if (Math.max(Math.abs(x),Math.abs(z))>radius) continue;
-    const {woodland,scrub}=vegetationCover(map,x,z), openLane=rampBetween(Math.abs(x*cosine-z*sine),9,23);
+    const {woodland,scrub}=vegetationCover(map,x,z), openLane=village ? 1 : rampBetween(Math.abs(x*cosine-z*sine),9,23);
     const canopy=rampBetween(woodland,.128,.274);
     const distance=borderDistanceAt(x,z), forest=forestFringe(distance,woodland,scrub);
     if (rand()>=Math.max(canopy**2*openLane,forest) || occupiedNear(x,z,2.3) || !clearOf(x,z,1.4)

@@ -2,12 +2,13 @@ import {chooseSeason} from './seasons.js?v=seasons4';
 import {castleScale,generateMap} from './terrain.js?v=forest-zones1';
 import {MINUTES_PER_DAY,timeOfDay} from './day-night.js?v=seasons4';
 import {advanceWeather,createWeather,refreshWeatherTemperature} from './weather.js?v=storm-forecast1';
-import {CITY_RADIUS,VILLAGE_GATE_DEPTH,cityGate,lotPosition,generateWards,villageRandom,wardPoints} from './village-wards.js?v=wards2';
+import {CITY_RADIUS,VILLAGE_GATE_DEPTH,cityGate,lotPosition,generateWards,villageRandom,wardPoints} from './village-wards.js?v=houses1';
 import {householdCount} from './village-routines.js?v=growth1';
-import {createVillageLife} from './village-life.js?v=growth1';
-import {villageProgress} from './village-profile.js?v=growth1';
+import {createVillageLife} from './village-life.js?v=houses1';
+import {availableBuildings,campfire,canPlace,housePose,keepScale,shopScale,replacedHouses,villageProgress} from './village-placement.js?v=houses1';
+import {settleHouses,attachDoors,hasCoreCapacity} from './village-paths.js?v=houses1';
 
-export {VILLAGE_HALF_WIDTH} from './village-wards.js?v=wards2';
+export {VILLAGE_HALF_WIDTH} from './village-wards.js?v=houses1';
 export {VILLAGE_GATE_DEPTH};
 export const KEEP_FLAG_HEIGHT=8.55;
 export const villageBuildings={
@@ -20,17 +21,13 @@ export const villageBuildings={
 };
 
 export const villagePoints={
-  market:{name:'Market',x:-2.58,depth:2.17,height:1.15,
-    description:'Gardeners bring their harvest here, where the stallholder sorts it and neighbors pick up food.'},
-  well:{name:'Well',x:-1.32,depth:1.41,height:1.52,
-    description:'Residents draw water for their homes and the kitchen gardens.'},
-  gardens:{name:'Kitchen gardens',mapLabel:'Gardens',x:-5.86,depth:3.56,height:.65,
-    description:'The lower ward grows greens for the market. Water from the well keeps the beds going.'},
-  chapel:{name:'Chapel',x:-4.53,depth:1.98,height:3.7,
-    description:'Villagers stop at the chapel between errands.'}
+  market:{name:'Market',x:-2.58,depth:2.17,height:1.15},
+  well:{name:'Well',x:-1.32,depth:1.41,height:1.52},
+  gardens:{name:'Kitchen gardens',x:-5.86,depth:3.56,height:.65},
+  chapel:{name:'Chapel',x:-4.53,depth:1.98,height:3.7}
 };
 
-export const campfire={x:-.78,depth:-.66};
+
 const tents={
   castle:{name:'Command tent',x:0,depth:-4.38,width:2.55,length:1.88,height:1.96,yaw:-.15},
   barracks:{name:'Infantry tent',x:-3.24,depth:-1.55,width:2,length:1.6,height:1.55,yaw:-1.18},
@@ -38,8 +35,18 @@ const tents={
   stables:{name:'Riders’ tent',x:-1.85,depth:1.95,width:2.1,length:1.64,height:1.56,yaw:-2.76}
 };
 
-// Local, unreflected plots drive both construction and the map controls.
-export function villagePlotsAtLevel(level) {
+// Before the walls go up, buildings turn toward the green and its side paths.
+const earlySites={
+  castle:{x:-.48,depth:-5.22,yaw:-.21},
+  barracks:{x:-4.52,depth:-4.29,yaw:-.56},
+  stables:{x:4.48,depth:-4.56,yaw:.38},
+  research:{x:-5.92,depth:-1.12,yaw:-1.19},
+  archery:{x:3.03,depth:-.41,yaw:1.04},
+  workshop:{x:5.74,depth:1.29,yaw:.65}
+};
+
+// Model specifications. Original anchors are retained to import older villages.
+export function villageModels(level) {
   if (level===1) return tents;
   if (level>=4) return {...villageBuildings,...villagePoints,...(level===5 ? wardPoints : {})};
   const hamlet=level===2;
@@ -50,35 +57,28 @@ export function villagePlotsAtLevel(level) {
         width:hamlet ? 2.85 : 3.64,length:2,wallHeight:hamlet ? 1 : 1.65,
         roofHeight:hamlet ? .9 : 1.12,height:hamlet ? 2.3 : 4.5,roof:hamlet ? '#bf8e4a' : '#596f79'};
     } else if (hamlet && ['workshop','research'].includes(id)) {
-      plots[id]={...building,name:id==='workshop' ? 'Craft tent' : 'Study tent',height:1.57,yaw:0};
+      plots[id]={...building,name:id==='workshop' ? 'Craft tent' : 'Study tent',height:1.57};
     } else {
       plots[id]=hamlet ? {...building,wallHeight:.8,roofHeight:.66,height:1.76,roof:'#bc904e'} : building;
     }
+    plots[id]={...plots[id],...earlySites[id]};
   }
   return plots;
 }
-
-export const villageCottages=[
-  {x:-1.85,depth:4.46,width:1.18,length:1.11,wallHeight:.56,roofHeight:.34,roof:'#8b5a44',facing:-1,chimney:[.31,-.12,.77]},
-  {x:-3.23,depth:4.28,width:1.36,length:1.15,wallHeight:.54,roofHeight:.34,roof:'#9f8154',facing:-1,plaster:'#c5b495'},
-  {x:-4.82,depth:4.12,width:1.36,length:1.02,wallHeight:.61,roofHeight:.36,roof:'#6d6255',facing:-1,plaster:'#b99d79'},
-  {x:1.82,depth:4.65,width:1.17,length:1.08,wallHeight:.57,roofHeight:.33,roof:'#796246',facing:-1},
-  {x:3.20,depth:4.44,width:1.34,length:1.22,wallHeight:.60,roofHeight:.36,roof:'#a1644c',facing:-1,plaster:'#c7b498',chimney:[.32,-.13,.85]},
-  {x:4.83,depth:4.23,width:1.41,length:1.19,wallHeight:.52,roofHeight:.32,roof:'#a78859',facing:-1},
-  {x:-6.61,depth:2.45,width:1.13,length:1.26,wallHeight:.57,roofHeight:.34,roof:'#93644f'},
-  {x:-6.88,depth:.33,width:1.25,length:1.18,wallHeight:.52,roofHeight:.36,roof:'#8c7953',plaster:'#c4b397'},
-  {x:6.99,depth:2.59,width:1.20,length:1.23,wallHeight:.55,roofHeight:.35,roof:'#806951'},
-  {x:6.42,depth:-.75,width:1.34,length:1.13,wallHeight:.60,roofHeight:.36,roof:'#9c624a'},
-  {x:2.46,depth:1.26,width:1.16,length:1.0,wallHeight:.59,roofHeight:.33,roof:'#77674f',plaster:'#cbb99c'}
-];
 
 export function villagePosition(map,x,depth,height=0) {
   const scale=castleScale(map);
   return {x:x*scale,z:map.castleDepth-depth*scale,y:height*scale};
 }
 
+export function villageGround(map,point) {
+  if (!point) return;
+  const scale=castleScale(map);
+  return {x:point.x/scale,depth:(map.castleDepth-point.z)/scale};
+}
+
 const {market,well,gardens,chapel}=villagePoints;
-const junction=[0,2.61], mainGate=[-.19,5.63], ward=[0,-1.65], innerWard=[0,-3];
+const mainGate=[-.19,5.63], ward=[0,-1.65], innerWard=[0,-3];
 const west=[-1.64,3.12], marketStreet=[-3.02,3.15], chapelStreet=[-4.58,3.13];
 const gardenStreet=[-5.17,2.55], gardenEnd=[-5.67,2.56], east=[3.54,2.10], wellStreet=[0,1.51];
 
@@ -86,30 +86,91 @@ function stop(street,position,venue,face) {
   return {street,position,venue,face};
 }
 
-export function createVillageLayout(map,level=5) {
+function generatePlan(map) {
   const random=villageRandom(map.seed^0xb682be31);
-  // A short walk across a block can become a long trip around a dead end.
-  // Check real routes before accepting a street plan, using the same random
-  // stream for a repeatable redraw when a neighborhood doesn't work.
   const neighbors=[['doctor','apothecary'],['washhouse','washWell'],['inn','cityGate'],
     ['weaver','clothStall'],['smithy','toolStall'],['bakery','fruitStall']];
-  for (let attempt=0;attempt<24;attempt++) {
-    const wards=generateWards(map,random);
-    if (!wards) continue;
-    const layout=connectVillage(wards);
-    if (layout.doorsteps.length>=householdCount &&
-        neighbors.every(([a,b])=>route(layout.villageRoute(a,b)).length<10)) {
-      const plots=villagePlotsAtLevel(level);
-      const locations={};
-      for (const [id,plot] of Object.entries(plots)) {
-        locations[id]=layout.points[id]??{...plot,x:layout.hand*plot.x};
-      }
-      const chimneys=level===1 ? [] : level===2 ? layout.innerChimneys.filter(chimney=>chimney.upgrade)
-        : level===5 ? layout.chimneys : layout.innerChimneys;
-      return {...layout,level,plots,locations,chimneys};
-    }
+  // Check the generated street plan before attaching custom destinations.
+  // Player choices must never reroll the walls or change the map reflection.
+  for (let attempt=0;attempt<48;attempt++) {
+    const generated=generateWards(map,random);
+    if (!generated) continue;
+    const plan=connectVillage(settleHouses(generated,attempt));
+    if (!hasCoreCapacity(plan)) continue;
+    const {villageRoute}=plan.routes(plan.stops);
+    if (plan.doorsteps.length>=householdCount &&
+        neighbors.every(([a,b])=>route(villageRoute(a,b)).length<10)) return plan;
   }
   throw new Error('Could not fit village on map '+map.seed);
+}
+
+function originalPose(plan,models,id) {
+  const outer=plan.points[id];
+  const model=outer??models[id], hand=outer ? 1 : plan.hand;
+  return {x:hand*model.x,depth:model.depth,yaw:hand*(model.yaw??0)};
+}
+
+export function migrateVillageBuildings(profile) {
+  const level=villageProgress(profile).level;
+  const plan={...generatePlan(homeMap(profile.seed)),level};
+  const models=villageModels(level), placements={};
+  // Import both assigned plots and free placement. Give large buildings
+  // first choice of the closest compatible frontage.
+  const entries=[];
+  for (const [site,value] of Object.entries(profile.placements)) {
+    const id=typeof value==='string' ? value : site;
+    if (!Object.hasOwn(models,id)) continue;
+    const point=typeof value==='string' ? originalPose(plan,models,Object.hasOwn(models,site) ? site : id) : value;
+    const candidates=plan.houses.filter(h=>level===5 || !h.outer).map(h=>housePose(h,id))
+      .filter(p=>canPlace(plan,{},id,p));
+    const distance=p=>Math.hypot(p.x-point.x,p.depth-point.depth);
+    candidates.sort((a,b)=>distance(a)-distance(b));
+    entries.push({id,candidates});
+  }
+  // If the nearest choice leaves another building without a home, try
+  // the next street before accepting the import. Re-evaluate the most
+  // constrained building first to avoid trying every ordering.
+  function assign(pending) {
+    if (!pending.length) return true;
+    const [{id,candidates},...rest]=pending.sort((a,b)=>a.candidates.length-b.candidates.length);
+    for (const pose of candidates) {
+      placements[id]=pose;
+      const next=rest.map(entry=>({id:entry.id,candidates:entry.candidates.filter(p=>
+        canPlace(plan,{[id]:pose},entry.id,p))}));
+      if (assign(next)) return true;
+      delete placements[id];
+    }
+    return false;
+  }
+  if (!assign(entries)) throw new Error('Could not fit saved buildings on map '+profile.seed);
+  return placements;
+}
+
+export function createVillageLayout(map,level=5,placements,plan=generatePlan(map)) {
+  const models=villageModels(level), locations={}, chimneys=[];
+  for (const id of availableBuildings(level)) {
+    const pose=placements ? placements[id] : originalPose(plan,models,id);
+    if (!pose) continue;
+    const model=models[id];
+    const height=id==='castle' && level>=4 ? model.height*keepScale : model.height;
+    const location=(!placements && plan.points[id]) || {...model,...pose,height:height??1.25};
+    locations[id]=location;
+    const chimney=model.hearth ? [-.65,-.49,model.height-.26].map(value=>value*shopScale) : model.chimney;
+    if (chimney && (level>=3 || id==='archery' && level===2)) {
+      const [x,depth]=lotPosition(pose,chimney[0],chimney[1]);
+      chimneys.push({x,depth,height:chimney[2],upgrade:id==='archery'});
+    }
+  }
+  // Only doorstep assignments change. The graph and shortest-path cache
+  // belong to the seed and are shared across construction and upgrades.
+  const stops=Object.fromEntries(Object.entries(plan.stops).map(([id,stop])=>[id,{...stop}]));
+  const covered=new Set();
+  for (const [id,pose] of Object.entries(locations)) {
+    for (const home of replacedHouses(plan.houses,id,pose)) covered.add(home);
+  }
+  const remainingHouses=plan.houses.filter(h=>(!h.outer || level===5) && !covered.has(h));
+  attachDoors({...plan,level},locations,remainingHouses,stops);
+  return {...plan,level,models,locations,chimneys,remainingHouses,stops,...plan.routes(stops)};
 }
 
 function connectVillage(wards) {
@@ -138,15 +199,6 @@ function connectVillage(wards) {
     eastHome:stop(east,[3.57,3.50],'cottages',[3.20,4.44]),
     workshop:stop([5.58,3.34],[5.53,2.55],'workshop',[5.52,1.47])
   };
-
-  const innerLanes=[
-    [mainGate,[0,VILLAGE_GATE_DEPTH]],
-    [mainGate,[0,3.54],junction,wellStreet,ward,innerWard],
-    [junction,west,marketStreet,chapelStreet,gardenStreet,stops.gardenWater.street,gardenEnd],
-    [junction,[-.95,2.32],stops.seller.street],
-    [junction,[.95,2.13],east,[3.55,3.17],[4.17,3.19],[5.13,3.19],stops.workshop.street],
-    [stops.barracks.street,stops.barracksWatch.street,[-1.92,-3],innerWard,[1.92,-3],stops.stables.street]
-  ];
 
   const local=([x,z])=>[x ? x*hand : 0,z];
   for (const stop of Object.values(stops)) {
@@ -180,10 +232,10 @@ function connectVillage(wards) {
   const doorsteps=[];
   const reserved=Object.values(stops).map(stop=>stop.position);
   const outerNodes=new Set();
-  function streetLane({from,to,width,entrances}) {
+  function streetLane({from,to,width,entrances,houseNodes=[],close}) {
     const [x,z]=from, dx=to[0]-x, dz=to[1]-z, length=Math.hypot(dx,dz);
-    const links=entrances.slice();
-    const count=Math.floor((length-.4)/1.04);
+    const links=entrances.concat(houseNodes);
+    const count=close ? 0 : Math.floor((length-.4)/1.04);
     for (let i=0;i<count;i++) {
       const t=(i+1)/(count+1);
       const street=[x+t*dx,z+t*dz];
@@ -210,7 +262,8 @@ function connectVillage(wards) {
     return points;
   }
 
-  const lanes=[...innerLanes.map(lane=>lane.map(local)),...streets.map(streetLane)];
+  const outerLanes=streets.map(streetLane);
+  const lanes=[...wards.paths,...outerLanes];
 
   // A street junction can be shared by several lanes. Cache one shortest-path
   // tree per starting junction so hundreds of errands can reuse the same walks.
@@ -248,55 +301,45 @@ function connectVillage(wards) {
     return {previous,distance:best};
   }
 
-  function streetDistance(fromId,toId) {
-    const start=streetNode(stops[fromId].street), end=streetNode(stops[toId].street);
-    return (start.routes??=routesFrom(start)).distance.get(end)??Infinity;
-  }
-
-  function villageRoute(fromId,toId) {
-    const from=stops[fromId], to=stops[toId];
-    const start=streetNode(from.street), end=streetNode(to.street);
-    const {previous}=start.routes??=routesFrom(start);
-    const path=[to.position];
-    for (let node=end;node;node=previous.get(node)) {
-      path.push(node.point);
-      if (node===start) return [...path,from.position].reverse();
+  function routes(stops) {
+    function streetDistance(fromId,toId) {
+      const start=streetNode(stops[fromId].street), end=streetNode(stops[toId].street);
+      return (start.routes??=routesFrom(start)).distance.get(end)??Infinity;
     }
-    throw new Error(`No village route from ${from.venue} to ${to.venue}`);
-  }
 
-  // Offset the shared pavement, never the doors. A bisector joins successive
-  // offsets around each bend, so opposing foot traffic can pass.
-  function errands(from,to) {
-    const path=villageRoute(from,to);
-    const shifted=path.map(([x,z],i)=>{
-      if (!i || i===path.length-1 || !outerNodes.has(path[i])) return [x,z];
-      let sx=0, sz=0;
-      for (const j of [i-1,i]) {
-        if (!j || j===path.length-2) continue;
-        const dx=path[j+1][0]-path[j][0], dz=path[j+1][1]-path[j][1];
-        const length=Math.hypot(dx,dz);
-        if (length>0) { sx-=dz/length; sz+=dx/length; }
+    function villageRoute(fromId,toId) {
+      const from=stops[fromId], to=stops[toId];
+      const start=streetNode(from.street), end=streetNode(to.street);
+      const {previous}=start.routes??=routesFrom(start);
+      const path=[to.position];
+      for (let node=end;node;node=previous.get(node)) {
+        path.push(node.point);
+        if (node===start) return [...path,from.position].reverse();
       }
-      const offset=.135/Math.max(1,Math.hypot(sx,sz));
-      return [x+sx*offset,z+sz*offset];
-    });
-    return route(shifted);
-  }
+      throw new Error(`No village route from ${from.venue} to ${to.venue}`);
+    }
 
-  const chimneys=[];
-  for (const building of [villageBuildings.workshop,villageBuildings.archery,...villageCottages]) {
-    if (!building.chimney) continue;
-    const [dx,dz,height]=building.chimney;
-    chimneys.push({x:hand*(building.x+dx),depth:building.depth+dz,height,upgrade:building===villageBuildings.archery});
+    // Offset the shared pavement, never the doors. A bisector joins successive
+    // offsets around each bend, so opposing foot traffic can pass.
+    function errands(from,to) {
+      const path=villageRoute(from,to);
+      const shifted=path.map(([x,z],i)=>{
+        if (!i || i===path.length-1 || !outerNodes.has(path[i])) return [x,z];
+        let sx=0, sz=0;
+        for (const j of [i-1,i]) {
+          if (!j || j===path.length-2) continue;
+          const dx=path[j+1][0]-path[j][0], dz=path[j+1][1]-path[j][1];
+          const length=Math.hypot(dx,dz);
+          if (length>0) { sx-=dz/length; sz+=dx/length; }
+        }
+        const offset=.135/Math.max(1,Math.hypot(sx,sz));
+        return [x+sx*offset,z+sz*offset];
+      });
+      return route(shifted);
+    }
+    return {villageRoute,errands,streetDistance};
   }
-  const innerChimneys=chimneys.slice();
-  for (const lot of Object.values(wards.points)) {
-    if (!lot.chimney) continue;
-    const [dx,dz,height]=lot.chimney;
-    chimneys.push({x:lot.x+dx,depth:lot.depth+dz,height});
-  }
-  return {...wards,chimneys,innerChimneys,stops,doorsteps,villageRoute,errands,streetDistance};
+  return {...wards,stops,doorsteps,routes};
 }
 
 function route(path) {
@@ -318,18 +361,6 @@ function walk(path,distance) {
     ?? path.segments.at(-1);
   const fraction=(distanceOnPath-start)/span;
   return {x:x+dx*fraction,depth:depth+dd*fraction,heading:Math.atan2(dx,-dd)};
-}
-
-export function archeryTargets(level) {
-  const [center,depth]=level===1 ? [2.41,-3.22] : [3.75,-2.02];
-  return [-1,0,1].map(spacing=>[center+spacing*.49,depth]);
-}
-
-function drillArchers(level) {
-  return archeryTargets(level).map(([x,z],i)=>{
-    const approach=level===1 ? [[2.24,-.19-i*.35],[1.7,-1.28]] : [[3.29,.34],[1.59,.32],[1.62,-1.48]];
-    return {id:-4-i,path:route([...approach,[x,z+.49]])};
-  });
 }
 
 const openingKey='tiny-war-village-opening';
@@ -357,23 +388,27 @@ function villageOpening(season,random) {
   return {dayStart,weather};
 }
 
+function homeMap(seed) {
+  const map=generateMap(seed);
+  map.castleDepth=Math.max(0,map.castleDepth-CITY_RADIUS*castleScale(map));
+  return map;
+}
+
 export function createVillageView(random=Math.random) {
-  let view, lastFrame, life, archers;
-  return function villageView(now,profile,drillTime,level=villageProgress(profile).level) {
+  let view, lastFrame, life, placements, plan;
+  return function villageView(now,profile,level=villageProgress(profile).level) {
     const {seed,lodgeLevel}=profile;
     if (view?.map.seed!==seed) {
-      const map=generateMap(seed), season=chooseSeason(undefined,seed);
-      // The home scene needs room for the outer wards and the terrain
-      // transition beyond them. Keep the battlefield's castle placement intact.
-      map.castleDepth=Math.max(0,map.castleDepth-CITY_RADIUS*castleScale(map));
+      const map=homeMap(seed), season=chooseSeason(undefined,seed);
+      plan=generatePlan(map);
       view={map,season,time:0,...villageOpening(season,random),winner:null,
         units:[],towers:[],squads:[],barricades:[],arrows:[]};
       refreshWeatherTemperature(view);
       lastFrame=now;
     }
-    if (view.layout?.level!==level) {
-      view.layout=createVillageLayout(view.map,level);
-      archers=drillArchers(level);
+    if (view.layout?.level!==level || placements!==profile.placements) {
+      placements=profile.placements;
+      view.layout=createVillageLayout(view.map,level,placements??{},plan);
       life=createVillageLife({...view,dayStart:timeOfDay(view)},walk);
     }
     view.time+=Math.max(0,Math.min(.1,(now-lastFrame)/1000));
@@ -383,14 +418,6 @@ export function createVillageView(random=Math.random) {
     view.units=life(view).map(({x,depth,...resident})=>({
       ...resident,team:0,type:'soldier',hp:1,hit:0,...villagePosition(view.map,x,depth)
     }));
-    if (drillTime!=null) {
-      for (const [index,{id,path}] of archers.entries()) {
-        const distance=(drillTime/1000-index*.32)*2/castleScale(view.map);
-        const {x,depth,heading}=walk(path,distance);
-        view.units.push({id,team:0,type:'archer',hp:1,hit:0,...villagePosition(view.map,x*view.layout.hand,depth),
-          heading:distance>=path.length ? 0 : heading*view.layout.hand});
-      }
-    }
     return view;
   };
 }
