@@ -15,7 +15,7 @@ export function villageProgress({marks=0,lodgeLevel}) {
 }
 
 const unlocks=[
-  ['castle','barracks','archery','stables'],
+  ['barracks','archery','stables'],
   ['workshop','research','well'],
   ['market','gardens','chapel'],
   [],
@@ -26,14 +26,25 @@ export function availableBuildings(level) {
   return unlocks.slice(0,level).flat();
 }
 
+export const castlePose={x:0,depth:-5.85,yaw:0};
 export const campfire={x:-.78,depth:-.66};
-export const keepScale=.62;
 export const shopScale=.8;
 
-// Allow for overhangs, entrances and every upgrade. In particular the
-// keep's steps must still fit in front of the old command tent.
+// Stepped D-shaped reservation for the fixed main seat so Level 5's wide
+// multi-building castle fits cleanly inside the curved northern citadel wall.
+export function castleBoxes(padding=0) {
+  const {x,depth}=castlePose, p=padding*2;
+  return [
+    plot(x,depth-1.25,6.4+p,1.6+p),
+    plot(x,depth-.15,8.6+p,1.7+p),
+    plot(x,depth+.90,9.4+p,1.8+p),
+    plot(x,depth+2.30,2.2+p,1.25+p)
+  ];
+}
+
+// Allow for overhangs, entrances and every upgrade.
 const sizes={
-  castle:[4,3.55],barracks:[2.85,2.1],archery:[2.22,1.98],stables:[3,2.1],
+  castle:[6.45,4.35],barracks:[2.85,2.1],archery:[2.22,1.98],stables:[3,2.1],
   workshop:[2.42,2.08],research:[2.1,2.04],well:[1.32,1.14],
   market:[1.45,1.24],gardens:[1.96,1.5],chapel:[2.38,3.05]
 };

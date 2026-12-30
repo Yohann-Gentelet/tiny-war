@@ -6,7 +6,7 @@ import {buildVillageArchitecture,outsideVillage} from '../dist/village-architect
 import {castleScale,forestTrees,rotateBattlefieldPoint} from '../dist/terrain.js';
 import {createVillageLights} from '../dist/village-lights.js';
 
-import {snapBuilding,canPlace,housePose,buildingBox} from '../dist/village-placement.js';
+import {snapBuilding,canPlace,castleBoxes,castlePose,housePose,buildingBox} from '../dist/village-placement.js';
 import {overlaps,lotPosition} from '../dist/village-wards.js';
 
 const complete=migrateVillageBuildings({...newVillageProfile(4174),marks:10,
@@ -16,15 +16,17 @@ function options(layout,id,placements={}) {
   return layout.remainingHouses.map(h=>snapBuilding(layout,placements,id,h)).filter(p=>p.valid);
 }
 
-test('fresh villages start with street-facing houses and no player buildings',()=>{
+test('fresh villages start with street-facing houses and the fixed main seat',()=>{
   const draw=createVillageView(()=>.5), profile=newVillageProfile(12);
   for (const level of [1,2,3,4,5]) {
     const {layout}=draw(0,profile,level);
-    assert.deepEqual(layout.locations,{});
+    assert.deepEqual(Object.keys(layout.locations),['castle']);
+    const {x,depth,yaw}=layout.locations.castle;
+    assert.deepEqual({x,depth,yaw},castlePose);
     assert.deepEqual(layout.chimneys,[]);
     assert.ok(layout.remainingHouses.length>20);
     assert.equal(layout.remainingHouses.some(h=>h.outer),level===5);
-    assert.ok(!availableBuildings(level).some(id=>['cottages','district'].includes(id)));
+    assert.ok(!availableBuildings(level).some(id=>['castle','cottages','district'].includes(id)));
     const roofs=new Set();
     buildVillageArchitecture((x,y,z,w,h,d,color,snow,yaw,shape,house)=>{
       if (shape==='gable' && house) roofs.add(house);
@@ -32,8 +34,9 @@ test('fresh villages start with street-facing houses and no player buildings',()
     assert.deepEqual([...roofs],layout.remainingHouses);
     for (const h of layout.remainingHouses) {
       assert.ok(!layout.infrastructure.some(r=>overlaps(r,h.box)));
-      const [x,z]=lotPosition(h,0,Math.hypot(h.x-h.street[0],h.depth-h.street[1]));
-      assert.ok(Math.hypot(x-h.street[0],z-h.street[1])<1e-8);
+      for (const box of castleBoxes()) assert.ok(!overlaps(box,h.box));
+      const [hx,hz]=lotPosition(h,0,Math.hypot(h.x-h.street[0],h.depth-h.street[1]));
+      assert.ok(Math.hypot(hx-h.street[0],hz-h.street[1])<1e-8);
     }
   }
 });
@@ -41,26 +44,26 @@ test('fresh villages start with street-facing houses and no player buildings',()
 test('one preview replaces exactly the houses under the upgrade footprint and leaves every street in place',()=>{
   const profile=newVillageProfile(42), draw=createVillageView(()=>.5);
   const {map,layout}=draw(0,profile);
-  const {house}=options(layout,'castle')[0];
+  const {house}=options(layout,'stables')[0];
   const point=villageGround(map,villagePosition(map,house.x,house.depth));
-  const preview=snapBuilding(layout,{},'castle',point);
+  const preview=snapBuilding(layout,{},'stables',point);
   assert.equal(preview.house,house);
   assert.equal(preview.pose.yaw,house.yaw);
   assert.ok(preview.replaced.length>1);
   assert.ok(preview.replaced.includes(house));
   assert.deepEqual(profile.placements,{});
-  const built=buildVillage(profile,layout,'castle',preview.pose);
+  const built=buildVillage(profile,layout,'stables',preview.pose);
   const next=draw(100,built).layout;
   assert.equal(next.paths,layout.paths);
   assert.equal(next.routes,layout.routes);
   assert.equal(next.streets,layout.streets);
-  assert.equal(next.stops.command.street,house.street);
+  assert.equal(next.stops.stables.street,house.street);
   assert.deepEqual(next.remainingHouses,layout.remainingHouses.filter(h=>!preview.replaced.includes(h)));
-  assert.ok(!next.remainingHouses.some(h=>overlaps(h.box,buildingBox('castle',preview.pose))));
-  const different=options(next,'castle',built.placements).at(-1);
+  assert.ok(!next.remainingHouses.some(h=>overlaps(h.box,buildingBox('stables',preview.pose))));
+  const different=options(next,'stables',built.placements).at(-1);
   assert.ok(different);
-  const moved=buildVillage(built,next,'castle',different.pose);
-  assert.deepEqual(moved.placements,{castle:different.pose});
+  const moved=buildVillage(built,next,'stables',different.pose);
+  assert.deepEqual(moved.placements,{stables:different.pose});
   const restored=draw(200,moved).layout;
   assert.ok(restored.remainingHouses.includes(house));
   assert.deepEqual(restored.paths,next.paths);
@@ -81,35 +84,38 @@ test('a small building can replace one home, including on an outer street',()=>{
   }
 });
 
-test('blocked areas, arbitrary rotation, stale maps and locked types cannot be committed',()=>{
+test('blocked areas, arbitrary rotation, stale maps, castle moves and locked types cannot be committed',()=>{
   const camp=Object.freeze(newVillageProfile(42));
   const {layout}=createVillageView(()=>.5)(0,camp);
-  const {pose,house}=options(layout,'castle')[0];
-  for (const id of ['workshop','well','inn','other','__proto__']) {
+  const {pose,house}=options(layout,'stables')[0];
+  for (const id of ['castle','workshop','well','inn','other','__proto__']) {
     assert.equal(buildVillage(camp,layout,id,pose),camp);
   }
-  for (const bad of [null,{},'castle',{...pose,x:NaN},{...pose,depth:Infinity},{...pose,yaw:NaN}]) {
-    assert.equal(buildVillage(camp,layout,'castle',bad),camp);
-    assert.equal(validVillageProfile({...camp,placements:{castle:bad}}),false);
+  assert.equal(canPlace(layout,{},'castle',housePose(house,'castle')),false);
+  assert.equal(snapBuilding(layout,{},'castle',house).valid,false);
+  assert.equal(validVillageProfile({...camp,placements:{castle:castlePose}}),false);
+  for (const bad of [null,{},'stables',{...pose,x:NaN},{...pose,depth:Infinity},{...pose,yaw:NaN}]) {
+    assert.equal(buildVillage(camp,layout,'stables',bad),camp);
+    assert.equal(validVillageProfile({...camp,placements:{stables:bad}}),false);
   }
-  for (const point of [{x:-.78,depth:-.66},{x:0,depth:6},{x:12,depth:0}]) {
-    const blocked=snapBuilding(layout,{},'castle',point);
+  for (const point of [{x:-.78,depth:-.66},{x:0,depth:-5.85},{x:0,depth:6},{x:12,depth:0}]) {
+    const blocked=snapBuilding(layout,{},'stables',point);
     assert.ok(!blocked.valid);
-    assert.equal(buildVillage(camp,layout,'castle',blocked.pose),camp);
+    assert.equal(buildVillage(camp,layout,'stables',blocked.pose),camp);
   }
   for (const other of [{...pose,yaw:pose.yaw+.01},{...pose,x:pose.x+.001}]) {
-    assert.equal(buildVillage(camp,layout,'castle',other),camp);
+    assert.equal(buildVillage(camp,layout,'stables',other),camp);
   }
-  assert.equal(buildVillage(camp,{...layout,seed:7},'castle',pose),camp);
-  const built=buildVillage(camp,layout,'castle',pose);
+  assert.equal(buildVillage(camp,{...layout,seed:7},'stables',pose),camp);
+  const built=buildVillage(camp,layout,'stables',pose);
   assert.equal(buildVillage(built,layout,'archery',housePose(house,'archery')),built);
 });
 
-test('the same houses stay replaced through upgrades and reloads, with room for the keep',()=>{
+test('the same houses stay replaced through upgrades and reloads, with the castle fixed in place',()=>{
   let profile=newVillageProfile(4174);
   const draw=createVillageView(()=>.5);
   const {map,weather,layout}=draw(0,profile);
-  for (const id of ['castle','stables','archery']) {
+  for (const id of ['barracks','stables','archery']) {
     const preview=options(layout,id,profile.placements)[0];
     assert.ok(preview,id);
     profile=buildVillage(profile,layout,id,preview.pose);
@@ -126,6 +132,9 @@ test('the same houses stay replaced through upgrades and reloads, with room for 
     assert.deepEqual(plan.paths,before.paths);
     const reloaded=createVillageView(()=>.5)(0,current).layout;
     assert.deepEqual(reloaded.remainingHouses,plan.remainingHouses);
+    const {x:cx,depth:cd,yaw:cy}=plan.locations.castle;
+    assert.deepEqual({x:cx,depth:cd,yaw:cy},castlePose);
+    assert.deepEqual(reloaded.locations.castle,plan.locations.castle);
     for (const [id,pose] of Object.entries(profile.placements)) {
       const {x,depth,yaw}=plan.locations[id];
       assert.deepEqual({x,depth,yaw},pose);
@@ -136,6 +145,7 @@ test('the same houses stay replaced through upgrades and reloads, with room for 
     const {stables,archery}=plan.locations;
     assert.deepEqual(plan.stops.stables.face,[stables.x,stables.depth]);
     assert.ok(plan.villageRoute('stables','gate').length>1);
+    assert.ok(plan.villageRoute('command','gate').length>1);
     if (marks) {
       const [x,depth]=lotPosition(archery,...archery.chimney);
       assert.deepEqual(plan.chimneys.map(c=>[c.x,c.depth]),[[x,depth]]);
@@ -240,7 +250,10 @@ test('the same site grows from tents to the full city without restarting the day
     assert.equal(view.weather,weather);
     assert.equal(view.dayStart,dayStart);
     assert.equal(layout.level,i+1);
-    assert.equal(layout.locations.castle.name,['Command tent','Longhouse','Village hall','Castle','Castle'][i]);
+    assert.equal(layout.locations.castle.name,['Command tent','Longhouse','Village hall','Citadel','Castle'][i]);
+    assert.deepEqual({x:layout.locations.castle.x,depth:layout.locations.castle.depth,yaw:layout.locations.castle.yaw},castlePose);
+    if (i===3) assert.equal(layout.locations.castle.height,6.62);
+    if (i===4) assert.equal(layout.locations.castle.height,7.05);
     assert.equal(!!layout.locations.research,i>=1);
     assert.equal(!!layout.locations.workshop,i>=1);
     assert.equal(!!layout.locations.market,i>=2);

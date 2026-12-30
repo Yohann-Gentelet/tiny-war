@@ -14,9 +14,9 @@ import {siegeArm,siegeCycle,stoneImpactDuration,stonePosition,stoneRadius} from 
 import {isSiege,ramCycle,ramWheelRadius} from './siege.js?v=battering-ram1';
 import {hasBow,isMounted,mountedBowDrawTime} from './troop-types.js?v=horse-archer1';
 import {angleDifference} from './mounted-motion.js?v=movement2';
-import {KEEP_FLAG_HEIGHT,villagePosition} from './village-map.js?v=houses1';
-import {footprint as buildingFootprint,keepScale} from './village-placement.js?v=houses1';
-import {buildVillageArchitecture,CITY_RADIUS,outsideVillage} from './village-architecture.js?v=houses1';
+import {KEEP_FLAG_HEIGHT,villagePosition} from './village-map.js?v=houses2';
+import {footprint as buildingFootprint} from './village-placement.js?v=houses2';
+import {buildVillageArchitecture,CITY_RADIUS,outsideVillage} from './village-architecture.js?v=houses2';
 import {createVillageLights,villageLightLevel} from './village-lights.js?v=growth1';
 import {cameraPose,limitCameraPan,panCamera,rotateCamera,villageCameraDefault,zoomCamera} from './map-camera.js?v=village-view1';
 const box = new T.BoxGeometry();
@@ -44,6 +44,8 @@ const villageShapes={
  lean:new T.ExtrudeGeometry(leanProfile,prism).translate(0,0,-.5).rotateY(Math.PI/2),
  hip:hipGeometry(),
  round:new T.CylinderGeometry(.5,.5,1,10),
+ talus:new T.CylinderGeometry(.43,.54,1,10),
+ oct:new T.CylinderGeometry(.5,.5,1,8).rotateY(Math.PI/8),
  ring:new T.ExtrudeGeometry(wellProfile,prism).translate(0,0,-.5).rotateX(-Math.PI/2),
  target:new T.CylinderGeometry(.5,.5,1,8).rotateX(Math.PI/2),
  spire:new T.ConeGeometry(Math.SQRT1_2,1,4).rotateY(Math.PI/4),
@@ -2588,8 +2590,8 @@ export function battlefield(canvas,{header,reserves,weatherAudio,perspective=fal
    if (!layout.locations.castle) return;
    const {x,depth}=layout.locations.castle;
    const flag=castleFlags[0];
-   flag.position.set(x*scale,(ground(x,depth)+KEEP_FLAG_HEIGHT*keepScale)*scale,home-depth*scale);
-   flag.scale.set(1.49*scale,.85*scale,1.49*scale).multiplyScalar(keepScale);
+   flag.position.set(x*scale,(ground(x,depth)+KEEP_FLAG_HEIGHT)*scale,home-depth*scale);
+   flag.scale.set(1.49*scale,.85*scale,1.49*scale);
  }
 
  // Batch one local copy of the actual building. Hovering only moves this

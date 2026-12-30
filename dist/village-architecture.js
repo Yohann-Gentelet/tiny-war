@@ -1,5 +1,5 @@
-import {KEEP_FLAG_HEIGHT,villageBuildings,villagePoints} from './village-map.js?v=houses1';
-import {campfire,buildingBox,keepScale,shopScale} from './village-placement.js?v=houses1';
+import {KEEP_FLAG_HEIGHT,villageBuildings,villagePoints} from './village-map.js?v=houses2';
+import {campfire,buildingBox,shopScale} from './village-placement.js?v=houses2';
 import {wardPoints,VILLAGE_GATE_DEPTH,citadelWall as defaultWall,citadelTowers as defaultTowers,cityGate,
   lotPosition,plot,pointInPolygon,polygonEdgeDistance,villagePlots,villageRandom,overlaps,wardStalls,wardWells} from './village-wards.js?v=houses1';
 export {CITY_RADIUS} from './village-wards.js?v=houses1';
@@ -26,8 +26,8 @@ const leafPalettes=[
 ];
 
 // Before the walls go up, follow the outer tents, fences and cottages.
-const campEdge=[[-5,-2],[-3.6,-5.1],[1.5,-5.7],[3.4,-3.7],[4.6,-1],[4.7,2.2],[-3,3.8],[-4.8,2.7]];
-const hamletEdge=[[-7.2,-2],[-5.7,-5.7],[0,-6.7],[5.7,-6],[7.2,-3.5],[7.2,2],[3,4],[-3,4],[-7.2,.3]];
+const campEdge=[[-5,-2],[-3.6,-6.4],[0,-6.9],[3.6,-6.4],[4.6,-1],[4.7,2.2],[-3,3.8],[-4.8,2.7]];
+const hamletEdge=[[-7.2,-2],[-5.7,-6.4],[0,-7.4],[5.7,-6.4],[7.2,-3.5],[7.2,2],[3,4],[-3,4],[-7.2,.3]];
 const villageEdge=[...hamletEdge.slice(0,4),[7.7,-3.5],[7.7,2],[6.6,5.6],[4.9,7],[-5,7.2],[-7.4,4.4],[-7.7,0]];
 
 export function outsideVillage({level,hand,perimeter,citadel,locations,remainingHouses},x,z,padding) {
@@ -37,7 +37,9 @@ export function outsideVillage({level,hand,perimeter,citadel,locations,remaining
       if (Math.hypot(x-h.x,z-h.depth)<Math.max(h.box.w,h.box.d)+.18+padding) return false;
     }
     for (const [id,pose] of Object.entries(locations)) {
-      const box=buildingBox(id,pose,padding+.12);
+      const box=id==='castle'
+        ? plot(pose.x,pose.depth,(pose.width??3)+(padding+.12)*2,(pose.length??2)+(padding+.12)*2,pose.yaw)
+        : buildingBox(id,pose,padding+.12);
       const dx=x-box.x, dz=z-box.z;
       if (Math.abs(dx*box.c+dz*box.s)<box.w && Math.abs(dz*box.c-dx*box.s)<box.d) return false;
     }
@@ -86,25 +88,55 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
     }
   }
 
-  function curtain(from,to,wallIndex,height) {
+  function curtain(from,to,wallIndex,height,citadelStyle=false) {
     const dx=to[0]-from[0], dz=to[1]-from[1], length=Math.hypot(dx,dz);
     const yaw=Math.atan2(dz,dx), count=Math.max(1,Math.ceil(length/.58)), span=length/count;
     const top=Math.max(ground(...from),ground(...to),ground((from[0]+to[0])/2,(from[1]+to[1])/2))+height;
+    const ux=dx/length, uz=dz/length;
+    let nx=-uz, nz=ux;
+    const midX=(from[0]+to[0])/2, midZ=(from[1]+to[1])/2;
+    if (nx*midX+nz*(midZ+1.2)<0) { nx=-nx; nz=-nz; }
+    const baseD=citadelStyle ? .66 : .54;
+    const bodyD=citadelStyle ? .48 : .41;
+    const topD=citadelStyle ? .68 : .58;
     for (let index=0;index<count;index++) {
       const t=(index+.5)/count;
       const x=from[0]+dx*t, z=from[1]+dz*t;
-      const foot=ground(x,z)-.32;
-      // Battered stone base plinth + coursed ashlar body + parapet walk.
-      place(x,(foot+ground(x,z)+.24)/2,z,span+.02,.56,.52,masonry[2],true,yaw);
-      place(x,(top+foot)/2,z,span+.025,top-foot,.41,mortar,true,yaw);
+      const g=ground(x,z), foot=g-.34;
+      // Battered stone talus plinth + coursed ashlar body + crenellated parapet walk.
+      place(x,(foot+g+.34)/2,z,span+.025,.68,baseD,masonry[2],true,yaw);
+      place(x,(top+foot)/2,z,span+.025,top-foot,bodyD,mortar,true,yaw);
       for (let course=0;course<Math.ceil(height/.28);course++) {
         const shift=(course%2-.5)*span*.2;
-        place(x+dx/length*shift,top-.24-.27*course,z+dz/length*shift,span*.96,.24,.44,
+        place(x+ux*shift,top-.24-.27*course,z+uz*shift,span*.96,.24,bodyD+.03,
           masonry[(index*3+course+wallIndex)%masonry.length],true,yaw);
       }
-      place(x,top-.08,z,span+.025,.09,.49,mortar,true,yaw);
-      place(x,top,z,span+.027,.14,.58,trim,true,yaw);
-      if (index%2===0) place(x,top+.18,z,span*.61,.25,.48,masonry[0],true,yaw);
+      if (citadelStyle) {
+        // Exterior pilaster buttress every few bays + individual stone machicolation corbels.
+        if (index%3===1 && count>=2) {
+          const bh=height*.74;
+          place(x+nx*(bodyD/2+.08),g+bh/2-.06,z+nz*(bodyD/2+.08),.20,bh,.18,masonry[2],true,yaw);
+          place(x+nx*(bodyD/2+.09),g+bh-.04,z+nz*(bodyD/2+.09),.22,.08,.20,trim,true,yaw);
+        }
+        for (const shift of [-.24,.24]) {
+          place(x+ux*shift*span+nx*(bodyD/2+.05),top-.14,z+uz*shift*span+nz*(bodyD/2+.05),
+            .11,.17,.16,trim,true,yaw);
+        }
+        // Wall-walk deck + raised outer crenellated breastwork & inner guard rail.
+        place(x,top-.05,z,span+.027,.10,topD-.06,mortar,true,yaw);
+        place(x,top+.02,z,span+.03,.11,topD,trim,true,yaw);
+        place(x-nx*(topD/2-.07),top+.12,z-nz*(topD/2-.07),span+.02,.12,.11,masonry[2],true,yaw);
+        if (index%2===0) {
+          const mx=x+nx*(topD/2-.13), mz=z+nz*(topD/2-.13);
+          place(mx,top+.22,mz,span*.66,.30,.24,masonry[0],true,yaw);
+          place(mx,top+.39,mz,span*.70,.06,.28,trim,true,yaw);
+          if (index%4===0) place(mx+nx*.11,top+.22,mz+nz*.11,.055,.18,.04,shade,false,yaw);
+        }
+      } else {
+        place(x,top-.08,z,span+.025,.09,.49,mortar,true,yaw);
+        place(x,top,z,span+.027,.14,topD,trim,true,yaw);
+        if (index%2===0) place(x,top+.18,z,span*.61,.25,.48,masonry[0],true,yaw);
+      }
     }
   }
 
@@ -112,38 +144,115 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
     const across=Math.ceil(w/.46), along=Math.ceil(d/.46);
     for (const sign of [-1,1]) {
       for (let i=0;i<across;i++) {
-        place(x+(i-(across-1)/2)*w/across,y,z+sign*d/2,w/across*.64,.24,.21,trim);
+        const bx=x+(i-(across-1)/2)*w/across, bz=z+sign*d/2;
+        place(bx,y,bz,w/across*.64,.26,.22,masonry[0]);
+        place(bx,y+.15,bz,w/across*.68,.055,.25,trim);
       }
       for (let i=0;i<along;i++) {
-        place(x+sign*w/2,y,z+(i-(along-1)/2)*d/along,.21,.24,d/along*.64,trim);
+        const bx=x+sign*w/2, bz=z+(i-(along-1)/2)*d/along;
+        place(bx,y,bz,.22,.26,d/along*.64,masonry[0]);
+        place(bx,y+.15,bz,.25,.055,d/along*.68,trim);
       }
     }
   }
 
-  function tower(x,z,w,h,base=ground(x,z),round=false,conicalRoof=false) {
-    const shape=round ? 'round' : undefined;
+  function arrowLoop(x,y,z,axis='z',sign=1) {
+    if (axis==='z') {
+      place(x,y,z,.08,.34,.05,shade,false);
+      place(x,y+.03,z+sign*.005,.18,.055,.05,shade,false);
+    } else {
+      place(x,y,z,.05,.34,.08,shade,false);
+      place(x+sign*.005,y+.03,z,.05,.055,.18,shade,false);
+    }
+  }
+
+  function tower(x,z,w,h,base=ground(x,z),round=false,conicalRoof=false,
+      {machicolations=false,hoarding=false,bannerColor=null,spireColor='#3f5264',octagonal=false,spireRatio=1.28}={}) {
+    const shape=octagonal ? 'oct' : round ? 'round' : undefined;
     const foot=Math.min(base,ground(x-w*.43,z-w*.43),ground(x+w*.43,z+w*.43))-.44;
-    for (const [bottom,top,width,color] of [
-      [foot,base+.34,w+.18,masonry[2]],
-      [base+.34,base+h-.28,w,masonry[0]],
-      [base+h-.28,base+h-.14,w+.16,mortar],
-      [base+h-.14,base+h,w+.28,trim]
-    ]) place(x,(bottom+top)/2,z,width,top-bottom,width,color,true,undefined,shape);
-    if (conicalRoof) {
-      // Conical medieval turret spire perched cleanly over corbelled eaves.
-      const roofH=w*1.12;
-      place(x,base+h+roofH/2+.02,z,w*1.32,roofH,w*1.32,'#465868',true,0,'cone');
-      place(x,base+h+roofH+.1,z,.08,.22,.08,'#dfba68',false);
-    } else if (round) {
-      for (let i=0;i<8;i++) {
-        const angle=i*Math.PI/4;
-        place(x+Math.cos(angle)*w*.48,base+h+.12,z+Math.sin(angle)*w*.48,
-          .26,.24,.26,trim,true,angle);
+    // Battered stone talus base anchors round towers cleanly into the earth.
+    const talusTop=base+Math.min(.62,h*.28);
+    if (round) {
+      place(x,(foot+talusTop)/2,z,w+.28,talusTop-foot,w+.28,masonry[2],true,undefined,'talus');
+      place(x,talusTop,z,w+.12,.09,w+.12,trim,true,undefined,shape);
+    } else {
+      place(x,(foot+talusTop)/2,z,w+.22,talusTop-foot,w+.22,masonry[2],true,undefined,shape);
+    }
+    const shaftTop=base+h-.26;
+    place(x,(talusTop+shaftTop)/2,z,w,shaftTop-talusTop,w,masonry[0],true,undefined,shape);
+    // Horizontal stone stringcourses break up tall masonry shafts.
+    for (let y=talusTop+1.35;y<shaftTop-.6;y+=1.55) {
+      place(x,y,z,w+.09,.08,w+.09,masonry[2],true,undefined,shape);
+    }
+    // Corbelled stone machicolation brackets beneath the overhanging parapet crown.
+    if (machicolations) {
+      if (round || octagonal) {
+        const n=w>=1.25 ? 10 : 8;
+        for (let i=0;i<n;i++) {
+          const a=i*Math.PI*2/n;
+          place(x+Math.cos(a)*w*.51,base+h-.19,z+Math.sin(a)*w*.51,.12,.20,.16,trim,true,a);
+        }
+      } else {
+        for (const side of [-1,1]) for (const off of [-.34,0,.34]) {
+          place(x+off*w,base+h-.19,z+side*w*.52,.13,.20,.16,trim);
+          place(x+side*w*.52,base+h-.19,z+off*w,.16,.20,.13,trim);
+        }
       }
-    } else battlementSquare(x,base+h+.12,z,w,w);
-    for (let y=base+h-.62;y>base+.4;y-=.84) {
-      place(x,y,z+w*.499,.10,.34,.06,shade,false);
-      place(x+w*.499,y,z,.06,.34,.10,shade,false);
+    }
+    place(x,base+h-.18,z,w+.16,.12,w+.16,mortar,true,undefined,shape);
+    place(x,base+h-.05,z,w+.28,.14,w+.28,trim,true,undefined,shape);
+    if (hoarding) {
+      // Medieval cantilevered timber war-gallery (hourds) crowned with conical slate roof.
+      const hh=.54, hw=w+.34, hy=base+h+hh/2;
+      for (let i=0;i<8;i++) {
+        const a=i*Math.PI/4;
+        place(x+Math.cos(a)*w*.52,base+h-.04,z+Math.sin(a)*w*.52,.07,.24,.18,timber,false,a);
+      }
+      place(x,hy,z,hw,hh,hw,oak,true,0,'oct');
+      place(x,base+h+.05,z,hw+.04,.065,hw+.04,timber,false,0,'oct');
+      place(x,base+h+hh-.04,z,hw+.05,.065,hw+.05,timber,false,0,'oct');
+      for (let i=0;i<8;i++) {
+        const a=i*Math.PI/4;
+        place(x+Math.cos(a)*hw*.48,hy+.02,z+Math.sin(a)*hw*.48,.16,.16,.05,shade,false,a+Math.PI/2);
+      }
+      const roofH=hw*.96;
+      place(x,base+h+hh+roofH/2-.02,z,hw*1.26,roofH,hw*1.26,spireColor,true,0,'cone');
+      place(x,base+h+hh+roofH+.08,z,.07,.24,.07,'#e1ba64',false);
+    } else if (conicalRoof) {
+      // Steep gothic conical slate turret spire with eaves collar, dormer & gilded finial.
+      const roofH=w*spireRatio;
+      place(x,base+h+.04,z,w*1.16,.08,w*1.16,mortar,true,0,shape);
+      place(x,base+h+roofH/2+.04,z,w*1.32,roofH,w*1.32,spireColor,true,0,'cone');
+      if (w>=1.15) {
+        // Small slate dormer lucarne facing the front of the tower.
+        const dy=base+h+roofH*.34, dz=z+w*.40;
+        place(x,dy,dz,.24,.28,.26,timber,false);
+        place(x,dy-.01,dz+.135,.12,.16,.03,shade,false,0,'pane');
+        place(x,dy+.19,dz-.02,.32,.18,.34,spireColor,true,0,'gable');
+      }
+      place(x,base+h+roofH+.14,z,.07,.28,.07,'#e1ba64',false);
+      place(x,base+h+roofH+.27,z,.13,.13,.13,'#e1ba64',false,0,'round');
+    } else if (round || octagonal) {
+      place(x,base+h+.03,z,w-.08,.06,w-.08,mortar,true,undefined,shape);
+      const n=w>=1.25 ? 8 : 6;
+      for (let i=0;i<n;i++) {
+        const angle=i*Math.PI*2/n;
+        const mx=x+Math.cos(angle)*w*.50, mz=z+Math.sin(angle)*w*.50;
+        place(mx,base+h+.14,mz,.24,.26,.24,masonry[0],true,angle);
+        place(mx,base+h+.29,mz,.28,.055,.28,trim,true,angle);
+      }
+    } else battlementSquare(x,base+h+.14,z,w+.06,w+.06);
+    for (let y=base+h-.72;y>talusTop+.35;y-=.92) {
+      arrowLoop(x,y,z+w*.505,'z',1);
+      arrowLoop(x,y,z-w*.505,'z',-1);
+      arrowLoop(x+w*.505,y,z,'x',1);
+      arrowLoop(x-w*.505,y,z,'x',-1);
+    }
+    if (bannerColor) {
+      const by=base+h-.88;
+      place(x,by+.36,z+w*.53,.40,.055,.11,oak,false);
+      place(x,by,z+w*.54,.30,.72,.05,bannerColor,false);
+      place(x,by-.34,z+w*.54,.20,.14,.05,bannerColor,false);
     }
   }
 
@@ -156,103 +265,486 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
     torches.push({x,depth:z});
   }
 
-  function gatehouse(x,z,span,h,color,roofed=false) {
+  function gatehouse(x,z,span,h,color,roofed=false,citadelStyle=false) {
     const base=Math.max(ground(x-span,z),ground(x+span,z),ground(x,z));
-    const radius=span-.52, spring=h*.43;
+    const radius=span-.52, spring=h*(citadelStyle ? .34 : .42);
+    const towerW=citadelStyle ? 1.30 : 1.18;
     for (const side of [-1,1]) {
       const pier=x+side*span;
       torch(x+side*(radius+.14),z+.75);
-      tower(pier,z,1.14,h+(roofed ? .2 : 0),base,true,roofed);
-      place(pier,base+h-.84,z+.58,.28,.6,.05,color,false);
-      place(x+side*(radius+.1),base+spring/2,z,.24,spring,.86,masonry[1]);
-    }
-    const archTop=spring+radius;
-    place(x,base+(archTop+h)/2,z,span*2,h-archTop,.9,masonry[0]);
-    place(x,base+h-.14,z,span*2+.16,.09,.98,mortar);
-    place(x,base+h-.03,z,span*2+.22,.14,1.04,trim);
-    // Raised iron-and-oak portcullis teeth under the stone arch.
-    place(x,base+archTop-.16,z-.04,radius*1.65,.09,.08,timber,false);
-    for (let i=-2;i<=2;i++) {
-      place(x+i*radius*.34,base+archTop-.3,z-.04,.06,.34,.06,timber,false);
-    }
-    for (let i=0;i<9;i++) {
-      const angle=Math.PI*i/8, dx=Math.cos(angle), dy=Math.sin(angle);
-      place(x+dx*(radius+.08),base+spring+dy*(radius+.08),z+.09,
-        .24,.32,.96,i%2 ? masonry[1] : trim,true,[dx,dy,0]);
-      if (!roofed) {
-        const offset=(i-4)*span*.205;
-        place(x+offset,base+h+.11,z+.42,.2,.23,.25,trim);
+      tower(pier,z,towerW,h+(roofed ? .30 : .12),base,true,roofed,{
+        machicolations:true,
+        bannerColor:color,
+        spireRatio:citadelStyle ? 1.36 : 1.22
+      });
+      place(x+side*(radius+.12),base+spring/2,z,.28,spring,.96,masonry[1]);
+      if (citadelStyle) {
+        // Short projecting barbican stone cheek walls framing the gate approach.
+        place(x+side*(radius+.22),base+.44,z+.46,.22,.88,.48,masonry[2]);
+        place(x+side*(radius+.22),base+.92,z+.46,.26,.08,.52,trim);
+        place(x+side*(radius+.22),base+1.06,z+.52,.20,.20,.22,masonry[0]);
       }
     }
+    const archTop=spring+radius;
+    const bridgeD=citadelStyle ? 1.02 : .90;
+    place(x,base+(archTop+h)/2,z,span*2,h-archTop,bridgeD,masonry[0]);
+    place(x,base+h-.24,z,span*2+.10,.08,bridgeD+.08,masonry[2]);
+    // Corbelled stone machicolation gallery directly over the gate arch.
+    for (let i=-3;i<=3;i++) {
+      place(x+i*(span*.25),base+h-.16,z+bridgeD/2+.05,.12,.18,.14,trim);
+    }
+    place(x,base+h-.09,z,span*2+.18,.09,bridgeD+.16,mortar);
+    place(x,base+h+.02,z,span*2+.26,.14,bridgeD+.22,trim);
+    // Raised iron-and-oak portcullis grille (vertical spikes + crossbars) under the arch.
+    place(x,base+archTop-.14,z-.04,radius*1.68,.08,.08,timber,false);
+    place(x,base+archTop-.34,z-.04,radius*1.68,.06,.06,timber,false);
+    for (let i=-2;i<=2;i++) {
+      place(x+i*radius*.34,base+archTop-.28,z-.04,.065,.42,.065,timber,false);
+    }
+    // Voussoir arch stones + raised keystone.
+    for (let i=0;i<9;i++) {
+      const angle=Math.PI*i/8, dx=Math.cos(angle), dy=Math.sin(angle);
+      const key=i===4;
+      place(x+dx*(radius+.08),base+spring+dy*(radius+.08),z+.09,
+        key ? .30 : .24,key ? .38 : .32,bridgeD+.08,key ? trim : i%2 ? masonry[1] : trim,true,[dx,dy,0]);
+      if (!roofed) {
+        const offset=(i-4)*span*.205;
+        place(x+offset,base+h+.14,z+bridgeD/2,.22,.24,.24,masonry[0]);
+      }
+    }
+    // Heraldic stone crest centered above the archway.
+    const crestY=base+(archTop+h)/2-.04;
+    if (h-archTop>.52) {
+      place(x,crestY,z+bridgeD/2+.03,.46,.42,.07,trim);
+      place(x,crestY,z+bridgeD/2+.07,.34,.30,.04,color,false);
+      place(x,crestY+.02,z+bridgeD/2+.095,.06,.22,.025,'#e1ba64',false);
+      place(x,crestY+.04,z+bridgeD/2+.095,.20,.055,.025,'#e1ba64',false);
+    }
     if (roofed) {
-      place(x,base+h+.44,z,span*1.5,.84,1.18,'#485968',true,0,'gable');
-      place(x,base+h+.87,z,span*1.54,.055,.095,'#6b7882');
+      const hallH=citadelStyle ? .96 : .84;
+      place(x,base+h+hallH/2+.05,z,span*1.52,hallH,bridgeD+.28,'#3f5264',true,0,'gable');
+      place(x,base+h+hallH+.06,z,span*1.56,.06,.10,'#6b7882');
+      if (citadelStyle) {
+        // Central gatehouse watch belfry lantern crowning the steep slate roof.
+        const ly=base+h+hallH+.16;
+        place(x,ly,z,.44,.42,.44,oak,true,0,'oct');
+        place(x,ly+.02,z+.22,.16,.20,.04,shade,false,0,'pane');
+        place(x,ly+.46,z,.64,.58,.64,'#384a5b',true,0,'cone');
+        place(x,ly+.82,z,.055,.20,.055,'#e1ba64',false);
+      }
     }
   }
 
   function keep() {
     const {x,depth:z}=villageBuildings.castle;
-    const base=ground(x,z), terrace=base+1.79, w=4.36, length=2.84, body=4.84;
-    const front=z+length/2;
-    const foot=Math.min(ground(-2.95,z+1.63),ground(2.95,z+1.63),ground(0,z-1.6),base)-.52;
-    // Battered terraced stone motte foundation.
-    place(x,(terrace+foot)/2,z,6.18,terrace-foot,4.02,masonry[2],true,undefined,'round');
-    place(x,terrace-.19,z,6.24,.32,4.1,mortar,true,undefined,'round');
-    place(x,terrace-.06,z,6.32,.17,4.16,trim,true,undefined,'round');
-    place(x,terrace+.22,z,w+.48,.46,length+.46,masonry[2]);
-    place(x,terrace+body/2,z,w,body,length,masonry[0]);
-    for (const floor of [1.34,2.76,4.34]) {
-      place(x,terrace+floor,z,w+.1,.11,length+.1,masonry[2]);
-    }
-    // Machicolation corbel course and parapet.
-    place(x,terrace+body-.24,z,w+.24,.15,length+.28,mortar);
-    place(x,terrace+body,z,w+.38,.19,length+.4,trim);
-    place(x,terrace+body+.08,z,w-.18,.06,length-.2,mortar);
-    battlementSquare(x,terrace+body+.18,z,w+.18,length+.24);
-    place(x,terrace+body+.48,z-.06,3.58,.8,2.28,'#4d5e6b',true,undefined,'gable');
-    place(x,terrace+body+.89,z-.06,3.64,.065,.11,'#6d7b83');
+    const base=ground(x,z), terrace=base+1.56;
+    const foot=Math.min(ground(-2.95,z+1.63),ground(2.95,z+1.63),ground(0,z-1.6),base)-.54;
 
-    // Dressed stone courses & weathered quoins.
-    for (const [offset,y,width,tone] of [
-      [-1.23,.46,.39,1],[1.23,.48,.35,2],[-1.40,1.09,.29,3],[.99,1.19,.47,1],
-      [-.44,1.71,.31,4],[.64,2.20,.32,2],[-.91,2.43,.30,1],[1.15,2.61,.39,4],
-      [-1.16,3.00,.38,2],[.54,3.08,.38,1],[-.50,3.84,.49,1],[1.11,3.80,.36,3],
-      [-1.37,4.07,.27,4],[.35,4.13,.40,2]
-    ]) place(x+offset,terrace+y,front+.012,width,.126,.032,masonry[tone]);
-
-    // Rear round turrets with tall conical slate spires + front crenellated watch-turrets.
-    for (const side of [-1,1]) {
-      tower(x+side*1.98,z-1.08,1.14,5.75,terrace,true,true);
-      tower(x+side*1.96,z+1.12,1.26,5.24,terrace,false,false);
-      for (const floor of [1.94,3.44]) {
-        const y=terrace+floor, col=x+side*.96;
-        place(col,y,front+.03,.3,.52,.085,trim);
-        place(col,y+.025,front+.08,.17,.42,.036,shade,false,0,'pane');
-        place(col,y-.24,front+.105,.38,.11,.21,masonry[1]);
-        place(side*(w/2+.022),y,z-.28,.048,.46,.18,shade,false,0,'pane');
+    // 1. Battered stone motte foundation + crenellated chemise terrace wall.
+    place(x,(terrace+foot)/2,z,6.22,terrace-foot,4.10,masonry[2],true,undefined,'talus');
+    place(x,terrace-.14,z,6.04,.24,3.96,mortar,true,undefined,'round');
+    place(x,terrace-.03,z,6.18,.14,4.08,trim,true,undefined,'round');
+    for (let i=0;i<20;i++) {
+      const a=i*Math.PI*2/20;
+      const px=x+Math.sin(a)*2.94, pz=z+Math.cos(a)*1.92;
+      // Leave the front stairway portal open.
+      if (Math.cos(a)>.82 && Math.abs(Math.sin(a))<.36) continue;
+      place(px,terrace+.18,pz,.48,.34,.22,masonry[1],true,-a);
+      if (i%2===0) {
+        place(px,terrace+.40,pz,.28,.18,.24,masonry[0],true,-a);
+        place(px,terrace+.51,pz,.31,.05,.27,trim,true,-a);
       }
-      place(x+side*.68,terrace+2.56,front+.07,.24,1.06,.078,banner,false);
-      place(x+side*.68,terrace+3.12,front+.082,.4,.052,.13,oak,false);
     }
 
-    // Portcullis keep portal and royal crest above.
-    place(x,terrace+.76,front+.024,.88,1.38,.12,trim);
-    place(x,terrace+.69,front+.09,.66,1.16,.07,shade,false);
-    place(x,terrace+.65,front+.14,.54,1.04,.06,timber,false);
-    for (const dx of [-.14,0,.14]) place(x+dx,terrace+.65,front+.175,.045,.96,.03,darkOak,false);
-    place(x,terrace+3.36,front+.032,.56,.46,.084,trim);
-    place(x,terrace+3.36,front+.08,.42,.32,.036,banner,false);
-    for (const offset of [-.15,0,.15]) place(x+offset,terrace+3.43,front+.104,.05,.13,.026,trim,false);
+    // 2. Central Great Donjon (Main Keep) with clasping buttresses, corbelled
+    // machicolations, cantilevered corner bartizans & steep hipped slate roof.
+    const kx=x-.06, kz=z-.08, kw=3.06, kd=2.34, body=4.68;
+    const front=kz+kd/2;
+    place(kx,terrace+.24,kz,kw+.34,.50,kd+.34,masonry[2]);
+    place(kx,terrace+body/2,kz,kw,body,kd,masonry[0]);
+    for (const floor of [1.34,2.74,4.10]) {
+      place(kx,terrace+floor,kz,kw+.10,.10,kd+.10,masonry[2]);
+    }
+    // Norman/Angevin vertical clasping corner & mid-face stone buttresses.
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      place(kx+sx*(kw/2-.04),terrace+body*.46,kz+sz*(kd/2-.04),.34,body*.92,.34,masonry[1]);
+    }
+    for (const sx of [-1,1]) {
+      place(kx+sx*(kw*.26),terrace+body*.44,front+.06,.22,body*.88,.14,masonry[1]);
+      place(kx+sx*(kw*.26),terrace+body*.88+.03,front+.07,.25,.07,.16,trim);
+    }
 
-    const footDepth=-2.98, topDepth=front+.15, apron=ground(x,footDepth)-.08;
+    // Weathered ashlar stone courses on the donjon facade.
+    for (const [offset,y,width,tone] of [
+      [-1.08,.56,.36,1],[1.06,.62,.34,2],[-1.12,1.62,.30,3],[1.04,1.76,.38,1],
+      [-.52,2.14,.32,4],[.54,2.30,.30,2],[-1.05,3.12,.36,1],[1.08,3.26,.34,4],
+      [-.46,3.72,.38,2],[.48,3.84,.34,1]
+    ]) place(kx+offset,terrace+y,front+.015,width,.12,.032,masonry[tone]);
+
+    // Corbelled stone machicolations ringing the summit of the Great Donjon.
+    for (const side of [-1,1]) {
+      for (let i=-3;i<=3;i++) {
+        place(kx+i*.42,terrace+body-.22,kz+side*(kd/2+.08),.13,.22,.18,trim);
+      }
+      for (let i=-2;i<=2;i++) {
+        place(kx+side*(kw/2+.08),terrace+body-.22,kz+i*.44,.18,.22,.13,trim);
+      }
+    }
+    place(kx,terrace+body-.12,kz,kw+.26,.14,kd+.26,mortar);
+    place(kx,terrace+body+.02,kz,kw+.38,.16,kd+.38,trim);
+    place(kx,terrace+body+.09,kz,kw-.16,.06,kd-.16,mortar);
+    battlementSquare(kx,terrace+body+.20,kz,kw+.18,kd+.20);
+
+    // Steep hipped medieval slate roof + front dormer + stone chimney stack.
+    place(kx,terrace+body+.64,kz-.04,kw-.22,1.18,kd-.22,'#3d4f61',true,0,'hip');
+    place(kx,terrace+body+1.24,kz-.04,kw*.52,.07,.12,'#6b7882');
+    place(kx,terrace+body+.66,kz+kd*.34,.36,.36,.36,masonry[1]);
+    place(kx,terrace+body+.66,kz+kd*.34+.19,.18,.22,.035,shade,false,0,'pane');
+    place(kx,terrace+body+.92,kz+kd*.32,.46,.24,.44,'#384a5b',true,0,'gable');
+    place(kx-kw*.32,terrace+body+.96,kz-kd*.22,.34,1.22,.34,masonry[1]);
+    place(kx-kw*.32,terrace+body+1.60,kz-kd*.22,.42,.10,.42,trim);
+
+    // Cantilevered medieval corner bartizans (échauguettes) on the front upper corners.
+    for (const side of [-1,1]) {
+      const bx=kx+side*(kw/2+.06), bz=front+.04, by=terrace+body-1.08;
+      place(bx,by-.18,bz,.54,.44,.54,masonry[2],true,0,'talus');
+      place(bx,by+.56,bz,.62,1.12,.62,masonry[0],true,0,'round');
+      place(bx,by+1.16,bz,.70,.10,.70,trim,true,0,'round');
+      place(bx,by+.66,bz+.31,.11,.24,.04,shade,false,0,'pane');
+      place(bx,by+1.66,bz,.82,.94,.82,'#3a4c5e',true,0,'cone');
+      place(bx,by+2.20,bz,.05,.20,.05,'#e1ba64',false);
+    }
+
+    // Grand recessed arched Castle Portal + glowing twin gothic lancets + banners.
+    place(kx,terrace+.72,front+.04,.96,1.38,.14,trim);
+    place(kx,terrace+.64,front+.10,.70,1.16,.08,shade,false);
+    place(kx,terrace+.60,front+.145,.58,1.04,.06,timber,false);
+    for (const dx of [-.15,0,.15]) place(kx+dx,terrace+.60,front+.18,.045,.96,.03,darkOak,false);
+    for (const dy of [.36,.84]) place(kx,terrace+dy,front+.185,.56,.05,.03,'#3e3b38',false);
+    // Stone voussoir arch over the keep portal.
+    for (let i=0;i<7;i++) {
+      const a=Math.PI*i/6, adx=Math.cos(a), ady=Math.sin(a);
+      place(kx+adx*.42,terrace+1.14+ady*.34,front+.08,.16,.18,.14,i%2 ? trim : masonry[1],true,[adx,ady,0]);
+    }
+    // Royal heraldic crest & banners flanking the upper keep facade.
+    place(kx,terrace+3.36,front+.04,.58,.48,.085,trim);
+    place(kx,terrace+3.36,front+.09,.44,.34,.04,banner,false);
+    place(kx,terrace+3.38,front+.115,.07,.24,.025,'#e1ba64',false);
+    place(kx,terrace+3.41,front+.115,.24,.06,.025,'#e1ba64',false);
+    for (const side of [-1,1]) {
+      for (const floor of [2.04,3.44]) {
+        const wy=terrace+floor, wx=kx+side*.94;
+        place(wx,wy,front+.035,.32,.58,.085,trim);
+        place(wx,wy+.02,front+.085,.18,.46,.036,shade,false,0,'pane');
+        place(wx,wy-.27,front+.11,.40,.10,.20,masonry[1]);
+        place(kx+side*(kw/2+.025),wy,kz-.16,.05,.50,.20,shade,false,0,'pane');
+      }
+      place(kx+side*.58,terrace+2.42,front+.08,.26,1.16,.07,banner,false);
+      place(kx+side*.58,terrace+3.04,front+.09,.42,.055,.13,oak,false);
+    }
+
+    // 3. Asymmetric Medieval Castle Wings & Towers:
+    // East tall round Watch Donjon (Tour Maîtresse) with tall conical slate spire.
+    tower(x+1.88,z-.52,1.38,5.42,terrace,true,true,{machicolations:true,spireRatio:1.42,spireColor:'#384a5b'});
+    place(x+1.88,terrace+4.32,z-.52+.70,.16,.34,.04,shade,false,0,'pane');
+
+    // West Great Hall wing with perpendicular steep slate gable roof, buttresses & lancets.
+    const hx=x-1.88, hz=z+.04, hw=1.50, hd=1.96, hh=2.52;
+    place(hx,terrace+.18,hz,hw+.22,.38,hd+.22,masonry[2]);
+    place(hx,terrace+hh/2,hz,hw,hh,hd,masonry[1]);
+    place(hx,terrace+hh-.04,hz,hw+.12,.10,hd+.12,trim);
+    place(hx,terrace+hh+.62,hz,hd+.24,1.18,hw+.28,'#435566',true,Math.PI/2,'gable');
+    place(hx,terrace+hh+1.22,hz,.10,.07,hd+.28,'#6b7882');
+    for (const dz of [-.52,0,.52]) {
+      place(hx-hw/2-.06,terrace+hh*.46,hz+dz,.14,hh*.86,.18,masonry[2]);
+      if (dz!==0) place(hx-hw/2-.02,terrace+hh*.62,hz+dz*.58,.04,.64,.20,shade,false,0,'pane');
+    }
+    place(hx,terrace+hh*.62,hz+hd/2+.025,.28,.66,.04,shade,false,0,'pane');
+    place(hx,terrace+hh*.62,hz+hd/2+.01,.40,.76,.05,trim);
+    place(hx-.36,terrace+hh+.78,hz-.52,.28,1.16,.28,masonry[2]);
+    place(hx-.36,terrace+hh+1.38,hz-.52,.34,.09,.34,trim);
+
+    // Northwest rear cylindrical curtain tower + front corner bastion turrets.
+    tower(x-2.12,z-1.04,1.24,4.35,terrace,true,true,{machicolations:true,spireRatio:1.34,spireColor:'#3e5062'});
+    tower(x+1.86,z+1.06,1.16,2.58,terrace,true,false,{machicolations:true,bannerColor:banner});
+    tower(x-2.02,z+1.06,1.08,2.18,terrace,true,true,{machicolations:true,spireRatio:1.26,spireColor:'#435566'});
+
+    // Short connecting stone curtain wall between East Watch Donjon and SE Bastion.
+    place(x+1.86,terrace+1.10,z+.28,.48,2.20,1.24,masonry[0]);
+    place(x+1.86,terrace+2.24,z+.28,.58,.12,1.24,trim);
+    for (const dz of [-.26,.26]) place(x+2.06,terrace+2.42,z+.28+dz,.20,.26,.34,masonry[0]);
+
+    // 4. Grand Forebuilding Stone Staircase with stepped crenellated parapet walls.
+    const footDepth=-2.98, topDepth=front+.20, apron=ground(x,footDepth)-.08;
     for (let i=0;i<11;i++) {
       const progress=(i+1)/11, y=apron+(terrace-apron)*progress;
       const depth=footDepth+(topDepth-footDepth)*progress;
-      place(x,(y+apron)/2,depth,1.46,y-apron+.06,.22,masonry[(i+2)%masonry.length]);
-      place(x,y,depth,1.54,.075,.22,trim);
+      place(x,(y+apron)/2,depth,1.44,y-apron+.06,.22,masonry[(i+2)%masonry.length]);
+      place(x,y,depth,1.50,.075,.22,trim);
+      if (i%2===0) {
+        for (const side of [-1,1]) {
+          const sx=x+side*.80, wallH=(y-apron)+.46;
+          place(sx,apron+wallH/2,depth,.20,wallH,.34,masonry[1]);
+          place(sx,apron+wallH+.04,depth,.24,.07,.38,trim);
+        }
+      }
     }
-    place(x,base+(KEEP_FLAG_HEIGHT-1.86),z,.105,2.18,.105,timber,false);
-    for (const dx of [-1,0,1]) place(x+dx,terrace+4.74,front+.05,.16,.18,.04,shade,false,0,'pane');
+    for (const side of [-1,1]) {
+      place(x+side*.80,apron+.38,footDepth+.10,.28,.76,.28,masonry[2]);
+      place(x+side*.80,apron+.79,footDepth+.10,.34,.08,.34,trim);
+    }
+
+    // 5. Royal Flagpole reaching cleanly through the wind flag at KEEP_FLAG_HEIGHT.
+    const poleBottom=terrace+body+.8, poleTop=base+KEEP_FLAG_HEIGHT+.50;
+    place(x,(poleBottom+poleTop)/2,z,.10,poleTop-poleBottom,.10,timber,false);
+    place(x,poleTop+.06,z,.18,.18,.18,'#e1ba64',false,0,'round');
+  }
+
+  // Level 5 (Fortified city): a wide, multi-building medieval royal castle
+  // complex with an enclosed inner bailey curtain wall, 6 flanking towers,
+  // barbican gatehouse, Great Royal Donjon, Master Watchtower, Great Banquet
+  // Hall, Royal Chapel with steeple, and timber-framed courtyard wings.
+  function grandCastle() {
+    const {x,depth:z}=villageBuildings.castle;
+    const base=ground(x,z), terrace=base+1.16;
+    const foot=Math.min(ground(-4.2,z+1.7),ground(4.2,z+1.7),ground(0,z-1.9),base)-.56;
+
+    // 1. Wide stepped stone castle plateau & cobbled inner bailey courtyard.
+    const slabs=[
+      [x,z-1.16,6.10,1.65],
+      [x,z-.12,8.30,1.72],
+      [x,z+.88,9.10,1.76]
+    ];
+    for (const [sx,sz,sw,sd] of slabs) {
+      place(sx,(terrace+foot)/2,sz,sw+.24,terrace-foot,sd+.22,masonry[2]);
+      place(sx,terrace-.14,sz,sw+.06,.22,sd+.06,mortar);
+      place(sx,terrace-.02,sz,sw+.16,.12,sd+.16,trim);
+      place(sx,terrace+.04,sz,sw-.12,.05,sd-.12,paving[0]);
+    }
+
+    // 2. Enclosed Castle Inner Bailey Curtain Walls & 6 Corner/Flank Towers.
+    function baileyWall(from,to,h=1.42) {
+      const dx=to[0]-from[0], dz=to[1]-from[1], len=Math.hypot(dx,dz);
+      const yaw=Math.atan2(dz,dx), n=Math.max(1,Math.ceil(len/.54)), span=len/n;
+      for (let i=0;i<n;i++) {
+        const t=(i+.5)/n, wx=from[0]+dx*t, wz=from[1]+dz*t;
+        place(wx,terrace+h/2,wz,span+.03,h,.42,masonry[(i+1)%3],true,yaw);
+        place(wx,terrace+h-.14,wz,span+.03,.10,.48,mortar,true,yaw);
+        place(wx,terrace+h+.02,wz,span+.04,.12,.56,trim,true,yaw);
+        if (i%2===0) {
+          place(wx,terrace+h+.20,wz,span*.64,.26,.24,masonry[0],true,yaw);
+          place(wx,terrace+h+.35,wz,span*.68,.055,.27,trim,true,yaw);
+        }
+      }
+    }
+
+    const nw=[x-2.60,z-1.40], ne=[x+2.60,z-1.40];
+    const fw=[x-3.98,z+.02], fe=[x+3.98,z+.02];
+    const sw=[x-4.08,z+1.52], se=[x+4.08,z+1.52];
+    const gateL=[x-.94,z+1.58], gateR=[x+.94,z+1.58];
+
+    baileyWall(nw,ne,1.58);
+    baileyWall(nw,fw,1.46);
+    baileyWall(fw,sw,1.40);
+    baileyWall(ne,fe,1.46);
+    baileyWall(fe,se,1.40);
+    baileyWall(sw,gateL,1.38);
+    baileyWall(gateR,se,1.38);
+
+    // 6 Flanking Castle Drum Towers (varied medieval crowns: spires, hoarding, battlements).
+    tower(nw[0],nw[1],1.06,3.70,terrace,true,true,{machicolations:true,spireRatio:1.36,spireColor:'#3a4c5e'});
+    tower(ne[0],ne[1],1.06,3.85,terrace,true,true,{machicolations:true,spireRatio:1.38,spireColor:'#3a4c5e'});
+    tower(fw[0],fw[1],1.16,3.35,terrace,true,true,{machicolations:true,spireRatio:1.32,spireColor:'#3f5264'});
+    tower(fe[0],fe[1],1.16,3.10,terrace,true,false,{machicolations:true,hoarding:true,spireColor:'#3f5264'});
+    tower(sw[0],sw[1],1.18,2.55,terrace,true,false,{machicolations:true,bannerColor:banner});
+    tower(se[0],se[1],1.18,2.55,terrace,true,false,{machicolations:true,bannerColor:banner});
+
+    // 3. Dedicated Castle Barbican Gatehouse & Grand Forebuilding Staircase.
+    const gz=z+1.58, gh=2.45;
+    for (const side of [-1,1]) {
+      tower(x+side*.94,gz,.86,gh+.42,terrace,true,true,{machicolations:true,bannerColor:banner,spireRatio:1.36});
+      place(x+side*.60,terrace+.56,gz,.22,1.12,.76,masonry[1]);
+    }
+    const archSpring=terrace+.94, archRad=.46, archTop=archSpring+archRad;
+    place(x,(archTop+terrace+gh)/2,gz,1.88,terrace+gh-archTop,.78,masonry[0]);
+    for (let i=-2;i<=2;i++) place(x+i*.34,terrace+gh-.14,gz+.43,.10,.16,.12,trim);
+    place(x,terrace+gh+.02,gz,2.04,.12,.92,trim);
+    // Raised iron portcullis grille under the castle barbican arch.
+    place(x,archTop-.10,gz-.02,.82,.07,.07,timber,false);
+    for (let i=-2;i<=2;i++) place(x+i*.17,archTop-.22,gz-.02,.055,.32,.055,timber,false);
+    for (let i=0;i<7;i++) {
+      const a=Math.PI*i/6, adx=Math.cos(a), ady=Math.sin(a);
+      place(x+adx*(archRad+.06),archSpring+ady*(archRad+.06),gz+.06,
+        i===3 ? .22 : .18,i===3 ? .28 : .22,.82,i%2 ? masonry[1] : trim,true,[adx,ady,0]);
+    }
+    // Heraldic crest + steep slate barbican roof above the castle gate.
+    place(x,terrace+gh-.46,gz+.42,.42,.36,.06,trim);
+    place(x,terrace+gh-.46,gz+.46,.30,.24,.035,banner,false);
+    place(x,terrace+gh+.44,gz,1.38,.74,.96,'#3a4c5e',true,0,'gable');
+    place(x,terrace+gh+.82,gz,1.42,.05,.08,'#6b7882');
+
+    // Stepped stone staircase with crenellated parapet balustrades up to the barbican.
+    const footDepth=-2.95, topDepth=gz+.22, apron=ground(x,footDepth)-.08;
+    for (let i=0;i<9;i++) {
+      const progress=(i+1)/9, y=apron+(terrace-apron)*progress;
+      const depth=footDepth+(topDepth-footDepth)*progress;
+      place(x,(y+apron)/2,depth,1.46,y-apron+.06,.22,masonry[(i+2)%masonry.length]);
+      place(x,y,depth,1.52,.07,.22,trim);
+      if (i%2===0) {
+        for (const side of [-1,1]) {
+          const sx=x+side*.82, wallH=(y-apron)+.42;
+          place(sx,apron+wallH/2,depth,.20,wallH,.34,masonry[1]);
+          place(sx,apron+wallH+.04,depth,.24,.065,.38,trim);
+        }
+      }
+    }
+    for (const side of [-1,1]) {
+      place(x+side*.82,apron+.36,footDepth+.10,.28,.72,.28,masonry[2]);
+      place(x+side*.82,apron+.75,footDepth+.10,.34,.08,.34,trim);
+    }
+
+    // 4. Building 1 — Central Great Royal Donjon (Keep) rising above the bailey.
+    const kx=x-.04, kz=z-.42, kw=2.88, kd=2.04, body=5.05;
+    const kFront=kz+kd/2;
+    place(kx,terrace+.22,kz,kw+.28,.46,kd+.28,masonry[2]);
+    place(kx,terrace+body/2,kz,kw,body,kd,masonry[0]);
+    for (const floor of [1.40,2.85,4.28]) place(kx,terrace+floor,kz,kw+.10,.10,kd+.10,masonry[2]);
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      place(kx+sx*(kw/2-.04),terrace+body*.46,kz+sz*(kd/2-.04),.32,body*.92,.32,masonry[1]);
+    }
+    for (const sx of [-1,1]) {
+      place(kx+sx*(kw*.26),terrace+body*.44,kFront+.05,.20,body*.88,.12,masonry[1]);
+      place(kx+sx*(kw*.26),terrace+body*.88+.03,kFront+.06,.24,.07,.14,trim);
+    }
+    for (const side of [-1,1]) {
+      for (let i=-3;i<=3;i++) place(kx+i*.40,terrace+body-.22,kz+side*(kd/2+.08),.12,.22,.16,trim);
+      for (let i=-2;i<=2;i++) place(kx+side*(kw/2+.08),terrace+body-.22,kz+i*.40,.16,.22,.12,trim);
+    }
+    place(kx,terrace+body-.12,kz,kw+.24,.14,kd+.24,mortar);
+    place(kx,terrace+body+.02,kz,kw+.36,.16,kd+.36,trim);
+    place(kx,terrace+body+.09,kz,kw-.16,.06,kd-.16,mortar);
+    battlementSquare(kx,terrace+body+.20,kz,kw+.16,kd+.18);
+    // Steep hipped slate roof + glowing dormer + stone chimney stack.
+    place(kx,terrace+body+.64,kz-.04,kw-.22,1.18,kd-.20,'#384a5b',true,0,'hip');
+    place(kx,terrace+body+1.24,kz-.04,kw*.50,.07,.12,'#6b7882');
+    place(kx,terrace+body+.66,kz+kd*.34,.36,.36,.34,masonry[1]);
+    place(kx,terrace+body+.66,kz+kd*.34+.18,.18,.22,.035,shade,false,0,'pane');
+    place(kx,terrace+body+.92,kz+kd*.32,.46,.24,.42,'#344555',true,0,'gable');
+    place(kx-kw*.32,terrace+body+.96,kz-kd*.22,.32,1.22,.32,masonry[1]);
+    place(kx-kw*.32,terrace+body+1.60,kz-kd*.22,.40,.10,.40,trim);
+    // Cantilevered corner bartizans (échauguettes) on the front upper donjon corners.
+    for (const side of [-1,1]) {
+      const bx=kx+side*(kw/2+.06), bz=kFront+.04, by=terrace+body-1.08;
+      place(bx,by-.18,bz,.52,.42,.52,masonry[2],true,0,'talus');
+      place(bx,by+.56,bz,.60,1.12,.60,masonry[0],true,0,'round');
+      place(bx,by+1.16,bz,.68,.10,.68,trim,true,0,'round');
+      place(bx,by+.66,bz+.30,.11,.24,.04,shade,false,0,'pane');
+      place(bx,by+1.66,bz,.80,.92,.80,'#384a5b',true,0,'cone');
+      place(bx,by+2.18,bz,.05,.20,.05,'#e1ba64',false);
+    }
+    // Royal Donjon arched portal, glowing gothic windows & banners.
+    place(kx,terrace+.68,kFront+.04,.86,1.28,.12,trim);
+    place(kx,terrace+.60,kFront+.10,.62,1.08,.07,shade,false);
+    place(kx,terrace+.56,kFront+.14,.52,.98,.05,timber,false);
+    for (let i=0;i<7;i++) {
+      const a=Math.PI*i/6, adx=Math.cos(a), ady=Math.sin(a);
+      place(kx+adx*.38,terrace+1.08+ady*.30,kFront+.07,.14,.16,.12,i%2 ? trim : masonry[1],true,[adx,ady,0]);
+    }
+    place(kx,terrace+3.54,kFront+.04,.56,.46,.08,trim);
+    place(kx,terrace+3.54,kFront+.085,.42,.32,.04,banner,false);
+    place(kx,terrace+3.56,kFront+.11,.07,.22,.025,'#e1ba64',false);
+    place(kx,terrace+3.59,kFront+.11,.22,.055,.025,'#e1ba64',false);
+    for (const side of [-1,1]) {
+      for (const floor of [2.16,3.58]) {
+        const wy=terrace+floor, wx=kx+side*.90;
+        place(wx,wy,kFront+.035,.32,.58,.08,trim);
+        place(wx,wy+.02,kFront+.08,.18,.46,.035,shade,false,0,'pane');
+        place(wx,wy-.27,kFront+.10,.38,.09,.18,masonry[1]);
+        place(kx+side*(kw/2+.025),wy,kz-.10,.05,.48,.18,shade,false,0,'pane');
+      }
+      place(kx+side*.56,terrace+2.56,kFront+.075,.25,1.16,.065,banner,false);
+      place(kx+side*.56,terrace+3.18,kFront+.085,.40,.055,.12,oak,false);
+    }
+
+    // 5. Building 2 — Soaring Cylindrical Master Watchtower (Tour Maîtresse).
+    tower(x+1.66,z-.72,1.28,5.78,terrace,true,true,{machicolations:true,spireRatio:1.44,spireColor:'#344555'});
+    place(x+1.66,terrace+4.52,z-.72+.65,.16,.36,.04,shade,false,0,'pane');
+
+    // 6. Building 3 — East Great Banquet Hall (Palas) with gothic windows, roof lantern & chimney.
+    const hx=x+2.58, hz=z+.08, hw=2.10, hd=1.38, hh=2.16;
+    place(hx,terrace+.16,hz,hw+.18,.34,hd+.18,masonry[2]);
+    place(hx,terrace+hh/2,hz,hw,hh,hd,masonry[1]);
+    place(hx,terrace+hh-.04,hz,hw+.12,.10,hd+.12,trim);
+    place(hx,terrace+hh+.56,hz,hw+.24,1.08,hd+.22,'#3f5264',true,0,'gable');
+    place(hx,terrace+hh+1.12,hz,hw+.28,.065,.10,'#6b7882');
+    // Ornate roof ridge smoke-lantern / belfry louver on the Great Banquet Hall.
+    place(hx,terrace+hh+1.26,hz,.44,.42,.44,oak,true,0,'oct');
+    place(hx,terrace+hh+1.28,hz+.22,.16,.20,.035,shade,false,0,'pane');
+    place(hx,terrace+hh+1.70,hz,.62,.54,.62,'#344555',true,0,'cone');
+    place(hx,terrace+hh+2.02,hz,.05,.18,.05,'#e1ba64',false);
+    // Tall stone hall chimney + buttresses + glowing gothic banquet windows.
+    place(hx+hw*.36,terrace+hh+.78,hz-hd*.28,.28,1.24,.28,masonry[2]);
+    place(hx+hw*.36,terrace+hh+1.42,hz-hd*.28,.35,.09,.35,trim);
+    for (const dx of [-.66,0,.66]) {
+      place(hx+dx,terrace+hh*.56,hz+hd/2+.02,.34,.74,.05,trim);
+      place(hx+dx,terrace+hh*.56,hz+hd/2+.05,.20,.62,.035,shade,false,0,'pane');
+    }
+    for (const dx of [-.98,-.33,.33,.98]) {
+      place(hx+dx,terrace+hh*.46,hz+hd/2+.04,.14,hh*.88,.12,masonry[2]);
+    }
+
+    // 7. Building 4 — West Royal Castle Chapel with stone bell steeple & golden cross.
+    const cx=x-2.56, cz=z+.02, cw=2.04, cd=1.28, ch=1.98;
+    place(cx,terrace+.15,cz,cw+.16,.32,cd+.16,masonry[2]);
+    place(cx,terrace+ch/2,cz,cw,ch,cd,masonry[0]);
+    place(cx,terrace+ch-.04,cz,cw+.12,.10,cd+.12,trim);
+    place(cx,terrace+ch+.54,cz,cw+.22,1.02,cd+.20,'#3b4c5c',true,0,'gable');
+    place(cx,terrace+ch+1.06,cz,cw+.26,.06,.09,'#6b7882');
+    for (const dx of [-.56,0,.56]) {
+      place(cx+dx,terrace+ch*.56,cz+cd/2+.02,.28,.72,.05,trim);
+      place(cx+dx,terrace+ch*.56,cz+cd/2+.05,.16,.60,.035,shade,false,0,'pane');
+    }
+    for (const dx of [-.88,-.28,.28,.88]) {
+      place(cx+dx,terrace+ch*.46,cz+cd/2+.04,.13,ch*.88,.12,masonry[2]);
+    }
+    // Slender stone chapel bell steeple crowned with steep spire & golden cross.
+    const stx=cx+.74, stz=cz-.10, sth=3.26;
+    place(stx,terrace+sth/2,stz,.70,sth,.70,masonry[1]);
+    place(stx,terrace+sth-.52,stz,.78,.09,.78,trim);
+    place(stx,terrace+sth-.22,stz+.36,.22,.36,.04,shade,false,0,'pane');
+    place(stx,terrace+sth+.58,stz,.88,1.14,.88,'#354656',true,0,'cone');
+    place(stx,terrace+sth+1.26,stz,.045,.30,.045,'#e1ba64',false);
+    place(stx,terrace+sth+1.31,stz,.20,.045,.045,'#e1ba64',false);
+
+    // 8. Building 5 — Warm Timber-Framed Inner Bailey Courtyard Wings (Guardhouse & Solar Gallery).
+    for (const [side,roofColor] of [[-1,'#8f4d39'],[1,'#765843']]) {
+      const wx=x+side*2.46, wz=z+1.06, ww=1.98, wd=.78, wh=1.26;
+      const lowerH=wh*.48, upperH=wh-lowerH;
+      place(wx,terrace+lowerH/2,wz,ww,lowerH,wd,masonry[1]);
+      place(wx,terrace+lowerH,wz,ww+.10,.07,wd+.10,timber,false);
+      place(wx,terrace+lowerH+upperH/2,wz,ww+.08,upperH,wd+.08,plaster);
+      for (const ox of [-.92,-.30,.30,.92]) {
+        place(wx+ox,terrace+lowerH+upperH/2,wz-wd/2-.05,.055,upperH,.05,timber,false);
+      }
+      for (const ox of [-.58,0,.58]) {
+        place(wx+ox,terrace+lowerH+upperH*.54,wz-wd/2-.06,.16,.18,.03,shade,false,0,'pane');
+        place(wx+ox,terrace+lowerH*.48,wz-wd/2-.02,.26,.44,.04,shade,false);
+      }
+      // Pitched lean-to courtyard roof sloping inward toward the bailey.
+      place(wx,terrace+wh+.28,wz,ww+.16,.56,wd+.22,roofColor,true,Math.PI,'lean');
+    }
+
+    // 9. Inner Bailey Octagonal Stone Courtyard Fountain / Wellhead.
+    const fy=terrace+.04, fz=z+.98;
+    place(x,fy+.18,fz,.82,.36,.82,masonry[2],true,0,'ring');
+    place(x,fy+.36,fz,.88,.08,.88,trim,true,0,'ring');
+    place(x,fy+.14,fz,.58,.05,.58,'#578998',false,0,'round');
+    place(x,fy+.44,fz,.18,.52,.18,trim,true,0,'oct');
+
+    // 10. Royal Flagpole rising through the Great Royal Donjon to KEEP_FLAG_HEIGHT.
+    const poleBottom=terrace+body+.75, poleTop=base+KEEP_FLAG_HEIGHT+.50;
+    place(x,(poleBottom+poleTop)/2,z,.10,poleTop-poleBottom,.10,timber,false);
+    place(x,poleTop+.06,z,.18,.18,.18,'#e1ba64',false,0,'round');
   }
 
   function rotatedPlace(cx,cz,yaw) {
@@ -530,13 +1022,12 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
 
   function outerWall() {
     for (const [i,[x,z]] of perimeter.entries()) {
-      if (i) curtain(perimeter[i-1],[x,z],i,1.55);
+      if (i) curtain(perimeter[i-1],[x,z],i,1.48,false);
       if (!i || i===perimeter.length-1) continue;
       const roofed=i%3===1, y=ground(x,z);
-      tower(x,z,1.32,2.52,y,true,roofed);
-      if (roofed) place(x,y+1.82,z+.68,.36,.88,.055,banner,false);
+      tower(x,z,1.32,2.38,y,true,roofed,{machicolations:roofed,bannerColor:roofed ? banner : null,spireRatio:1.18});
     }
-    gatehouse(0,cityGate,1.6,3.05,banner,true);
+    gatehouse(0,cityGate,1.6,2.85,banner,true,false);
   }
 
   const random=villageRandom(layout.seed^0x985ca0d5);
@@ -743,7 +1234,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
     const roof=pickRoof(isThatch);
     const gableFront=archetype===1;
     const jetty=(archetype===0 || archetype===4) && level>=3 && !small;
-    const stoneLower=archetype===4 && level>=4;
+    const stoneLower=level>=4 && (!outer ? archetype!==2 : archetype===4);
     const chimneySide=level>=2 && (!small || (style>>10)%2===0) ? flip : 0;
     const dormer=archetype===4 && level>=4 && bw>=.76;
     const baseH=small ? .44 : archetype===2 ? .50 : archetype===0 || archetype===4 ? .72 : .62;
@@ -1018,19 +1509,30 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
       tent(id,site);
       return;
     }
-    if (id==='castle' && level>=4 || id==='chapel') {
-      const castle=id==='castle';
-      const source=castle ? villageBuildings.castle : villagePoints.chapel;
-      const scale=castle ? keepScale : 1, base=ground(x,z);
+    if (id==='castle' && level>=4) {
+      const drawCastle=level===5 ? grandCastle : keep;
+      if (!previewId) {
+        drawCastle();
+        return;
+      }
+      const source=villageBuildings.castle, base=ground(x,z);
       const draw=rotatedPlace(x,z,yaw);
-      // These landmarks are assemblies of towers and terraces. Transform
-      // every part around a single ground pivot, including the front steps.
       const prev=place, floor=ground;
       ground=()=>0;
-      place=(u,y,v,w,h,d,color,snow,angle,shape)=>draw(x+(u-source.x)*scale,base+y*scale,
-        z+(v-source.depth+(castle ? 0 : .95))*scale,w*scale,h*scale,d*scale,color,snow,angle,shape);
-      if (castle) keep();
-      else church();
+      place=(u,y,v,w,h,d,color,snow,angle,shape)=>draw(x+(u-source.x),base+y,
+        z+(v-source.depth),w,h,d,color,snow,angle,shape);
+      drawCastle();
+      place=prev;
+      ground=floor;
+    } else if (id==='chapel') {
+      const source=villagePoints.chapel, base=ground(x,z);
+      const draw=rotatedPlace(x,z,yaw);
+      // Transform the chapel's nave, tower and yard around a single ground pivot.
+      const prev=place, floor=ground;
+      ground=()=>0;
+      place=(u,y,v,w,h,d,color,snow,angle,shape)=>draw(x+(u-source.x),base+y,
+        z+(v-source.depth+.95),w,h,d,color,snow,angle,shape);
+      church();
       place=prev;
       ground=floor;
     } else if (villageBuildings[id]) {
@@ -1094,16 +1596,38 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
   if (level<=2) hearth();
   if (level===5) outerWards();
   if (level>=4) {
-    innerWall.slice(0,-1).forEach((start,i)=>curtain(start,innerWall[i+1],i,1.05));
+    // Tall, buttressed and machicolated citadel ramparts rise clearly above the
+    // outer town walls, reinforced by conical-spire, hoarded and crenellated bastions.
+    innerWall.slice(0,-1).forEach((start,i)=>curtain(start,innerWall[i+1],i,1.82,true));
     for (const [idx,i] of innerTowers.entries()) {
-      tower(...innerWall[i],1.1,1.72,undefined,true,idx%2===1);
+      const mode=idx%3;
+      const hoarding=mode===2;
+      const conical=mode===1;
+      const h=conical ? 2.95 : hoarding ? 2.68 : 2.75;
+      tower(...innerWall[i],1.30,h,undefined,true,conical,{
+        machicolations:true,
+        hoarding,
+        bannerColor:mode!==2 ? banner : null,
+        spireRatio:1.36
+      });
     }
-    gatehouse(0,gate,1.38,2.32,banner,level>=4);
+    gatehouse(0,gate,1.38,2.95,banner,true,true);
+    for (const side of [-1,1]) {
+      torch(side*1.35,-3.7);
+      // Heraldic citadel standards flanking the castle stairs.
+      const sx=side*1.58, sz=-3.92, sy=ground(sx,sz);
+      place(sx,sy+.14,sz,.24,.28,.24,masonry[2]);
+      place(sx,sy+1.16,sz,.07,2.04,.07,timber,false);
+      place(sx,sy+2.20,sz,.12,.12,.12,'#e1ba64',false,0,'round');
+      place(sx-side*.24,sy+1.78,sz,.44,.64,.04,banner,false);
+      place(sx-side*.24,sy+2.10,sz,.48,.05,.07,oak,false);
+    }
   }
   if (level>=3) for (const side of [-1,1]) torch(side*.86,5.22);
   for (const lane of layout.paths) {
     for (let i=1;i<lane.length;i++) pave(lane[i-1],lane[i],level>=4 ? .6 : .48,level>=4 ? cobbles : dirt);
   }
+  if (level<=3) pave(layout.innerNodes?.castle??[0,-2.72],[0,-4.45],.52,dirt);
   innerYards();
   for (const home of layout.remainingHouses) residence(home);
   for (const [id,pose] of Object.entries(locations)) building(id,pose);
@@ -1113,6 +1637,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
   const plazas=[];
   if (level>=4) {
     const innerCross=layout.innerNodes?.lowerCross??[0,2.2];
+    const castleCourt=layout.innerNodes?.castle??[0,-2.72];
     const square=(cx,cz,rx,rz)=>{
       const pts=[];
       for (let i=0;i<8;i++) {
@@ -1124,6 +1649,7 @@ export function buildVillageArchitecture(emit,ground,banner,layout,previewId) {
     };
     plazas.push(square(0,gate-.55,1.65,1.15));
     plazas.push(square(innerCross[0],innerCross[1],1.25,1.05));
+    plazas.push(square(castleCourt[0],castleCourt[1],1.35,.95));
   }
   if (level===5 && layout.plazas) plazas.push(...layout.plazas);
   const boundary=level===5 ? perimeter : level===4 ? innerWall : null;

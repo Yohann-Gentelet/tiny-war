@@ -1,6 +1,6 @@
-import {availableBuildings,canPlace,validPose,villageProgress} from './village-placement.js?v=houses1';
-import {migrateVillageBuildings} from './village-map.js?v=houses1';
-export {availableBuildings,villageProgress,villageLevels} from './village-placement.js?v=houses1';
+import {availableBuildings,canPlace,validPose,villageProgress} from './village-placement.js?v=houses2';
+import {migrateVillageBuildings} from './village-map.js?v=houses2';
+export {availableBuildings,villageProgress,villageLevels} from './village-placement.js?v=houses2';
 
 export const MAX_VILLAGE_SEED=0xffffffff;
 export const VILLAGE_PROFILE_KEY='tiny-war-village-profile';

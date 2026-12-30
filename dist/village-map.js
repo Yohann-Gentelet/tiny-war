@@ -5,8 +5,8 @@ import {advanceWeather,createWeather,refreshWeatherTemperature} from './weather.
 import {CITY_RADIUS,VILLAGE_GATE_DEPTH,cityGate,lotPosition,generateWards,villageRandom,wardPoints} from './village-wards.js?v=houses1';
 import {householdCount} from './village-routines.js?v=growth1';
 import {createVillageLife} from './village-life.js?v=houses1';
-import {availableBuildings,campfire,canPlace,housePose,keepScale,shopScale,replacedHouses,villageProgress} from './village-placement.js?v=houses1';
-import {settleHouses,attachDoors,hasCoreCapacity} from './village-paths.js?v=houses1';
+import {availableBuildings,campfire,canPlace,castlePose,housePose,shopScale,replacedHouses,villageProgress} from './village-placement.js?v=houses2';
+import {settleHouses,attachDoors,hasCoreCapacity} from './village-paths.js?v=houses2';
 
 export {VILLAGE_HALF_WIDTH} from './village-wards.js?v=houses1';
 export {VILLAGE_GATE_DEPTH};
@@ -29,7 +29,7 @@ export const villagePoints={
 
 
 const tents={
-  castle:{name:'Command tent',x:0,depth:-4.38,width:2.55,length:1.88,height:1.96,yaw:-.15},
+  castle:{name:'Command tent',...castlePose,width:2.55,length:1.88,height:1.96},
   barracks:{name:'Infantry tent',x:-3.24,depth:-1.55,width:2,length:1.6,height:1.55,yaw:-1.18},
   archery:{name:'Archers’ tent',x:3.3,depth:-.5,width:1.88,length:1.47,height:1.53,yaw:1.44},
   stables:{name:'Riders’ tent',x:-1.85,depth:1.95,width:2.1,length:1.64,height:1.56,yaw:-2.76}
@@ -37,7 +37,6 @@ const tents={
 
 // Before the walls go up, buildings turn toward the green and its side paths.
 const earlySites={
-  castle:{x:-.48,depth:-5.22,yaw:-.21},
   barracks:{x:-4.52,depth:-4.29,yaw:-.56},
   stables:{x:4.48,depth:-4.56,yaw:.38},
   research:{x:-5.92,depth:-1.12,yaw:-1.19},
@@ -48,12 +47,17 @@ const earlySites={
 // Model specifications. Original anchors are retained to import older villages.
 export function villageModels(level) {
   if (level===1) return tents;
-  if (level>=4) return {...villageBuildings,...villagePoints,...(level===5 ? wardPoints : {})};
+  if (level>=4) {
+    const castle=level===4
+      ? {...villageBuildings.castle,name:'Citadel'}
+      : {...villageBuildings.castle,name:'Castle',height:7.05};
+    return {...villageBuildings,castle,...villagePoints,...(level===5 ? wardPoints : {})};
+  }
   const hamlet=level===2;
   const plots=hamlet ? {well:villagePoints.well} : {...villagePoints};
   for (const [id,building] of Object.entries(villageBuildings)) {
     if (id==='castle') {
-      plots[id]={name:hamlet ? 'Longhouse' : 'Village hall',x:0,depth:-4.95,
+      plots[id]={name:hamlet ? 'Longhouse' : 'Village hall',...castlePose,
         width:hamlet ? 2.85 : 3.64,length:2,wallHeight:hamlet ? 1 : 1.65,
         roofHeight:hamlet ? .9 : 1.12,height:hamlet ? 2.3 : 4.5,roof:hamlet ? '#bf8e4a' : '#596f79'};
     } else if (hamlet && ['workshop','research'].includes(id)) {
@@ -61,7 +65,7 @@ export function villageModels(level) {
     } else {
       plots[id]=hamlet ? {...building,wallHeight:.8,roofHeight:.66,height:1.76,roof:'#bc904e'} : building;
     }
-    plots[id]={...plots[id],...earlySites[id]};
+    if (earlySites[id]) plots[id]={...plots[id],...earlySites[id]};
   }
   return plots;
 }
@@ -113,13 +117,14 @@ function originalPose(plan,models,id) {
 export function migrateVillageBuildings(profile) {
   const level=villageProgress(profile).level;
   const plan={...generatePlan(homeMap(profile.seed)),level};
+  const allowed=availableBuildings(level);
   const models=villageModels(level), placements={};
   // Import both assigned plots and free placement. Give large buildings
   // first choice of the closest compatible frontage.
   const entries=[];
   for (const [site,value] of Object.entries(profile.placements)) {
     const id=typeof value==='string' ? value : site;
-    if (!Object.hasOwn(models,id)) continue;
+    if (!allowed.includes(id)) continue;
     const point=typeof value==='string' ? originalPose(plan,models,Object.hasOwn(models,site) ? site : id) : value;
     const candidates=plan.houses.filter(h=>level===5 || !h.outer).map(h=>housePose(h,id))
       .filter(p=>canPlace(plan,{},id,p));
@@ -147,13 +152,12 @@ export function migrateVillageBuildings(profile) {
 }
 
 export function createVillageLayout(map,level=5,placements,plan=generatePlan(map)) {
-  const models=villageModels(level), locations={}, chimneys=[];
+  const models=villageModels(level), locations={castle:{...models.castle,...castlePose}}, chimneys=[];
   for (const id of availableBuildings(level)) {
     const pose=placements ? placements[id] : originalPose(plan,models,id);
     if (!pose) continue;
     const model=models[id];
-    const height=id==='castle' && level>=4 ? model.height*keepScale : model.height;
-    const location=(!placements && plan.points[id]) || {...model,...pose,height:height??1.25};
+    const location=(!placements && plan.points[id]) || {...model,...pose,height:model.height??1.25};
     locations[id]=location;
     const chimney=model.hearth ? [-.65,-.49,model.height-.26].map(value=>value*shopScale) : model.chimney;
     if (chimney && (level>=3 || id==='archery' && level===2)) {

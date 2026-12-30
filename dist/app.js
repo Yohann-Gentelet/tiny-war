@@ -6,7 +6,7 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=horse-archer1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
 import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=player-placement1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=houses1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=houses2';
 import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=horse-archer1';
 import {soldierSignal} from './soldier-signals.js?v=horse-archer1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
@@ -16,9 +16,9 @@ import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js
 import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=houses1';
+import {createHomeVillage} from './home-village.js?v=houses2';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
-import {createVillageStore,recordVillageBattle,villageProgress} from './village-profile.js?v=houses1';
+import {createVillageStore,recordVillageBattle,villageProgress} from './village-profile.js?v=houses2';
 
 const el = id => document.getElementById(id);
 const homeRoot=el('home-village'), battleRoot=el('battle');

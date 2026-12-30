@@ -13,7 +13,7 @@ import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
 import {setCombatObserver} from '../../dist/game.js';
 import {createCombatLog} from './combat-log.js';
 import {attachCombatLog} from './combat-log-view.js';
-import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,villageLevels} from '../../dist/village-profile.js?v=houses1';
+import {createVillageStore,MAX_VILLAGE_SEED,newVillageProfile,validVillageProfile,villageLevels} from '../../dist/village-profile.js?v=houses2';
 
 const troopNames={soldier:'Soldats',archer:'Archers',cavalry:'Cavalerie',catapult:'Catapulte',
   batteringRam:'Bélier',horseArcher:'Archers montés'};

@@ -1,5 +1,5 @@
 import {lotPosition,overlaps,plot,pointInPolygon,polygonEdgeDistance,villageRandom,VILLAGE_GATE_DEPTH,wardPoints} from './village-wards.js?v=houses1';
-import {campfire,canPlace,entrance,houseFor,housePose,replacedHouses,shopScale} from './village-placement.js?v=houses1';
+import {campfire,canPlace,castleBoxes,castlePose,entrance,houseFor,housePose,replacedHouses,shopScale} from './village-placement.js?v=houses2';
 
 function pointInBox(box,x,z,margin=0) {
   const dx=x-box.x, dz=z-box.z;
@@ -87,7 +87,8 @@ export function settleHouses(plan,attempt=0) {
   const houses=[], paths=[], infrastructure=plan.infrastructure.slice();
   const fire=plot(campfire.x,campfire.depth,1.76,1.64);
   const gate=plot(0,VILLAGE_GATE_DEPTH,2.4,2.95);
-  infrastructure.push(fire,gate);
+  const castleReserved=castleBoxes();
+  infrastructure.push(fire,gate,...castleReserved);
   const citadel=plan.citadel;
 
   function add(x,depth,yaw,street,apron,outer=false,width=.90,length=.80,attached=false) {
@@ -98,14 +99,15 @@ export function settleHouses(plan,attempt=0) {
   }
 
   // Gently curving medieval high street from the south gate past the
-  // central hearth green toward the upper manor quarter.
+  // central hearth green up to the fixed castle forecourt.
   const gateNode=[0,VILLAGE_GATE_DEPTH];
   const gateStop=[0,5.12];
   const lowerCross=[(random()-.5)*.62,2.35+(random()-.5)*.28];
   const firesideNode=[.12+random()*.32,.35+(random()-.5)*.18];
   const hearthNode=[.12+random()*.32,-1.35+(random()-.5)*.18];
   const upperCross=[(random()-.5)*.62,-1.82+(random()-.5)*.16];
-  const main=[gateNode,gateStop,lowerCross,firesideNode,hearthNode,upperCross];
+  const castleNode=[0,-2.72];
+  const main=[gateNode,gateStop,lowerCross,firesideNode,hearthNode,upperCross,castleNode];
 
   const mainSegments=[];
   for (let i=1;i<main.length;i++) {
@@ -137,7 +139,7 @@ export function settleHouses(plan,attempt=0) {
       const next=[nx,nz];
       const ang=Math.atan2(nz-cz,nx-cx);
       const roadBox=plot((cx+nx)/2,(cz+nz)/2,segLen+.1,.48,ang);
-      if (overlaps(roadBox,fire) || overlaps(roadBox,gate)) break;
+      if (overlaps(roadBox,fire) || overlaps(roadBox,gate) || castleReserved.some(b=>overlaps(roadBox,b))) break;
       infrastructure.push(roadBox);
       nodes.push(next);
       const seg={from:[cx,cz],to:next,len:segLen,ang,nodes:[],upper,close:false};
@@ -153,22 +155,15 @@ export function settleHouses(plan,attempt=0) {
   growLane(upperCross,-1,true);
   growLane(upperCross,1,true);
 
-  // Connect a single gently curving northern rampart lane hugging strictly
-  // north of z = -6.5 (connected from one outer upper-lane end) so back-to-back
-  // houses fill the northern citadel while leaving the entire ~11x4.7 central-
-  // northern manor block road-free for movable Castle Keep placements.
-  // Connect a wall-hugging northern rampart lane (chemin de ronde) following the
-  // actual citadel contour vertices pulled ~0.58 inward from one upper-lane end.
-  // Because it follows the wall edge instead of cutting chords, both northern
-  // Keep terraces stay 100% unobstructed while houses pack the entire north arc!
+  // Connect a wall-hugging northern rampart lane (chemin de ronde) from one
+  // upper-lane end alongside the fixed castle, stopping clear of its motte.
   const sideChoice=random()<.5 ? 2 : 3;
   const startEnd=laneGroups[sideChoice]?.nodes.at(-1);
   if (startEnd && Math.abs(startEnd[0])>=4.6 && attempt<12) {
     const sx=Math.sign(startEnd[0]) || 1;
     const contour=[];
     for (const [wx,wz] of citadel) {
-      if (wz>startEnd[1]-.4) continue;
-      if (wz>-6.9 && Math.sign(wx)!==sx) continue;
+      if (wz>startEnd[1]-.4 || Math.sign(wx)!==sx) continue;
       const dist=Math.hypot(wx,wz+1.2);
       const pull=Math.max(.89,(dist-.56)/Math.max(1,dist));
       const nx=wx*pull, nz=-1.2+(wz+1.2)*pull;
@@ -180,8 +175,7 @@ export function settleHouses(plan,attempt=0) {
     const wrap=a=>((a-startAng)*(sx<0 ? 1 : -1)+Math.PI*4)%(Math.PI*2);
     contour.sort((a,b)=>wrap(a[2])-wrap(b[2]));
     const northPts=contour.map(([x,z])=>[x,z]);
-    const keepZones=[plot(-3.1,-4.2,4.1,3.7),plot(3.1,-4.2,4.1,3.7)];
-    if (northPts.length>=3) {
+    if (northPts.length>=2) {
       const arcNodes=[startEnd,...northPts];
       const arcSegs=[];
       for (let i=1;i<arcNodes.length;i++) {
@@ -190,7 +184,7 @@ export function settleHouses(plan,attempt=0) {
         if (len<.6) continue;
         const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
         const rBox=plot((a[0]+b[0])/2,(a[1]+b[1])/2,len+.04,.30,ang);
-        if (keepZones.some(z=>overlaps(rBox,z))) break;
+        if (castleReserved.some(b=>overlaps(rBox,b))) break;
         infrastructure.push(rBox);
         const seg={from:a,to:b,len,ang,nodes:[],upper:false,close:true,rampart:true};
         arcSegs.push(seg);
@@ -207,7 +201,7 @@ export function settleHouses(plan,attempt=0) {
   const innerRoadBoxes=infrastructure.slice(plan.infrastructure.length);
   let innerCloseCount=0;
   function tryInnerClose(parentSeg,t,side,length) {
-    if (innerCloseCount>=4) return false;
+    if (innerCloseCount>=(attempt<8 ? 2 : 1)) return false;
     const start=[parentSeg.from[0]+t*(parentSeg.to[0]-parentSeg.from[0]),
       parentSeg.from[1]+t*(parentSeg.to[1]-parentSeg.from[1])];
     const ang=parentSeg.ang+side*Math.PI/2+(random()-.5)*.32;
@@ -220,7 +214,7 @@ export function settleHouses(plan,attempt=0) {
     const trim=.52;
     const probeLen=Math.max(.3,length-trim);
     const probeBox=plot(start[0]+Math.cos(ang)*(trim+probeLen/2),start[1]+Math.sin(ang)*(trim+probeLen/2),probeLen,1.55,ang);
-    if (overlaps(roadBox,fire) || overlaps(roadBox,gate)) return false;
+    if (overlaps(roadBox,fire) || overlaps(roadBox,gate) || castleReserved.some(b=>overlaps(roadBox,b))) return false;
     if (innerRoadBoxes.some(other=>overlaps(probeBox,other))) return false;
     infrastructure.push(roadBox);
     innerRoadBoxes.push(roadBox);
@@ -266,11 +260,11 @@ export function settleHouses(plan,attempt=0) {
     for (const side of sides) {
       const baseYaw=ang+(side>0 ? Math.PI : 0);
       const keepSide=upper && Math.cos(baseYaw)>0;
-      let d=.16+random()*.14;
+      let d=.04+random()*.12;
       let runLeft=0, runApron=0, prevW=0, prevBox=null, prevRightTouch=false;
       while (d<len-.1) {
         if (runLeft<=0) {
-          runLeft=random()<.68 ? 2+Math.floor(random()*3) : 1;
+          runLeft=random()<.64 ? 2+Math.floor(random()*3) : 1;
           // Leave >= halfW + 0.14 apron so canPlace's 0.09 padding clears the house's own lane.
           runApron=halfW+(keepSide ? .15+random()*.07 : .15+random()*.16);
           prevW=0;
@@ -281,7 +275,7 @@ export function settleHouses(plan,attempt=0) {
         const sizeList=pickPlotSizes(random,!close || rampart);
         let placed=false;
         for (const [w,l] of sizeList) {
-          const stepD=prevW ? d+w/2-.01 : d;
+          const stepD=prevW ? d+w/2-.01 : d+w/2;
           if (stepD>len-.08) continue;
           const skew=attached
             ? (random()-.5)*(keepSide ? .05 : .09)
@@ -309,7 +303,7 @@ export function settleHouses(plan,attempt=0) {
           prevW=w;
           prevRightTouch=runLeft>1;
           runLeft--;
-          d=stepD+w/2+(runLeft>0 ? 0 : close ? .20+random()*.22 : .46+random()*.24);
+          d=stepD+w/2+(runLeft>0 ? 0 : close ? .20+random()*.20 : .42+random()*.22);
           placed=true;
           break;
         }
@@ -560,7 +554,7 @@ export function settleHouses(plan,attempt=0) {
 
   const occupied=[...plan.reserved,gate,...outerHouseBoxes];
   return {...plan,houses,paths,infrastructure,reserved:occupied,
-    innerNodes:{gate:gateStop,fireside:firesideNode,hearth:hearthNode,lowerCross,upperCross}};
+    innerNodes:{gate:gateStop,fireside:firesideNode,hearth:hearthNode,lowerCross,upperCross,castle:castleNode}};
 }
 
 const offsets={barracksWatch:.56,seller:-.44,shopper:.44,wellNorth:.43,
@@ -568,7 +562,7 @@ const offsets={barracksWatch:.56,seller:-.44,shopper:.44,wellNorth:.43,
 
 export function attachDoors(plan,locations,houses,stops) {
   const main=plan.paths.at(-1);
-  const {gate=main[1],fireside=main[3],hearth=main[4]}=plan.innerNodes??{};
+  const {gate=main[1],fireside=main[3],hearth=main[4],castle=main.at(-1)}=plan.innerNodes??{};
   stops.gate.street=gate;
   for (const [id,street] of [['hearth',hearth],['fireside',fireside]]) {
     const dx=campfire.x-street[0], dz=campfire.depth-street[1];
@@ -580,6 +574,14 @@ export function attachDoors(plan,locations,houses,stops) {
   // attached to real doorways on the unchanged street graph.
   const used=new Set();
   for (const [id,stop] of Object.entries(stops)) {
+    if (stop.venue==='castle') {
+      Object.assign(stop,{
+        street:castle,
+        position:[offsets[id]??0,plan.level>=4 ? -2.84 : -4.32],
+        face:[castlePose.x,castlePose.depth]
+      });
+      continue;
+    }
     if (stop.venue==='cottages') {
       const outer=!!plan.homes[id];
       let best, gap=Infinity;
@@ -617,11 +619,13 @@ export function hasCoreCapacity(plan) {
   const outer=plan.houses.filter(h=>h.outer);
   if (inner.length<36 || outer.length<220) return false;
   const checkPlan={...plan,level:5};
-  const castleSites=inner.filter(h=>canPlace(checkPlan,{},'castle',housePose(h,'castle')));
-  if (castleSites.length<2) return false;
-  const first=housePose(castleSites[0],'castle');
-  const covered=new Set(replacedHouses(inner,'castle',first));
-  if (!castleSites.some(h=>!covered.has(h))) return false;
+  const bSite=inner.find(h=>canPlace(checkPlan,{},'barracks',housePose(h,'barracks')));
+  if (!bSite) return false;
+  const placed={barracks:housePose(bSite,'barracks')};
+  const sSite=inner.find(h=>canPlace(checkPlan,placed,'stables',housePose(h,'stables')));
+  if (!sSite) return false;
+  placed.stables=housePose(sSite,'stables');
+  if (!inner.some(h=>canPlace(checkPlan,placed,'archery',housePose(h,'archery')))) return false;
   const singleWell=(list,pool)=>list.some(h=>{
     const pose=housePose(h,'well');
     return canPlace(checkPlan,{},'well',pose) && replacedHouses(pool,'well',pose).length===1;

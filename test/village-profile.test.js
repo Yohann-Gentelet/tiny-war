@@ -9,7 +9,7 @@ import {CITY_RADIUS} from '../dist/village-wards.js';
 import {snapBuilding} from '../dist/village-placement.js';
 import {createVillageView,migrateVillageBuildings,villageBuildings,villagePoints,villagePosition} from '../dist/village-map.js';
 
-const oldCity=Object.fromEntries(availableBuildings(5).map(id=>[id,id]));
+const oldCity=Object.fromEntries(['castle',...availableBuildings(5)].map(id=>[id,id]));
 const city=migrateVillageBuildings({...newVillageProfile(4174),marks:10,placements:oldCity});
 
 function checkVillageMap(map,seed) {
@@ -144,8 +144,13 @@ test('a profile survives reloads, propagates admin edits, and rejects invalid im
     storage.set(VILLAGE_PROFILE_KEY,JSON.stringify({...legacy,seed:4174,marks:10,placements:oldCity}));
     const converted=createVillageStore();
     assert.deepEqual(converted.profile.placements,city);
+    assert.equal(converted.profile.placements.castle,undefined);
     assert.equal(Object.keys(city).length,availableBuildings(5).length);
     assert.ok(validVillageProfile(converted.profile));
+    storage.set(VILLAGE_PROFILE_KEY,JSON.stringify({...converted.profile,placements:{...city,castle:{x:1,depth:-3,yaw:0}}}));
+    const stripped=createVillageStore();
+    assert.equal(stripped.profile.placements.castle,undefined);
+    assert.ok(validVillageProfile(stripped.profile));
     storage.set(VILLAGE_PROFILE_KEY,'broken save');
     const recovered=createVillageStore();
     assert.ok(validVillageProfile(recovered.profile));

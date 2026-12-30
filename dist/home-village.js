@@ -1,7 +1,7 @@
-import {applyVillageAction,buildVillage,availableBuildings,villageProgress} from './village-profile.js?v=houses1';
-import {canPlace,housePose,snapBuilding} from './village-placement.js?v=houses1';
+import {applyVillageAction,buildVillage,availableBuildings,villageProgress} from './village-profile.js?v=houses2';
+import {canPlace,housePose,snapBuilding} from './village-placement.js?v=houses2';
 import {AI_DIFFICULTIES} from './opponent.js?v=horse-archer1';
-import {createVillageView,villagePosition,villageModels,villageGround} from './village-map.js?v=houses1';
+import {createVillageView,villagePosition,villageModels,villageGround} from './village-map.js?v=houses2';
 import {timeOfDay} from './day-night.js?v=seasons4';
 import {buildingIcon} from './village-icons.js?v=build1';
 
@@ -163,7 +163,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
       return;
     }
     const full=availableBuildings(level).every(key=>profileNow().placements[key]);
-    select(id==='castle' || id==='workshop' ? id : full ? 'castle' : null);
+    select(id==='workshop' ? id : full ? 'castle' : null);
     title.focus({preventScroll:true});
   }
 
@@ -200,13 +200,13 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     const ids=availableBuildings(level);
     const built=ids.filter(id=>profile.placements[id]);
     const remaining=ids.filter(id=>!profile.placements[id]);
-    if (selected && !built.includes(selected)) selected=null;
+    if (selected && selected!=='castle' && !built.includes(selected)) selected=null;
     if (chosenBuilding && !ids.includes(chosenBuilding)) chosenBuilding=preview=null;
     const heading=`Level ${level} · ${progress.name}`;
     if (stage.textContent!==heading) stage.textContent=heading;
     root.classList.toggle('placing-building',!!chosenBuilding);
     for (const [id,button] of Object.entries(buttons)) {
-      button.hidden=!built.includes(id) || !!chosenBuilding;
+      button.hidden=(id!=='castle' && !built.includes(id)) || !!chosenBuilding;
       if (button.hidden) continue;
       button.firstElementChild.replaceWith(pinIcon(id==='castle' && level===1 ? 'tent' : id));
       button.lastElementChild.textContent=models[id].name;
@@ -258,8 +258,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
       }
       add(node('p',moving ? 'Choose a building to reposition.' : 'Choose a building to replace houses.','home-build-hint'),grid);
       if (built.length && remaining.length) add(action(moving ? 'New buildings' : 'Move buildings',()=>select(null,null,!moving)));
-      if (built.includes('castle')) add(action('Command · '+models.castle.name,()=>select('castle'),{primary:true}));
-      else add(node('p','Build the '+models.castle.name.toLowerCase()+' to start battles.','home-milestone'));
+      add(action('Command · '+models.castle.name,()=>select('castle'),{primary:true}));
       return;
     }
     title.textContent=models[selected].name;
@@ -300,7 +299,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
         else add(action('Upgrade lodge · 1 mark',()=>change('workshop'),{
           disabled:profile.marks<1,primary:true
         }));
-        if (built.includes('castle')) add(action(models.castle.name,()=>select('castle')));
+        add(action(models.castle.name,()=>select('castle')));
         break;
     }
     add(action(remaining.length ? 'Construction' : 'Move buildings',()=>select(null)));
@@ -367,7 +366,7 @@ export function createHomeVillage(root,store,{onSolo,onDuel,onSettings,difficult
     draw,
     previewLevel(stage) {
       previewProfile=stage && {...store.profile,marks:stage.marks,lodgeLevel:1,supplies:false,placements:profileNow().placements};
-      select(stage ? null : 'castle');
+      select('castle');
     },
     hover(event) {
       if (!chosenBuilding || event && stillBrowsing(event)) return;
