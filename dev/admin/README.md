@@ -74,7 +74,7 @@ Avec **Unités** et **Toujours afficher les troupes des deux camps**, un trait r
 
 ### Appuis et pression
 
-Sur `test7b`, ouvrir **Plateau → Appuis et pression · solo**. Le menu réunit les [séries A à F](pressure-scenes.js) et les [12 témoins du recul individuel](retreat-scenes.js). Chaque lancement remplace le solo et le met en pause. **7A** conserve le comportement de référence et **7B.1** active le recul individuel. Pour 7B.2, **Pression observée** mesure les efforts sur les trajectoires de 7A et **Recul collectif** autorise les déplacements. Le panneau historique **Recul individuel** appelle encore 7B.1 « 7B ». Les essais sont indisponibles en duel.
+Sur `test7b`, ouvrir **Plateau → Appuis et pression · solo**. Le menu réunit les [séries A à G](pressure-scenes.js), les [charges de cavalerie H](charge-scenes.js) et les [12 témoins du recul individuel](retreat-scenes.js). Chaque lancement remplace le solo et le met en pause. **7A** conserve le comportement de référence et **7B.1** active le recul individuel. Pour 7B.2, **Pression observée** mesure les efforts sur les trajectoires de 7A et **Recul collectif** autorise les déplacements. Les scènes H comparent directement **7A** et **7B.2 · Percée de cavalerie**. Le panneau historique **Recul individuel** appelle encore 7B.1 « 7B ». Les essais sont indisponibles en duel.
 
 1. Choisir **A3 · Ligne 3×3 contre 3×1**, puis **Frappes → Différées de 100 s**. Décocher **Repères et diagnostic**, lancer **7B.2 · Pression observée** et regarder les files. Essayer de prévoir quelles unités soutiennent le premier rang. Les troupes continuent de poursuivre leur cible même pendant la récupération des armes.
 2. Cocher **Repères et diagnostic** et **Toujours afficher les troupes des deux camps**. Relancer la scène, puis ouvrir **Temps** et cliquer une fois sur **Avancer de 50 ms en pause · solo**. Les scènes A à E démarrent à 7,25 s après la mise en place. Le premier relevé apparaît à 7,30 s. Replier la console pour dégager la vue ou sélectionner un autre **Soldat observé**.
@@ -100,6 +100,36 @@ Dans **Plateau → Appuis et pression · solo**, choisir **Frappes → Différé
 Les traces roses indiquent les reculs acceptés, les jaunes la progression dans l’espace cédé et les violettes le retour au poste. Elles couvrent 1,5 s de simulation. Consulter **Soldat observé** dans **Temps** ou **Plateau** pour distinguer une proposition, un refus et un déplacement accepté. Le cumul additionne les reculs acceptés du soldat depuis le début de l’essai, même s’il est ensuite revenu à son poste.
 
 Le passage d’un rouge au-delà du front de départ est compatible avec un front bleu encore intact. Vérifier si le rouge a également dépassé un défenseur vivant ou simplement suivi sa file. Voir le [banc du deuxième contrôle](../../tests/README.md#recul-collectif-et-progression).
+
+### Percée du front
+
+Dans **Plateau → Appuis et pression · solo**, choisir **B4 · Bloc 4×4 contre Ligne 16×1**. Différer les frappes, masquer les repères et lancer **7B.2 · Recul collectif**. Dans **Temps**, choisir ×0,5. L’horloge part de 7,25 s. Vers 12 à 13 s, regarder la jonction du centre bleu avec chaque aile. Les quatre gardes centraux sont toujours en vie. Deux rouges peuvent entrer dans les intervalles obliques et se retourner contre les ailes. Rejouer en **7A** puis avec les frappes actives.
+
+Dans le groupe **G · Percée du front**, les deux camps conservent seize soldats. Modifier un seul paramètre par rapport à B4.
+
+| Situation | Ce qui change | À observer |
+|---|---|---|
+| G1 | Les rouges s’étalent en Ligne sur un rang. | Le front reste droit avant les pertes. |
+| G2 | Le Bloc part un quart de tuile à droite. | Les passages peuvent se former à des instants différents. |
+| G3 | La Ligne bleue passe de Tenir à Engager. | Les ailes se rabattent et attaquent les appuis du Bloc. |
+| G4 | Le Bloc doit d’abord parcourir quatre tuiles. | Les rangs se resserrent pendant l’approche et la percée arrive plus tard. |
+
+Un rouge peut dépasser le front initial tout en restant devant les mêmes défenseurs. Le [banc de percée](../../tests/README.md#percée-entre-deux-défenseurs-vivants) suit le franchissement entre deux voisins vivants. Le retour des gardes exige ensuite un trajet libre.
+
+### Percée de cavalerie
+
+Dans **Plateau → Appuis et pression · solo**, ouvrir **H · Charge de cavalerie**, choisir **H1** et lancer **7B.2 · Percée de cavalerie**. La charge rouge est déjà ordonnée. Les frappes restent actives. Dans **Temps**, choisir **×0,5** et suivre le compteur **Depuis le départ**. Il exclut le temps de préparation, plus long pour les piques.
+
+| Scène | Observation suggérée |
+|---|---|
+| H1 · 3 cavaliers face à 9 soldats sur un rang | Vers 3 s, suivre le choc. Vers 5 s, mettre en pause derrière les gardes. Reprendre pour voir la boucle, la ligne se refermer puis les chevaux revenir. Rejouer avec **7A · Sans recul**. |
+| H2 · 3 cavaliers face à un Bloc de 5 × 3 | Comparer la place disponible derrière le premier rang et la position des chevaux après la frappe. |
+| H3 · 3 cavaliers face à 9 piquiers | Observer l’interception avant le choc et la perte d’élan. |
+| H4 · 9 cavaliers face à 17 soldats | Repérer les chevaux qui trouvent un passage et ceux qui restent en mêlée. |
+
+Avec **Repères et diagnostic** et la vue des deux camps, **Plateau** et **Temps** indiquent combien de cavaliers vivants se trouvent entièrement derrière le dernier rang initial, leur centre encore dans la largeur du front. Le total peut redescendre pendant le virage. Le deuxième compteur suit les gardes vivants écartés de leur place initiale. Les dénominateurs sont les effectifs de départ. Le [banc de charge](../../tests/README.md#percée-de-cavalerie) vérifie séparément le passage, le retour et le maintien de la vitesse.
+
+Pour donner un nouvel ordre, prendre le contrôle du camp rouge. Le retour après la boucle reprend l’attaque ordinaire. Une nouvelle charge exige de dégager l’escouade, d’attendre sa récupération et de désigner une cible avec **Charge**. **Nettoyer le plateau** désactive l’expérience.
 
 ### Grandes batailles
 

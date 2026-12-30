@@ -462,7 +462,7 @@ node tests/pressure-comparison.mjs --collective --release B1 B2 E1 F1
 node tests/pressure-performance.mjs
 ```
 
-Le banc collectif couvre désormais les 32 scènes A à F, chaque fois sur les trois versions, avec frappes actives puis différées. Les 12 témoins R1 à R12 de `--legacy` reprennent dans l’ordre les scènes de [recul individuel](../dev/admin/retreat-scenes.js), avec leur placement fixe. R10 impose les frappes différées. Le banc historique indépendant reste inchangé. Pour le protocole court, `--seconds=3` conserve trois secondes simulées à chaque durée de pas. Les variantes modifient un seul paramètre à la fois.
+Au troisième contrôle, le banc collectif couvrait les 32 scènes A à F, chaque fois sur les trois versions, avec frappes actives puis différées. Les 12 témoins R1 à R12 de `--legacy` reprennent dans l’ordre les scènes de [recul individuel](../dev/admin/retreat-scenes.js), avec leur placement fixe. R10 impose les frappes différées. Le banc historique indépendant reste inchangé. Pour le protocole court, `--seconds=3` conserve trois secondes simulées à chaque durée de pas. Les variantes modifient un seul paramètre à la fois.
 
 Les grandes scènes utilisent 36 soldats par camp en F1, F2 et F4 et 108 en F3. F3 juxtapose trois Blocs par camp. Le front et les pertes couvrent tous les groupes, tandis que `anchor`, `centroid` et `post` suivent l’escouade du défenseur central. Les rangs cinq et six constituent des réserves physiques et ne prolongent pas la chaîne d’effort.
 
@@ -527,6 +527,77 @@ Campagne isolée sous Node 24.22.3. Les durées sont en millisecondes par pas. L
 | F4 · Front bloqué, 72 soldats | 0,960 | 0,960 | 1,347 | +40,2 % | 1,100 | 1,560 |
 
 En F3, les médianes des neuf moyennes sont de 3,348, 3,418 et 4,355 ms, soit +30,1 % entre 7A et 7B.2. Les deux indicateurs dépassent l’objectif. La différence entre les armées éloignées et les armées en contact oriente la prochaine recherche vers le calcul des appuis et les contrôles de déplacement. Elle n’isole pas le coût de chaque fonction. Ces mesures portent sur une machine et une graine, sans rendu ni réseau.
+
+### Percée entre deux défenseurs vivants
+
+Après le troisième contrôle, Bryan a demandé de revoir le choc de quatre rangs contre un. La référence du prototype est `c15b159` sur `test7b`. La comparaison conserve 7A et 7B.1. Le [contrat des appuis et des ouvertures](../docs/design/movement-engine-architecture.md#maintenir-la-poussée-et-exploiter-une-brèche) décrit le changement. Les [essais en solo](../dev/admin/README.md#percée-du-front) réunissent B4 et quatre variantes G, ce qui porte le catalogue A à G à 36 scènes.
+
+#### Pourquoi tester une rupture locale
+
+- À Leuctres, [Xénophon, Helléniques VI, 4, 12–14](https://beta.perseus.tufts.edu/urn:cts:greekLit:tlg0032.tlg001.perseus-eng2:6.4/) décrit la concentration des Thébains face à un secteur particulier et les difficultés de la cavalerie adverse. La [synthèse d’Adrastos Omissi](https://eprints.gla.ac.uk/226192/) rappelle que plusieurs explications du rôle de la profondeur restent en discussion. Le rapport quatre contre un sert ici de cas d’essai, sans prétention de loi historique.
+- Dans [Bannerlord, notes e1.4.1](https://www.taleworlds.com/en/News/350), les soldats cherchent à rester de front pendant la charge. [La version 1.4.5](https://www.taleworlds.com/en/News/602) permet aussi de quitter brièvement une formation dense pour frapper. L’idée retenue est d’articuler maintien du rang et initiative au contact.
+- Dans [Total War, Rome II, correctif 3](https://wiki.totalwar.com/w/Total_War_ROME_II:_Patch_3.html), la profondeur contribue à la résistance aux charges frontales de cavalerie. Le [manuel des capacités](https://r2encv2.totalwar.com/en/manual/single-player/0085_enc_page_battle_play_phase_conflict_abilities/index.html) distingue masse, fatigue et aptitude à tenir en phalange. Ces exemples justifient d’évaluer la résistance locale séparément des dégâts. Ils ne donnent aucune formule de percée d’infanterie applicable à Tiny War.
+
+#### Protocole et résultats
+
+```sh
+node --test tests/pressure-comparison.test.mjs tests/pressure-compatibility.test.mjs tests/collective-retreat.test.mjs
+node tests/pressure-comparison.mjs --collective B4 G1 G2 G3 G4 B1 E1 E2 F1 F4
+node tests/pressure-comparison.mjs --collective --legacy R7 R11
+node tests/pressure-comparison.mjs --collective --seconds=10 --release B4 G2
+```
+
+Le banc compare chaque pas avec et sans observation. Même graine 42, pas de 50 ms, 20 s à partir du lancement de la scène, hors mise en place. `inside` date le passage une tuile derrière le front de départ par l’intérieur. Sur un seul rang sans attaque de flanc, `lineCrossing` demande un passage entre deux voisins initiaux vivants. Le segment qui les relie doit s’ouvrir assez pour un corps. Le centre de l’assaillant passe du côté opposé entre les deux marges, puis se trouve au moins un rayon derrière le segment courant et celui du franchissement. Une arrivée par le bout de la Ligne est exclue. C’est une mesure discrète de percée locale. Elle ne prouve ni l’effondrement de toute la Ligne ni le passage du reste de l’armée.
+
+Les premiers essais ont rejoué les mêmes placements avec les deux adaptateurs de `c15b159`. En B4, après cinq secondes sans frappes, le centre reculait de 1,397 tuile. Il recule maintenant de 2,079 tuiles. Dans l’ancien prototype, un rouge dépassait le front initial à 11,40 s sans passer entre deux gardes vivants en 20 s. Le tableau compare les temps du nouveau prototype. Les pertes sont données dans l’ordre **bleus / rouges**, avec frappes actives à 20 s.
+
+| Scène | Percée sans frappes | Percée avec frappes | Première perte en 7B.2 | Pertes 7A et 7B.1 | Pertes 7B.2 de `c15b159` | Pertes 7B.2 révisée |
+|---|---:|---:|---:|---:|---:|---:|
+| B4 · Bloc 4×4 contre Ligne 16×1 | 5,20 s | 5,65 s | 10,75 s | 4 / 4 | 8 / 4 | 8 / 0 |
+| G1 · Deux Lignes | aucune | aucune | 12 s | 16 / 16 | 16 / 16 | 16 / 16 |
+| G2 · Décalage de 0,25 tuile | 5,15 s | 5,15 s | 10,60 s | 5 / 3 | 7 / 4 | 6 / 3 |
+| G3 · Ligne en Engager | aucune | aucune | 16,55 s | 10 / 12 | 8 / 14 | 8 / 14 |
+| G4 · Quatre tuiles d’approche | 8,10 s | 8,25 s | 13,70 s | 4 / 4 | 6 / 4 | 6 / 2 |
+
+Aucune percée au sens de `lineCrossing` dans ces cinq scènes en 7A, en 7B.1 ou avec le prototype précédent. En B4 les gardes centraux sont repoussés vers l’arrière et les passages se forment aux deux jonctions avec les ailes. Avec les frappes différées, la percée apparaît à 5,275 / 5,20 / 5,30 s pour des pas de 25 / 50 / 100 ms. L’inversion des camps et de l’ordre de création conserve la possibilité de percer. Sur G4 à 100 ms, l’intervalle reste trop étroit dans l’essai court de 10 s. La cadence normale est de 50 ms. Les résultats d’une graine et le contraste entre B4 et G3 invitent à vérifier l’équilibrage sur d’autres batailles avant adoption.
+
+**Autres contrôles.** En contre-attaque commandée à +1 s, la file A3 cède encore environ 0,83 tuile en deux secondes. En E1 les deux rangs bleus reculent ensemble. Un ordre de marche reprend la priorité. E2 et F4 restent bloqués par le terrain. R7 et R11 conservent zéro inversion à 50 ms, avec ou sans coups. Si le banc retire les assaillants à +5 s en B4, le garde central rejoint sa place à +6,50 s. Si les rouges reçoivent simplement un ordre de retrait en pleine mêlée à +6 s, la revue a observé un blocage physique encore présent à +13 s dans les deux versions de 7B.2. L’acceptation d’une commande ne garantit pas le dégagement.
+
+#### Coût après raffinement
+
+Même [protocole de performance](#protocole-de-performance) sous Node 24.22.3, frappes différées, sans collecte de diagnostic. Les valeurs sont des médianes de pas en millisecondes. La console du navigateur était ouverte en pause pendant ce relevé. Comparer les versions dans une même série, car le temps de base varie avec la charge du poste. Le chronomètre mesure uniquement le moteur.
+
+| Cas | 7A | 7B.1 | 7B.2 | Surcoût 7B.2 face à 7A |
+|---|---:|---:|---:|---:|
+| Deux contre un | 0,224 | 0,225 | 0,315 | +40,7 % |
+| B1 · Neuf contre neuf | 0,302 | 0,316 | 0,729 | +141,7 % |
+| F2 · Front large, 72 soldats | 1,138 | 1,250 | 1,843 | +62,0 % |
+| F3 · Mêlée, 216 soldats | 6,236 | 6,273 | 7,781 | +24,8 % |
+| F1 · Reculs simultanés, 72 soldats | 1,575 | 1,742 | 2,651 | +68,3 % |
+| Armées éloignées, 216 soldats | 2,779 | 2,808 | 2,880 | +3,6 % |
+| F4 · Front bloqué, 72 soldats | 1,659 | 1,616 | 2,170 | +30,8 % |
+
+En F3, les deux indicateurs donnent un surcoût voisin de 25 % (+24,8 % sur les pas, +25,4 % sur les moyennes des répétitions). Le 95e centile passe de 8,597 à 10,755 ms. L’objectif exploratoire de 10 % reste dépassé. La réduction des recherches de voisins inutiles ne suffit pas à valider le coût. La comparaison avec les +30,8 % de la campagne historique ne permet pas d’attribuer tout l’écart à cette optimisation.
+
+### Percée de cavalerie
+
+Sur `test7b`, sous Node 24, exécuter `node --test tests/charge-breakthrough.test.mjs tests/charge-compatibility.test.mjs`. Les [scènes H](../dev/admin/charge-scenes.js) utilisent le même plateau, les mêmes ordres et les mêmes effectifs que [la console](../dev/admin/README.md#percée-de-cavalerie). Les cavaliers partent à douze tuiles du front. Les bleus sont en Tenir. Les frappes sont actives dans les deux versions. La graine des essais est celle de `combat-reference.mjs`. Le début du chronométrage correspond au départ de la charge.
+
+Au pas de 50 ms, environ cinq secondes après le départ, le navigateur donne les positions suivantes. Le comptage utilise le dernier rang et la largeur du front avant le choc. Un cavalier vivant doit avoir dégagé le dernier rang de la somme des deux rayons. Un garde compte comme déplacé dès que l’écart à sa place initiale dépasse le seuil de `trackCharge` dans [pressure-view.js](../dev/admin/pressure-view.js). Les nombres décrivent cet instant et peuvent diminuer au retour.
+
+| Scène | Cavaliers derrière la formation | Gardes hors de leur rang |
+|---|---:|---:|
+| H1 · 7A, Ligne de neuf | 0/3 | 0/9 |
+| H1 · Percée, même Ligne | 3/3 | 9/9 |
+| H2 · Percée, Bloc de trois rangs | 0/3 | 0/15 |
+| H3 · Percée, piques plantées | 0/3 | 0/9 |
+| H4 · Percée, Ligne de dix-sept | 5/9 | 15/17 |
+
+En **H1**, les essais à 25, 50, 100 et 200 ms contrôlent la vitesse retenue et l’espace entre les corps jusqu’à la sortie. Les trois cavaliers restent en mouvement. Les neuf défenseurs survivent au premier passage. À 50 ms, le premier choc survient vers 3,15 s. Le dernier garde revient à moins d’un dixième de tuile de sa place vers 7,85 s. Les cavaliers reviennent au contact par l’arrière et le total des dégâts au premier passage reste limité aux trois frappes avec leur bonus initial.
+
+Pour isoler la profondeur, un même cavalier charge **H2** avec et sans les deux rangs de soutien. Il passe seulement après leur disparition. Les témoins comprennent aussi la ligne au mur, le manque d’élan, les piques au centre avec deux ailes exposées, le changement de cible, l’ordre de parcours inversé et une ligne en mouvement. La [compatibilité](charge-compatibility.test.mjs) couvre le déploiement, la reprise sur ordre, le mode désactivé, les vues des deux camps et la parité avec le journal de combat.
+
+**Limite de H4.** Les cavaliers en surnombre sur un même passage peuvent rester en mêlée. Dans les relevés des six premières secondes, cinq atteignent l’arrière à 25, 50 et 100 ms. À 200 ms, trois seulement dégagent le front et poursuivent jusqu’à quatre tuiles derrière lui. La sensibilité au pas long et les virages près des obstacles restent à examiner avant une adoption.
 
 ### Expérience de recul individuel
 

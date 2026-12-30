@@ -4,6 +4,32 @@ import {drawRetreat,trialStatus} from './retreat-view.js';
 // view can recover the observer by copying the game's fields.
 const trials=new WeakMap();
 
+// H scenes charge along +Z. Measure the original footprint even if the
+// defenders scatter or die. A rider outside either wing does not count.
+export function trackCharge(game,label,markers,{attackers,defenders},{soldier,cavalry}) {
+  const start=game.time;
+  const slots=new Map(defenders.map(u=>[u.id,{x:u.x,z:u.z}]));
+  const riders=new Set(attackers.map(u=>u.id));
+  const left=Math.min(...defenders.map(u=>u.x))-soldier.radius;
+  const right=Math.max(...defenders.map(u=>u.x))+soldier.radius;
+  const rear=Math.max(...defenders.map(u=>u.z))+soldier.radius;
+  function chargeLines() {
+    let through=0, displaced=0;
+    for (const u of game.units) {
+      if (u.hp<=0) continue;
+      if (riders.has(u.id) && u.z-cavalry.radius>rear && u.x>=left && u.x<=right) through++;
+      const slot=slots.get(u.id);
+      if (slot && Math.hypot(u.x-slot.x,u.z-slot.z)>.30) displaced++;
+    }
+    return [
+      'Depuis le départ · '+decimal(game.time-start)+' s',
+      'Cavaliers derrière la formation · '+through+'/'+riders.size,
+      'Gardes hors de leur rang · '+displaced+'/'+slots.size
+    ];
+  }
+  trials.set(game,{label,markers,chargeLines});
+}
+
 function initialAttack({contacts,units},center) {
   const direct=contacts.find(c=>c.active && c.to===center);
   if (direct) return direct;
@@ -162,6 +188,7 @@ export function pressureStatus(game,showAll) {
   if (!trial) return;
   const {label,markers,frame,version}=trial;
   if (!showAll || !markers.visible) return {label};
+  if (trial.chargeLines) return {label,lines:trial.chargeLines()};
   if (version==='b') return {label,lines:[trialStatus(game,true)]};
   if (version==='a') return {label};
   if (!frame) return {label,lines:['Dans Temps, avancer de 50 ms pour relever les appuis.']};
@@ -187,7 +214,7 @@ export function inspectPressure(game,id) {
 
 export function pressureVisible(game) {
   const trial=trials.get(game);
-  return trial && trial.markers.visible && trial.version!=='a';
+  return trial && trial.markers.visible && !trial.chargeLines && trial.version!=='a';
 }
 
 export function comparingPressure(game) {

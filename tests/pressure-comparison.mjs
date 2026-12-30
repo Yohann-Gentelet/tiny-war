@@ -154,6 +154,46 @@ function motionStatistics({front,center,sign,groups,blue}) {
   return {sample,finish};
 }
 
+// Distinguish bending the line from actually crossing it. Follow the
+// segment between two originally adjacent living guards, even when oblique.
+// Require the attacker to enter between their bodies and then advance a
+// radius beyond the cut. Neither an unoccupied slot nor a flank counts.
+function lineCrossing(front,attackers,sign,bypass) {
+  const diameter=2*soldier.radius;
+  const gaps=front.slice(1).map((right,i)=>({left:front[i],right,approach:new Set(),entered:new Map()}));
+  return ()=>{
+    for (const {left,right,approach,entered} of gaps) {
+      if (!alive(left) || !alive(right)) continue;
+      const dx=right.x-left.x,dz=right.z-left.z,width=Math.hypot(dx,dz);
+      if (dx<=0 || width<2*diameter-1e-6) {
+        approach.clear();
+        entered.clear();
+        continue;
+      }
+      const nx=-sign*dz/width,nz=sign*dx/width;
+      for (const u of attackers) {
+        if (!alive(u) || bypass.has(u)) continue;
+        const x=u.x-left.x,z=u.z-left.z;
+        const depth=x*nx+z*nz;
+        if (depth<0) {
+          approach.add(u);
+          entered.delete(u);
+          continue;
+        }
+        if (approach.delete(u)) {
+          const along=(x*dx+z*dz)/width;
+          if (along>=diameter-1e-6 && along<=width-diameter+1e-6) {
+            entered.set(u,{nx,nz,plane:left.x*nx+left.z*nz});
+          }
+        }
+        const cut=entered.get(u);
+        if (cut && depth>=soldier.radius && u.x*cut.nx+u.z*cut.nz-cut.plane>=soldier.radius) return true;
+      }
+    }
+    return false;
+  };
+}
+
 function statistics(scene,actors,options) {
   const {attackers,defenders,front,center,reserve,sign,groups,game}=actors;
   const red=attackers.filter(alive), blue=defenders.concat(reserve);
@@ -164,6 +204,9 @@ function statistics(scene,actors,options) {
   const bypass=new Set(flank);
   const origin=new Map(initial.map(a=>[a.u,a]));
   const times={frontPass:null,inside:null,around:null,beyond:null,flankEntry:null,opening:null,pastLiving:null,firstLoss:null,centerLoss:null,reserveHit:null};
+  const crossing=options.collective && scene.defense?.depth===1 && !flank.length
+    ? lineCrossing(front,red,sign,bypass) : null;
+  if (crossing) times.lineCrossing=null;
   const startHp=reserve.map(u=>u.hp);
   const positions=[];
   const motion=options.collective ? motionStatistics(actors) : undefined;
@@ -186,6 +229,7 @@ function statistics(scene,actors,options) {
         }
       }
     }
+    if (crossing && times.lineCrossing===null && crossing()) times.lineCrossing=t;
     if (living.length<front.length) times.firstLoss??=t;
     if (!alive(center)) times.centerLoss??=t;
     if (reserve.some((u,i)=>u.hp<startHp[i])) times.reserveHit??=t;
@@ -313,7 +357,7 @@ export function replayPressure(runtime,scene,version,options={},frames=[],observ
       }
     }
     if (observed) return {id:scene.id,version,seed,dt,ticks,deferred:Boolean(options.deferred),
-      swap:Boolean(options.swap),reverse:Boolean(options.reverse),offset:options.offset??0,
+      swap:Boolean(options.swap),reverse:Boolean(options.reverse),offset:options.offset??scene.offset??0,
       ...stats.finish(retreats,combat),steps:retreats.length,first,peakNet,
       ...(options.collective ? {collective,reliefs,releaseAt:combat ? 5 : null,...participation.finish()} : {}),
       ...(options.raw ? {trace,ids:ids(stats.initial.map(a=>a.u)),retreats,observations} : {})};

@@ -8,6 +8,7 @@ import {developmentOrders,trainingPlacement,trainingTerrain} from './training-pl
 import {withRetreat} from './retreat-experiment.mjs';
 import {withPressure} from './pressure-experiment.mjs';
 import {withCollectiveRetreat} from './collective-retreat.mjs';
+import {withChargeBreakthrough} from './charge-breakthrough.mjs';
 
 const clientFiles=new Map([
   ['training-ground.js','text/javascript'],
@@ -18,6 +19,7 @@ const clientFiles=new Map([
   ['retreat-scenes.js','text/javascript'],
   ['retreat-view.js','text/javascript'],
   ['pressure-scenes.js','text/javascript'],
+  ['charge-scenes.js','text/javascript'],
   ['pressure-view.js','text/javascript'],
   ['hitboxes.js','text/javascript'],
   ['combat-zones.js','text/javascript'],
@@ -74,6 +76,7 @@ function frozenDay(state,time) {
 export function developmentGame(source) {
   source=trainingPlacement(source.replaceAll('\r\n','\n'));
   source=withCollectiveRetreat(withPressure(withRetreat(source)));
+  source=withChargeBreakthrough(source);
   for (const [before,after] of [
     ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
     ['  else spawnWave(s);\n  return s;', '  return s;'],

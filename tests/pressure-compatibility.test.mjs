@@ -58,6 +58,32 @@ for (const posture of ['hold','engage','assault']) {
   });
 }
 
+test('an explicit counterattack keeps its target without pinning a losing file in place',()=>{
+  for (const id of ['A3','E1']) {
+    const {game,blue,guard,center,attackers,defenders,tick,order,engine}=encounter(id);
+    const target=attackers.find(u=>u.x===center.x);
+    const rear=defenders.find(u=>u.x===center.x && u.z>1);
+    assert.ok(yields(tick(20),center));
+    const start=center.z,spacing=rear && rear.z-center.z;
+    order({action:'attack',squads:[guard.id],target:target.id});
+    for (let i=0;i<40;i++) {
+      const frame=tick();
+      assert.equal(engine.squadActiveOrder(game,guard.id),'attack');
+      assert.ok(frame.contacts.some(c=>c.active && c.from===center.id && c.to===target.id));
+      if (rear) assert.ok(Math.abs((rear.z-center.z)-spacing)<1e-6);
+    }
+    assert.ok(center.z-start>.3);
+    order({action:'redirect',unit:center.id,x:0,z:8});
+    const frame=tick();
+    assert.equal(center.order,'rally');
+    assert.ok(!yields(frame,center));
+    for (const u of attackers) u.hp=0;
+    tick(160);
+    assert.equal(center.order,'waiting');
+    assert.equal(guard.z,8);
+  }
+});
+
 test('a guest replacement order interrupts both linked ranks and preserves the second destination',()=>{
   const {game,engine,tick,order,center,reserve,attackers,guard}=encounter('D3',{swap:true});
   const ally=reserve[1],second=squadIn(game,ally);

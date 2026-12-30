@@ -11,8 +11,9 @@ import {setHitboxVisibility} from './hitboxes.js';
 import {formationScenes,placeFormationScene} from './formation-scenes.js';
 import {retreatScenes,placeRetreatScene} from './retreat-scenes.js';
 import {trackTrial,trialStatus,stopTrial} from './retreat-view.js';
-import {pressureScenes,largeScenes,placePressureScene} from './pressure-scenes.js';
-import {trackPressure,pressureStatus,inspectPressure,stopPressure,comparingPressure} from './pressure-view.js';
+import {pressureScenes,largeScenes,breakthroughScenes,placePressureScene} from './pressure-scenes.js';
+import {chargeScenes} from './charge-scenes.js';
+import {trackCharge,trackPressure,pressureStatus,inspectPressure,stopPressure,comparingPressure} from './pressure-view.js';
 import {executeOrder} from '../../dist/duel-orders.js';
 import {canStartTraining,startTraining,stepPausedSolo} from './session.js';
 import {cavalryIndicators, setCavalryDebug} from './cavalry-debug.js';
@@ -44,10 +45,10 @@ function choiceGroup(id,label,choices,selected=choices[0][0]) {
   </div>`;
 }
 
-const comparisons=[...pressureScenes,...retreatScenes];
+const comparisons=[...pressureScenes,...chargeScenes,...retreatScenes];
 const versions={
   a:'7A · Sans recul',b:'7B.1 · Recul individuel',
-  d:'7B.2 · Recul collectif',c:'7B.2 · Pression observée'
+  d:'7B.2 · Recul collectif',c:'7B.2 · Pression observée',h:'7B.2 · Percée de cavalerie'
 };
 const markers={visible:true,contacts:true,heading:true,support:true,front:true,forces:true,movements:true};
 
@@ -182,12 +183,14 @@ panel.innerHTML=`
         <label>Situation à rejouer<select id="dev-pressure-scene">
           <optgroup label="A–E · Appuis et pression">${pressureScenes.filter(scene=>!scene.fitView).map(({id,label})=>`<option value="${id}">${label}</option>`).join('')}</optgroup>
           <optgroup label="F · Grandes batailles">${largeScenes.map(({id,label})=>`<option value="${id}">${label}</option>`).join('')}</optgroup>
+          <optgroup label="G · Percée du front">${breakthroughScenes.map(({id,label})=>`<option value="${id}">${label}</option>`).join('')}</optgroup>
+          <optgroup label="H · Charge de cavalerie">${chargeScenes.map(({id,label})=>`<option value="${id}">${label}</option>`).join('')}</optgroup>
           <optgroup label="Témoins · Recul individuel">${retreatScenes.map(({label},i)=>`<option value="R${i+1}">${label}</option>`).join('')}</optgroup>
         </select></label>
         <small id="dev-pressure-hint"></small>
         <label>Frappes<select id="dev-pressure-hits"><option value="active">Actives</option><option value="deferred">Différées de 100 s</option></select></label>
         <div class="dev-row">${Object.entries(versions).map(([id,label])=>`<button type="button" id="dev-pressure-${id}">${label}</button>`).join('')}</div>
-        <small>Chaque essai remplace le solo et démarre en pause. Dans Temps, avancer de 50 ms ou choisir ×0,25. Pression observée mesure les efforts sans déplacer les soldats.</small>
+        <small>Chaque essai remplace le solo et démarre en pause. Dans Temps, avancer de 50 ms ou choisir ×0,25. <span id="dev-pressure-note">Pression observée mesure les efforts sans déplacer les soldats.</span></small>
         <label class="dev-check"><input id="dev-pressure-markers" type="checkbox" checked> Repères et diagnostic</label>
         <div class="dev-row dev-pressure-keys" id="dev-pressure-keys">
           <label class="dev-check"><input id="dev-pressure-movements" type="checkbox" checked> <span><span style="color:#ffb1ff">Recul</span> / <span style="color:#c7acff">retour au poste</span> / <span style="color:#ffe66e">progression</span></span></label>
@@ -606,6 +609,7 @@ const actions={
   owner:({game})=>resetTowers(game,choice('tower'),'owner'),
   clear:({game})=>{
     if (stopPressure(game)) {
+      engine.setChargeBreakthrough(game,false);
       engine.setCollectiveRetreat(game,false);
       engine.setPressureExperiment(game,false);
     }
@@ -694,18 +698,33 @@ const selectedPressure=()=>comparisons[field('pressure-scene').selectedIndex];
 field('pressure-scene').onchange=()=>{
   const scene=selectedPressure();
   field('pressure-hint').textContent=scene.hint;
+  for (const id of ['b','c','d']) field('pressure-'+id).hidden=Boolean(scene.charge);
+  field('pressure-h').hidden=!scene.charge;
+  field('pressure-note').textContent=scene.charge
+    ? 'Pour charger à nouveau après la récupération, contrôler les rouges, sélectionner les cavaliers puis choisir Charge et cliquer sur un ennemi.'
+    : 'Pression observée mesure les efforts sans déplacer les soldats.';
+  field('pressure-hits').closest('label').hidden=Boolean(scene.charge);
   field('pressure-hits').disabled=Boolean(scene.passiveHits);
   if (scene.passiveHits) field('pressure-hits').value='deferred';
 };
 field('pressure-scene').onchange();
 for (const [id,version] of Object.entries(versions)) field('pressure-'+id).onclick=()=>{
-  const deferred=value('pressure-hits')==='deferred';
-  runTraining(selectedPressure(),(game,scene)=>{
-    const placement=pressureScenes.includes(scene)
-      ? placePressureScene(game,scene,engine,executeOrder,{deferred})
-      : placeRetreatScene(game,scene,engine,executeOrder);
+  const scene=selectedPressure();
+  const deferred=!scene.charge && value('pressure-hits')==='deferred';
+  runTraining(scene,(game,scene)=>{
+    const placement=retreatScenes.includes(scene)
+      ? placeRetreatScene(game,scene,engine,executeOrder)
+      : placePressureScene(game,scene,engine,executeOrder,{deferred});
     if (deferred && retreatScenes.includes(scene)) for (const unit of game.units) unit.hit=100;
     const label=version+' · '+scene.label+' · Frappes '+(deferred ? 'différées' : 'actives');
+    if (scene.charge) {
+      trackCharge(game,label,markers,placement,engine);
+      if (id==='h') {
+        engine.setCollectiveRetreat(game,true);
+        engine.setChargeBreakthrough(game,true);
+      }
+      return;
+    }
     const observe=trackPressure(game,label,id,markers,placement.center?.id);
     if (id==='b') engine.setRetreatExperiment(game,true,trackTrial(game,scene.label,true));
     if (id==='c') engine.setPressureExperiment(game,true,observe);

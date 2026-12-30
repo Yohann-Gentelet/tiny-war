@@ -3,11 +3,43 @@
 // that game's history, including any interrupted returns.
 export function withCollectiveRetreat(source) {
   const patches=[
+    // Narrow the intervention to ordinary pursuit. Keep turns, role goals,
+    // manual routes, linked attacks and moves into a free opening intact.
+    ['      moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,true);',
+      `      if (collective && pressureOrders.has(u)) pressureOrders.get(u).direct=true;
+      moveTroop(s,u,target,reach,distanceLimit,moves,crowd,nearby,true);`],
+    // Reuse the engine's visible gap, pivot, tangent and swept path tests.
+    // Once the centre is reached, clear the gap before turning to fight.
+    ['const opening=assaultOpening(s,u,foe,nearby,stats);',
+      'const opening=assaultOpening(s,u,foe,nearby,stats,collective);'],
+    ['function assaultOpening(s,unit,foe,nearby,stats) {',
+      `function assaultOpening(s,unit,foe,nearby,stats,collective) {
+  let breach;`],
+    ['if (distance<best && facingThreat(unit,Math.atan2(px-dx,pz-dz),stats)) {',
+      `const torn=collective && other.squad===foe.squad
+        && pressureOpening(collective.homes,foe,other,x,z,width,dx,dz);
+      if (distance<best && (torn || facingThreat(unit,Math.atan2(px-dx,pz-dz),stats))) {
+        breach=torn;`],
+    ['if (!point || withinRadius(unit.x,unit.z,point,RANK_SETTLED)) return;',
+      'if (!point || !breach && withinRadius(unit.x,unit.z,point,RANK_SETTLED)) return;'],
+    ['  if (clear(unit,point)) return point;',`  if (breach && breach.crossed>=-timeTolerance) {
+    const exit={x:point.x+breach.x*step,z:point.z+breach.z*step};
+    if (breach.crossed<radius && clear(unit,exit)) return exit;
+    return;
+  }
+  if (clear(unit,point)) return point;`],
+    ['if (gap || !pathsCollide(unit,point,foe,foe)) return;', 'if (gap && !breach || !pathsCollide(unit,point,foe,foe)) return;'],
     ['function retreatPost(unit,group) {\n  return group?.atPost && !group.pursuit',
-      `function retreatPost(unit,group,automatic=false) {
-  return group?.atPost && (!group.pursuit || automatic && group.state.reaction && !group.focus?.ordered)`],
+      `function retreatPost(unit,group,collective=false) {
+  const attacking=collective && group?.state.attack && group.focus?.ordered
+    && !group.state.linkAttack && !group.state.manualMove && !group.rallyFocus;
+  return (attacking || group?.atPost && (!group.pursuit || collective && group.state.reaction && !group.focus?.ordered))`],
     ['  if (retreatPost(unit,group) && home.squad===group.squad) {',
       '  if (retreatPost(unit,group,state.collective) && home.squad===group.squad) {'],
+    ['    const settled=home.squad.slots ?',`    // An attack anchor can follow the fight. Never refresh the budget
+    // or restore an old post just because the anchor crossed this soldier.
+    if (state.collective && group.state.attack) return home;
+    const settled=home.squad.slots ?`],
     ['    if (!settled || state.active.has(unit)) return home;',
       '    if (!settled || state.active?.has(unit)) return home;'],
     ['export function setRetreatExperiment(game,enabled,observe) {',
@@ -46,6 +78,22 @@ export function withCollectiveRetreat(source) {
 }
 
 const helpers=`
+// The two visible guards used to be neighbours. Their unequal retreats
+// have stretched that short segment by at least one rank in relative motion.
+// Pick the normal pointing into the breach, independent of which guard is
+// the current target. The dot product locates the attacker on either side.
+function pressureOpening(homes,foe,other,x,z,width,dx,dz) {
+  const a=homes.get(foe),b=homes.get(other);
+  if (!a && !b) return;
+  const originalX=(b??other).x-(a??foe).x,originalZ=(b??other).z-(a??foe).z;
+  if (Math.hypot(originalX,originalZ)>pressurePitch+soldier.radius
+    || Math.hypot(x-originalX,z-originalZ)<pressurePitch) return;
+  const direction=Math.sign(x*originalZ-z*originalX)*Math.sign((a?.travel??0)-(b?.travel??0));
+  if (!direction) return;
+  const nx=-direction*z/width,nz=direction*x/width;
+  return {x:nx,z:nz,crossed:dx*nx+dz*nz};
+}
+
 // Seconds, tiles and tiles/s. Require both a lasting contact and a positive
 // filtered advantage. One weak rear rank alone only barely clears the floor.
 const collectiveRule={
@@ -105,7 +153,7 @@ function collectiveFiles(state,dt,units,orders,moves,membership,displaced) {
     state.durations.clear();
     return [];
   }
-  const files=[],byBody=new Map(),attack=new Set();
+  const files=[],byBody=new Map(),attack=new Map(),follow=new Map();
   for (const [unit,force] of collectiveForces(state,dt,units)) {
     const length=Math.hypot(force.x,force.z);
     if (length<force.total/2 || length<=collectiveRule.threshold) continue;
@@ -120,7 +168,9 @@ function collectiveFiles(state,dt,units,orders,moves,membership,displaced) {
   for (const c of state.frame.contacts) {
     if (!c.active) continue;
     const unit=units.get(c.from),foe=units.get(c.to);
-    if (c.net>collectiveRule.threshold) attack.add(unit);
+    if (c.net>collectiveRule.threshold || byBody.has(unit)) {
+      attack.set(unit,{x:Math.sin(unit.heading),z:Math.cos(unit.heading)});
+    }
     // A real, resolved step of the previous tick, never a projected vacancy.
     // command has already chosen the reachable melee target, applied the
     // pursuit budget and given openings and explicit manoeuvres priority.
@@ -130,7 +180,11 @@ function collectiveFiles(state,dt,units,orders,moves,membership,displaced) {
     const axis={x:dx/gap,z:dz/gap};
     const vacated=yielded.x*axis.x+yielded.z*axis.z;
     const distance=Math.min(vacated,gap-2*soldier.radius,member.advanceBudget);
-    if (distance>timeTolerance) files.push({kind:'advance',axis,distance,bodies:[unit]});
+    if (distance>timeTolerance) {
+      const file={kind:'advance',axis,distance,bodies:[unit]};
+      files.push(file);
+      follow.set(unit,file);
+    }
   }
   // Links are emitted in increasing order of rank. A rear guard may
   // contribute to two contacts but can only join one movement proposal.
@@ -144,11 +198,25 @@ function collectiveFiles(state,dt,units,orders,moves,membership,displaced) {
     }
     // Separate squads can try to walk through their own attacking front.
     // Don't let a direct support's collision correction propel that front.
-    const goal=orders.get(a)?.goal;
-    if (attack.has(b) && goal && !membership.get(a.id)?.flanking) {
-      const bearing=Math.atan2(a.x-goal.x,a.z-goal.z);
-      if (!compactSupport(a,b,{x:Math.sin(bearing),z:Math.cos(bearing)})) continue;
-      attack.add(a);
+    const order=orders.get(a),member=membership.get(a.id);
+    if (attack.has(b) && order && member && !member.flanking) {
+      const direction=attack.get(b);
+      if (!compactSupport(b,a,direction)) continue;
+      attack.set(a,direction);
+      // During a push, a compact support tracks the soldier in front,
+      // even when an enemy on the wing becomes individually closer.
+      // A counterattacking support can also belong to a yielding file.
+      const advance=follow.get(b);
+      if (a.squad===b.squad && !member.group.state.linkAttack && member.advanceBudget
+        && !order.contact && !follow.has(a) && file===byBody.get(a)
+        && (!moves.has(a) || order.direct)) {
+        if (order.direct) moves.delete(a);
+        if (advance && advance.distance<=member.advanceBudget && compactSupport(b,a,advance.axis)) {
+          advance.bodies.push(a);
+          follow.set(a,advance);
+        }
+        continue;
+      }
       const next=moves.get(a);
       if (next && pathsCollide(a,next,b,moves.get(b)??b)) moves.delete(a);
     }
@@ -191,7 +259,10 @@ function proposeCollective(s,dt,state,units,orders,moves,neighbors,membership,di
     let available=Infinity;
     for (const unit of bodies) {
       const member=membership.get(unit.id),prior=moves.get(unit);
-      if (kind!=='advance' && !retreatPost(unit,member?.group,true)
+      // An attack names the objective. Only its front needs to be in
+      // melee for the aligned supports to step back with it.
+      if (kind==='retreat' && member?.group.state.attack && !orders.get(bodies[0])?.contact
+        || kind!=='advance' && !retreatPost(unit,member?.group,true)
         || prior && !withinRadius(unit.x,unit.z,prior,timeTolerance)) {
         file.reason='order';
         continue;

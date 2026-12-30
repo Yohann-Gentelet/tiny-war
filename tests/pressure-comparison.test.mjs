@@ -155,6 +155,45 @@ test('Le témoin collectif compare chaque version à sa propre répétition et m
   assert.throws(()=>replayPressure(runtime.observed,sceneById('E1'),'7B.2',{ticks:2},frames,true),/divergence/);
 });
 
+test('Quatre rangs percent entre des gardes vivants avant la première perte',async()=>{
+  const versions=await pressureEngines(false,true);
+  const collective={'7B.2':versions['7B.2']};
+  const [base,individual,armed]=comparePressure(versions,sceneById('B4'),{ticks:135});
+  for (const control of [base,individual]) {
+    assert.equal(control.lineCrossing,null);
+    assert.equal(control.inside,null);
+  }
+  assert.equal(armed.firstLoss,null);
+  assert.ok(armed.lineCrossing>armed.inside && armed.inside>0);
+  assert.ok(armed.blueDamage>0 && armed.redDamage>0);
+  for (const [id,options] of [
+    ['B4',{dt:.025}],['B4',{dt:.1}],['B4',{swap:true}],['B4',{reverse:true}],
+    ['G2',{}],['G2',{offset:-.25}],['G4',{}]
+  ]) {
+    const [row]=comparePressure(collective,sceneById(id),{
+      ...options,deferred:true,ticks:Math.round((id==='G4' ? 10 : 7)/(options.dt??.05))
+    });
+    const label=JSON.stringify([id,options]);
+    assert.ok(row.lineCrossing>0,label);
+    assert.equal(row.firstLoss,null,label);
+    assert.equal(row.redDamage+row.blueDamage,0);
+    assert.equal(row.around,null,label);
+    if (id==='G2') assert.equal(row.offset,options.offset??.25);
+    if (id==='G4') assert.ok(row.first.t>2 && row.lineCrossing>armed.lineCrossing);
+  }
+});
+
+test('Plier le front ne suffit pas à compter une percée',async()=>{
+  const versions=await pressureEngines(false,true);
+  for (const id of ['A4','G1','G3']) {
+    const [row]=comparePressure({'7B.2':versions['7B.2']},sceneById(id),{ticks:160,deferred:true});
+    assert.equal(row.lineCrossing,null,id);
+    if (id==='G1') assert.equal(row.centerPeak,0);
+    else assert.ok(row.centerPeak>0,id);
+    if (id==='A4') assert.ok(row.inside>0);
+  }
+});
+
 test('Le banc conserve les vues et les places en combat armé et sur les variantes de profondeur',()=>{
   for (const options of [{deferred:true},{swap:true},{reverse:true},{offset:.05},{offset:-.25},{dt:.025},{dt:.1}]) {
     const [base,,result]=comparePressure(engines,sceneById('A3'),{...options,ticks:4,raw:true});

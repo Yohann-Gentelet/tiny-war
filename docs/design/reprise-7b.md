@@ -1,8 +1,28 @@
 # Tiny War — Reprise de l’expérience 7B
 
-**Point de reprise · troisième contrôle de 7B.2.** Bryan a validé le plan révisé, les cinq décisions de conception, le contrôle des appuis et des efforts puis les affrontements Ligne contre Bloc. Il a autorisé la suite sur `test7b` jusqu’à la décision sur la pression collective. Ne pas commencer l’étape 8. Aucun commit, push, changement de branche, fusion ou publication sans son accord.
+## Point de reprise · charge de cavalerie en 7B.2
 
-## Troisième contrôle · décision attendue
+Bryan a apprécié la nouvelle poussée du Bloc et demandé une traversée sous conditions, une désorganisation temporaire des défenseurs et un retour différé des cavaliers. La branche de travail reste **`test7b`**. La sauvegarde Git précédente est **`c15b159`**. Préserver les modifications et les fichiers non suivis des deux raffinements. Ne pas modifier `dist/`, les duels, les réserves 4A, 4B, 5A ou les cas différés de 7A. Aucune adoption, étape 8, intégration, publication ni opération Git d’écriture sans accord.
+
+- Sur le [plateau solo](http://127.0.0.1:4174/), comparer [H1 à H4](../../dev/admin/README.md#percée-de-cavalerie). Lancer `node --watch dev/admin/server.mjs` à la racine si nécessaire. Commencer par H1 à ×0,5. Comparer à 7A puis regarder le Bloc, les piques et le front large.
+- Le [contrat expérimental](movement-engine-architecture.md#percée-de-cavalerie-en-solo) décrit le partage des cibles, le contrôle du passage et le retour. La [recette](../../tests/README.md#percée-de-cavalerie) distingue les cavaliers déjà derrière les défenseurs, les gardes déplacés et les cavaliers revenus au contact. La charge ne se réarme pas au retour.
+- GPT-6.2 Sol a préparé les scènes et les compteurs en niveau élevé puis les contrôles de compatibilité en niveau moyen. La revue indépendante de GPT-6.3 Astra en niveau élevé a permis de corriger les cas de la ligne en marche, de la disparition d’une cible et des piques déjà plantées.
+- Sous Node 24.22.3, `node --test --test-concurrency=4` a réussi 826 tests sur 826. Les 16 tests des deux fichiers de charge passent aussi séparément. La caractérisation des mouvements conserve les résultats historiques du chantier pour Z = 45 et l’écart connu pour Z = 49. Dans le navigateur, H1 a été vérifiée en 7A et en percée, puis H2, H3 et H4 en percée. La production et les duels restent en 7A.
+- **À évaluer avec Bryan.** Observer l’amplitude des écarts, le délai de reformation et la boucle de retour. Sur H4, les cavaliers ne franchissent pas tous le front. Le résultat varie encore lors des pas de 200 ms. Conserver les limites précédentes concernant le coût des combats d’infanterie denses.
+
+## Historique · percée du front en 7B.2
+
+Bryan a choisi de raffiner la pression collective après le troisième contrôle. Le prototype précédent est sauvegardé dans `c15b159` sur `test7b`. Le nouveau travail est local à cette branche et l’activation reste réservée au solo de développement. Conserver 7A en production et en duel. Ni adoption, ni clôture de l’étape 7, ni passage à l’étape 8 sans accord. Conserver les réserves 4A, 4B, 5A et le report des situations de 7A. Aucun commit, push, changement de branche ou déploiement sans autorisation.
+
+- Commencer par [B4 et les variantes G](../../dev/admin/README.md#percée-du-front). Le Bloc maintient ses appuis et exploite en Assaut un passage physique entre deux gardes encore vivants. Le contre-exemple G3 montre l’intervention des ailes en Engager. Le [bilan avec les sources](../../tests/README.md#percée-entre-deux-défenseurs-vivants) sépare le franchissement de la simple déformation du front.
+- Le [contrat des files](movement-engine-architecture.md#maintenir-la-poussée-et-exploiter-une-brèche) précise la priorité d’une contre-attaque immobile. La revue a fait corriger le cas E1 où le deuxième rang empêchait le premier de céder et pouvait le pousser artificiellement. Les ordres de déplacement gardent la priorité. Un décrochage peut rester physiquement bloqué.
+- Les missions ciblées sont terminées. GPT-6.2 Sol a recherché les références de jeux en niveau moyen et traité les scénarios et les coûts en niveau élevé. GPT-6.3 Astra a fait la revue indépendante en niveau élevé. Bryan privilégie ces niveaux et réserve le niveau très élevé aux problèmes qui le justifient.
+- Sous Node 24.22.3, les 808 tests passent. Les 30 trajectoires brutes de 7B.1 concordent avec le troisième contrôle. La caractérisation des mouvements conserve l’écart connu à Z = 49. Le banc a vérifié 72 comparaisons de 20 s avec et sans observation et 12 essais de retrait de 10 s. B4 et G1 à G4 ont été lancées dans le navigateur. Les duels en réseau ne font pas partie de cette expérience.
+- **Validation à demander.** Examiner la lisibilité de l’ouverture, la différence de pertes entre Tenir et Engager, la dépendance au pas de simulation dans G4 et le coût de la mêlée dense avant une éventuelle intégration.
+
+**Historique du troisième contrôle de 7B.2.** Bryan a validé le plan révisé, les cinq décisions de conception, le contrôle des appuis et des efforts puis les affrontements Ligne contre Bloc. Il a autorisé la suite sur `test7b` jusqu’à la décision sur la pression collective. Ne pas commencer l’étape 8. Aucun commit, push, changement de branche, fusion ou publication sans son accord.
+
+## Troisième contrôle · raffinement retenu
 
 L’autorisation couvre les ordres, rôles et compatibilités (7B.2.6), les comparaisons, la console et les performances (7B.2.7), puis la revue indépendante et le bilan (7B.2.8). Bryan a confirmé une légère augmentation de la réactivité sans modification de la distance maximale. Les [quatre grandes scènes](../../dev/admin/README.md#grandes-batailles) sont opérationnelles. Conserver les mesures du deuxième contrôle pour comparer les effets du réglage.
 
@@ -16,7 +36,7 @@ Les [résultats du troisième contrôle](../../tests/README.md#troisième-contr�
 
 Le [chronométrage isolé](../../tests/README.md#coût-mesuré-au-troisième-contrôle) dépasse l’objectif exploratoire de 10 % en mêlée dense. Avec 216 soldats, le pas médian passe de 3,268 à 4,274 ms, soit +30,8 %. Le surcoût des mêmes effectifs éloignés est de 2,7 %. La campagne ne mesure pas le rendu.
 
-**Décision à prendre avec Bryan.** Conserver 7A en production dans l’attente de son choix entre adoption, raffinement et abandon de la pression collective. La revue a reproduit une immunité au recul pendant une attaque explicite au contact. Il faut décider si une cible désignée par le joueur doit suffire à empêcher tout recul même lorsque l’attaquant ne se déplace plus. Les réserves 4A, 4B, 5A et le report des situations de 7A restent inchangés. La validation de cette expérience ne clôt pas automatiquement l’étape 7.
+**Choix au moment du troisième contrôle.** Conserver 7A en production dans l’attente de son choix entre adoption, raffinement et abandon de la pression collective. La revue a reproduit une immunité au recul pendant une attaque explicite au contact. Il faut décider si une cible désignée par le joueur doit suffire à empêcher tout recul même lorsque l’attaquant ne se déplace plus. Les réserves 4A, 4B, 5A et le report des situations de 7A restent inchangés. La validation de cette expérience ne clôt pas automatiquement l’étape 7.
 
 ## Deuxième contrôle validé
 

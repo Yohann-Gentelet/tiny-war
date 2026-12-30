@@ -27,12 +27,14 @@ const helpers=`
 const pressureGames=new WeakMap();
 const pressureRanks=[1,.60,.35,.15], pressureMemory=.25;
 const pressurePitch=rankStep(soldier.radius), pressureScan=3*pressurePitch+timeTolerance;
+const pressureReach=Math.SQRT2*pressurePitch+timeTolerance;
 export function setPressureExperiment(game,enabled,observe) {
   if (!enabled) pressureGames.delete(game);
   else pressureGames.set(game,{observe,previous:pressureGames.get(game)?.previous??new Map()});
 }
 
 function pressureBearing(node,bearing) {
+  node.stats??=unitStats(node.body);
   return facingThreat(node.body,bearing,node.stats) ? Math.max(0,Math.cos(angleDifference(bearing,node.body.heading))) : 0;
 }
 
@@ -63,24 +65,23 @@ function addPressure(route,rank) {
   route.node.routes.push(route);
 }
 
-function pressureLink(s,from,to) {
-  const dx=to.body.x-from.body.x,dz=to.body.z-from.body.z;
+function pressureLink(s,from,to,dx,dz,scan,report) {
   const distance=Math.hypot(dx,dz);
-  if (distance>pressureScan || distance<=timeTolerance) return;
+  if (distance>scan || distance<=timeTolerance) return;
   const routes=[];
-  let reason,direct=false,strength=0;
+  let reason,aligned,passable,direct=false,strength=0;
   for (const parent of to.routes) {
     const {axis}=parent;
     const along=axis.x*dx+axis.z*dz,side=Math.abs(axis.z*dx-axis.x*dz);
     if (along<soldier.radius || side>pressurePitch+MELEE_MARGIN) continue;
-    if (distance>Math.SQRT2*pressurePitch+timeTolerance || along>pressurePitch+soldier.radius/2) reason='gap';
+    if (distance>pressureReach || along>pressurePitch+soldier.radius/2) reason='gap';
     else if (from.unit.rank) reason='front';
     else if (!from.available) reason='role';
     else if (along<distance/2) reason='axis';
     else {
       const facing=pressureBearing(from,axis.bearing);
-      if (!facing || !pressureBearing(from,Math.atan2(dx,dz))) reason='angle';
-      else if (!passageFits(s,from.body,to.body,soldier.radius)) reason='terrain';
+      if (!facing || !(aligned??=pressureBearing(from,Math.atan2(dx,dz)))) reason='angle';
+      else if (!(passable??=passageFits(s,from.body,to.body,soldier.radius))) reason='terrain';
       else {
         const weight=facing*(along/distance)**2;
         routes.push({parent,weight});
@@ -89,7 +90,7 @@ function pressureLink(s,from,to) {
       }
     }
   }
-  if (!reason && !routes.length) return;
+  if (!routes.length && (!report || !reason)) return;
   const link={from:from.body.id,to:to.body.id,weight:0};
   if (!routes.length) link.reason=reason;
   return {from,to,link,routes,direct,strength,distance};
@@ -99,40 +100,48 @@ function pressureLink(s,from,to) {
 // connected rank. Reserve straight files first, then share remaining
 // diagonal support. Cap both ends of each physical link across all routes.
 function nextPressureRank(s,neighbors,nodes,front,rank,links,rejected) {
-  const candidates=[],straight=new Set(),total=new Map(),next=new Set();
+  // Only the report needs to explain holes beyond a diagonal or links
+  // from previously assigned ranks. Both modes share the accepted edges.
+  const scan=rejected ? pressureScan : pressureReach;
+  const candidates=[],next=[];
   for (const to of front) {
-    for (const body of neighbors(to.body,pressureScan)) {
+    for (const body of neighbors(to.body,scan)) {
+      if (body.team!==to.body.team || body===to.body) continue;
+      const dx=to.body.x-body.x,dz=to.body.z-body.z;
+      if (Math.abs(dx)>scan || Math.abs(dz)>scan) continue;
       const from=nodes.get(body);
-      if (!from || body.team!==to.body.team || from===to) continue;
-      const edge=pressureLink(s,from,to);
+      if (!from || (!rejected && (from.unit.rank || !from.available))) continue;
+      const edge=pressureLink(s,from,to,dx,dz,scan,rejected);
       if (!edge) continue;
       candidates.push(edge);
       if (edge.direct) {
-        straight.add(from);
-        straight.add(to);
+        from.straight=true;
+        to.straight=true;
       }
     }
   }
   candidates.sort((a,b)=>a.link.from-b.link.from || a.link.to-b.link.to);
   for (const {from,to,direct,strength,link} of candidates) {
     if (link.reason) continue;
-    if (!direct && (straight.has(from) || straight.has(to))) {
+    if (!direct && (from.straight || to.straight)) {
       link.reason='axis';
       continue;
     }
-    total.set(from,(total.get(from)??0)+strength);
-    total.set(to,(total.get(to)??0)+strength);
+    from.total=(from.total??0)+strength;
+    to.total=(to.total??0)+strength;
   }
   for (const edge of candidates) {
     const {from,to,link,routes}=edge;
     if (link.reason) {
-      if (!total.has(from) && (!rejected.has(from) || rejected.get(from).distance>edge.distance)) rejected.set(from,edge);
+      if (rejected && from.total===null && (!rejected.has(from) || rejected.get(from).distance>edge.distance)) rejected.set(from,edge);
       continue;
     }
-    const scale=Math.max(1,total.get(from),total.get(to));
-    from.unit.rank=rank;
+    const scale=Math.max(1,from.total,to.total);
+    if (!from.unit.rank) {
+      next.push(from);
+      from.unit.rank=rank;
+    }
     to.unit.supports++;
-    next.add(from);
     links.push(link);
     for (const {parent,weight} of routes) {
       const {axis}=parent,goal=from.order?.goal;
@@ -140,6 +149,11 @@ function nextPressureRank(s,neighbors,nodes,front,rank,links,rejected) {
         && pressureBearing(from,Math.atan2(goal.x-from.body.x,goal.z-from.body.z))>0;
       addPressure({node:from,axis,share:parent.share*weight/scale,active,parent,link},rank);
     }
+  }
+  // File priority and sharing totals belong to one rank boundary only.
+  for (const node of next) {
+    node.total=null;
+    node.straight=false;
   }
   return next;
 }
@@ -165,7 +179,9 @@ function pressurePairs(s,infantry,neighbors) {
     if (a.team!==0 || left-a.x>touch || a.x-right>touch || near-a.z>touch || a.z-far>touch
       || !pressureAvailable(a)) continue;
     for (const b of neighbors(a,touch)) {
-      if (b.team!==1 || b.type!=='soldier' || b.hp<=0 || b.staged || !pressureAvailable(b)) continue;
+      if (b.team!==1 || b.type!=='soldier' || b.hp<=0 || b.staged) continue;
+      if (Math.abs(a.x-b.x)>touch || Math.abs(a.z-b.z)>touch) continue;
+      if (!pressureAvailable(b)) continue;
       const distance=Math.hypot(a.x-b.x,a.z-b.z);
       if (distance>touch || distance<=timeTolerance || !passageFits(s,a,b,soldier.radius)) continue;
       pairs.push([a,b]);
@@ -184,29 +200,29 @@ function observePressure(s,dt,state,orders,neighbors,passive) {
     state.observe?.({time:s.time,units,links:[],contacts:[]});
     return;
   }
-  const nodes=new Map(),links=[],contacts=[],rejected=new Map();
+  const nodes=new Map(),links=[],contacts=[],rejected=state.contactsOnly ? null : new Map();
   for (const body of infantry) {
     const available=pressureAvailable(body),order=available && orders.get(body);
     const unit=pressureUnit(body,order);
-    nodes.set(body,{body,unit,available,order,stats:unitStats(body),axes:[],routes:[]});
+    nodes.set(body,{body,unit,available,order,total:null,straight:false,stats:null,axes:[],routes:[]});
   }
   for (const pair of pairs) {
     const a=nodes.get(pair[0]),b=nodes.get(pair[1]);
     pair[0]=pressureAxis(a,b);
     pair[1]=pressureAxis(b,a);
   }
-  let row=new Set();
+  let row=[];
   for (const node of nodes.values()) if (node.axes.length) {
-    row.add(node);
+    row.push(node);
     node.axes.sort((a,b)=>a.to-b.to);
     for (const axis of node.axes) addPressure({node,axis,share:axis.alignment/node.axes.length,active:axis.active},1);
   }
-  for (let rank=2;rank<=pressureRanks.length && row.size;rank++) {
+  for (let rank=2;rank<=pressureRanks.length && row.length;rank++) {
     row=nextPressureRank(s,neighbors,nodes,row,rank,links,rejected);
   }
   // Keep the nearest explanation for an unattached body. A soldier who
   // joined via an intermediate rank is not a gap behind the first one.
-  for (const {from,to,link} of rejected.values()) {
+  for (const {from,to,link} of rejected?.values()??[]) {
     if (link.reason==='gap' && to.unit.supports) continue;
     if (!from.unit.rank || from.unit.rank===1 && link.reason==='front') links.push(link);
   }

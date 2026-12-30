@@ -80,7 +80,7 @@ test('only the development host gets the console and production serves the origi
   for (const route of [
     '/dev/admin/panel.js','/dev/admin/panel.css','/dev/admin/session.js','/dev/admin/hitboxes.js',
     '/dev/admin/combat-zones.js','/dev/admin/formation-scenes.js','/dev/admin/retreat-scenes.js',
-    '/dev/admin/retreat-view.js','/dev/admin/pressure-scenes.js','/dev/admin/pressure-view.js',
+    '/dev/admin/retreat-view.js','/dev/admin/pressure-scenes.js','/dev/admin/pressure-view.js','/dev/admin/charge-scenes.js',
     '/dist/__dev-game.js','/dist/__dev-art.js','/dist/__dev-opponent.js'
   ]) {
     assert.equal((await request(serveGame,route)).status,404);
@@ -90,6 +90,8 @@ test('only the development host gets the console and production serves the origi
   assert.equal((await request(serveDevelopment,'/dev/admin/retreat-experiment.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/dev/admin/pressure-experiment.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/dev/admin/collective-retreat.mjs')).status,404);
+  assert.equal((await request(serveDevelopment,'/dev/admin/charge-breakthrough.mjs')).status,404);
+  assert.equal((await import('../../dist/game.js')).setChargeBreakthrough,undefined);
   assert.equal((await import('../../dist/game.js')).setPressureExperiment,undefined);
   assert.equal((await import('../../dist/game.js')).setCollectiveRetreat,undefined);
   assert.equal((await request(serveDevelopment,'/',{host:'example.org'})).status,403);
@@ -403,6 +405,52 @@ async function loadPressureTrials() {
   return {engine,orders,...scenes};
 }
 
+test('charge diagnostics use the starting rear rank and living poses only while visible',async()=>{
+  const {trackCharge,pressureStatus}=await import('./pressure-view.js');
+  const {soldier,cavalry}=await import('../../dist/game.js');
+  const defenders=[-1,0,1].map((x,id)=>({id,x,z:2,hp:60}));
+  const attackers=[-4,0,1].map((x,i)=>({id:i+3,x,z:-12,hp:78}));
+  const game={time:7.25,units:[...attackers,...defenders]};
+  const markers={visible:true};
+  trackCharge(game,'H2',markers,{attackers,defenders},{soldier,cavalry});
+  assert.match(pressureStatus(game,true).lines[1],/0\/3$/);
+  game.time+=4;
+  for (const rider of attackers) rider.z=2+soldier.radius+cavalry.radius+.05;
+  attackers[2].z-=.1;
+  defenders[0].z+=2;
+  defenders[1].x+=.29;
+  defenders[2].hp=0;
+  defenders[2].x+=1;
+  assert.deepEqual(pressureStatus(game,true).lines,[
+    'Depuis le départ · 4,00 s','Cavaliers derrière la formation · 1/3','Gardes hors de leur rang · 1/3'
+  ]);
+  assert.deepEqual(pressureStatus(game,false),{label:'H2'});
+  markers.visible=false;
+  assert.deepEqual(pressureStatus(game,true),{label:'H2'});
+});
+
+test('solo charges start in one rank facing a stationary front and reach it at speed',async()=>{
+  const {engine,orders}=await loadDevelopmentPlacement();
+  const {chargeScenes,placeChargeScene}=await import('./charge-scenes.js');
+  for (const scene of chargeScenes) {
+    const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
+    controlOpponent(()=>assert.fail());
+    const {attackers,front,center,defenders}=placeChargeScene(game,scene,engine,orders.executeOrder);
+    const riders=game.squads.find(s=>s.id===attackers[0].squad);
+    assert.equal(riders.chargePhase,'preparing');
+    assert.equal(attackers.length,scene.attack.width);
+    assert.ok(attackers.every(u=>u.type==='cavalry' && u.z===attackers[0].z && u.z<-10));
+    assert.equal(front.length,scene.defense.width);
+    assert.equal(defenders.length,front.length*scene.defense.depth);
+    assert.equal(game.squads.find(s=>s.id===center.squad).posture,'hold');
+    if (scene.defense.role==='pikeman') assert.ok(front.every(u=>u.planted));
+    for (let i=0;i<50;i++) engine.step(game,.05);
+    assert.equal(riders.chargePhase,'charging');
+    assert.ok(attackers.every(u=>u.z>-4 && u.z<-3));
+    assert.ok(front.every(u=>Math.abs(u.z)<.01));
+  }
+});
+
 test('the solo training ground reports the same pressure as the bench, only for the observed game',async()=>{
   const {engine,orders,pressureScenes,placePressureScene}=await loadPressureTrials();
   const {pressureEngines,preparePressure}=await import('../../tests/pressure-comparison.mjs');
@@ -447,7 +495,7 @@ test('collective movement on the solo board matches the measured poses and remai
   const {pressureEngines,preparePressure}=await import('../../tests/pressure-comparison.mjs');
   const {plain}=(await pressureEngines(false,true))['7B.2'];
   const options={deferred:true};
-  for (const id of ['E1','E2','B2','F1','F3']) {
+  for (const id of ['E1','E2','B2','F1','F3','B4','G2','G4']) {
     const scene=pressureScenes.find(scene=>scene.id===id);
     const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
     controlOpponent(()=>assert.fail());
@@ -456,7 +504,8 @@ test('collective movement on the solo board matches the measured poses and remai
     const actual=[],expected=[];
     engine.setCollectiveRetreat(game,true,frame=>actual.push(frame));
     plain.engine.setCollectiveRetreat(reference,true,frame=>expected.push(frame));
-    for (let tick=0;tick<60;tick++) {
+    const ticks=id==='G4' ? 190 : id==='B4' || id==='G2' ? 130 : 60;
+    for (let tick=0;tick<ticks;tick++) {
       engine.step(game,.05);
       plain.engine.step(reference,.05);
       assert.equal(actual.length,tick+1,id);
@@ -477,7 +526,7 @@ test('collective movement on the solo board matches the measured poses and remai
     }
     engine.setCollectiveRetreat(game,false);
     engine.step(game,.05);
-    assert.equal(actual.length,60,id);
+    assert.equal(actual.length,ticks,id);
   }
 });
 

@@ -19,7 +19,8 @@ export const observationScenes=[
       (red>1 ? rowsHint : 'Une Ligne de chaque côté.')+' Suivre les trois contacts du front.',line(3,red),line(3,blue))),
   ...[[3,3,9,1],[4,3,6,2],[4,4,8,2],[4,4,16,1]].map(([w,d,x,z],i)=>
     scene('B'+(i+1),'Bloc '+size(block(w,d))+' contre Ligne '+size(line(x,z)),
-      'À effectif égal, suivre les ailes bleues au-delà du Bloc rouge.',block(w,d),line(x,z))),
+      i===3 ? 'Observer les deux passages entre les ailes et le centre repoussé. Comparer à G1–G4.'
+        : 'À effectif égal, suivre les ailes bleues au-delà du Bloc rouge.',block(w,d),line(x,z))),
   scene('B5','Ligne 3×3 contre Bloc 3×3',rowsHint,triple,block(3,3)),
   scene('B6','Ligne 6×3 contre Mur 6×3','Les deux formations ont les mêmes porteurs de bouclier.',
     {...line(6,3),role:'shieldbearer'},{...line(6,3),formation:'shield-wall',role:'shieldbearer'}),
@@ -45,13 +46,21 @@ export const largeScenes=[
   scene('F4','36 contre 36 · dos au mur','Rejouer F1 avec une barricade derrière le deuxième rang bleu. Examiner les refus au centre.',block(6,6),line(18,2))
 ].map(scene=>({...scene,fitView:true}));
 
+export const breakthroughScenes=[
+  scene('G1','Ligne 16×1 contre Ligne 16×1','Témoin de B4. Étaler les mêmes seize rouges face aux seize bleus en Tenir.',line(16),line(16)),
+  {...scene('G2','Bloc 4×4 décalé contre Ligne 16×1','Rejouer B4 avec le Bloc décalé d’un quart de tuile vers la droite. Suivre les quatre contacts.',block(4,4),line(16)),offset:.25},
+  scene('G3','Bloc 4×4 contre Ligne 16×1 en Engager','Rejouer B4 en Engager. Suivre les ailes bleues et les quatre gardes du centre.',block(4,4),line(16)),
+  {...scene('G4','Bloc 4×4 en marche contre Ligne 16×1','Même affrontement que B4. Les rouges doivent parcourir quatre tuiles avant le choc.',block(4,4),line(16)),approach:4}
+].map(scene=>({...scene,fitView:true}));
+
 export const pressureScenes=[
   ...observationScenes,
   scene('E1','Bloc 3×4 contre Bloc 3×2','Suivre les deux rangs bleus et observer quand les rouges occupent le terrain cédé.',block(3,4),block(3,2)),
   scene('E2','Bloc 3×4 contre Bloc 3×2 au mur','Même contact que E1. Une barricade ferme le dos du deuxième rang.',block(3,4),block(3,2)),
   scene('E3','Lignes 3×4 contre 3×2',rowsHint+' Comparer à E1 à effectif et profondeur identiques.',line(3,4),line(3,2)),
   scene('E4','Bloc 3×3 contre Ligne 9×1 en Engager','Comparer à B1. Observer la réponse des ailes bleues au contact central.',block(3,3),line(9)),
-  ...largeScenes
+  ...largeScenes,
+  ...breakthroughScenes
 ];
 
 // Resize on clear training ground, then move the settled fixture as a whole
@@ -60,7 +69,7 @@ export function placePressureScene(game,scene,engine,executeOrder,options={}) {
   const {id,attack,defense}=scene;
   const red=options.swap ? 0 : 1, blue=1-red;
   const sign=red ? 1 : -1;
-  const offset=options.offset??0;
+  const offset=options.offset??scene.offset??0;
   const separation=options.separation??0;
   function order(team,command) {
     const result=executeOrder(game,team,command);
@@ -89,7 +98,7 @@ export function placePressureScene(game,scene,engine,executeOrder,options={}) {
     const part=sections===1 ? shape : block(columns,depth);
     const autonomous=formationColumns(formation,columns*depth,columns)!==columns;
     const side=team===red ? -1 : 1;
-    const gap=Math.sqrt(contact**2-offset**2);
+    const gap=(scene.charge ? engine.cavalry.range : Math.sqrt(contact**2-offset**2))+(scene.approach??0);
     for (let i=0;i<(autonomous ? depth : 1);i++) {
       let distance=(autonomous ? i : (depth-1)/2)*pitch;
       if (id==='C1') distance*=2;
@@ -121,6 +130,10 @@ export function placePressureScene(game,scene,engine,executeOrder,options={}) {
     if (formationColumns(shape.formation,squad.ids.length)!==shape.width) {
       order(team,{action:'resize',squad:squad.id,columns:shape.width});
     }
+  }
+  // Plant only once the resized pike line has taken its new places.
+  if (scene.charge && defense.role==='pikeman') settle(45);
+  for (const {squad,shape,team} of groups) {
     if (shape.role==='pikeman') order(team,{action:'pikes',squad:squad.id,planted:true});
   }
   settle(100);
@@ -153,9 +166,10 @@ export function placePressureScene(game,scene,engine,executeOrder,options={}) {
   if (id==='C6') groups.filter(g=>g.team===red)[1].members.find(u=>Math.abs(u.x-offset)<.01).hp=0;
   if (options.deferred) for (const unit of game.units) unit.hit=100;
   const squads=groups.filter(g=>g.team===red).map(g=>g.squad.id);
-  if (id==='E4') order(blue,{action:'posture',squads:[center.squad],posture:'engage'});
+  if (id==='E4' || id==='G3') order(blue,{action:'posture',squads:[center.squad],posture:'engage'});
   order(red,{action:'posture',squads,posture:'assault'});
-  if (attack.sections) {
+  if (scene.charge) order(red,{action:'charge',squad:squads[0],target:center.id});
+  else if (attack.sections) {
     for (const {squad,x} of groups.filter(g=>g.team===red)) {
       const target=front.reduce((a,b)=>Math.abs(a.x-x+offset)<=Math.abs(b.x-x+offset) ? a : b);
       order(red,{action:'attack',squads:[squad.id],target:target.id});
