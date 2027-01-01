@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {castleZ,create,step} from '../dist/game.js';
+import {castleZ,create,step} from '../dist/game.js?v=breakthrough1';
 import {soldierSignal} from '../dist/soldier-signals.js';
 import {createGuestPlayback} from '../dist/guest-playback.js';
 import {createStateReceiver,createStateSender} from '../dist/state-sync.js';

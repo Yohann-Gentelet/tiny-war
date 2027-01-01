@@ -1,4 +1,4 @@
-import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=horse-archer1';
+import {canRecruit, MAX_LEVEL, recruitmentOpen, squadCost, squadCount, troopStats, upgradeProgress, upgradesRemaining} from './game.js?v=breakthrough1';
 import {SPECIALIZATIONS} from './specializations.js?v=horse-archer1';
 import {isSiege} from './siege.js?v=battering-ram1';
 import {hasBow} from './troop-types.js?v=horse-archer1';

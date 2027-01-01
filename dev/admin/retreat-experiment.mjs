@@ -1,8 +1,8 @@
 // Only the development server and the comparison harness transform their copy.
 export function withRetreat(source) {
   const patches=[
-    ['  const passive=s.passiveCombat===true;', `  const passive=s.passiveCombat===true;
-  const retreat=retreatGames.get(s);
+    ['  const combat=combatState(s);', `  const combat=combatState(s);
+  const retreat=combat.retreat;
   if (passive && retreat) for (const [unit,goal] of retreat.active) endRetreat(retreat,unit,goal);
   const pressure=retreat && !passive && new Map();
   let rejoining;`],
@@ -37,8 +37,6 @@ export function withRetreat(source) {
   }
   if (pressure) proposeRetreats(s,dt,retreat,pressure,moves,neighbors,membership);
   const blockedRanks=stopBlockedRanks(moves,neighbors,membership,dt);`],
-    ['return member?.relieving || member?.flanking || attackingFormation(member?.group);',
-      'return member?.retreating || member?.relieving || member?.flanking || attackingFormation(member?.group);'],
     ['  separateUnits(s,membership);', `  separateUnits(s,membership);
   if (retreat) resolveRetreats(s,retreat,moves,membership,blockedRanks);`]
   ];
@@ -50,15 +48,17 @@ export function withRetreat(source) {
 }
 
 const helpers=`
-const retreatGames=new WeakMap();
 const RETREAT_DISTANCE=soldier.radius/2, RETREAT_REST=2;
 export function setRetreatExperiment(game,enabled,observe) {
-  if (!enabled) retreatGames.delete(game);
-  else {
-    const state=retreatGames.get(game)??{active:new Map(),readyAt:new WeakMap(),homes:new WeakMap()};
-    state.observe=observe;
-    retreatGames.set(game,state);
+  // The two historical buttons select 7A or 7B.1. Replacing the whole
+  // trial keeps their state mutually exclusive with pressure and charges.
+  if (!enabled) {
+    combatStates.set(game,{});
+    return;
   }
+  const retreat=combatStates.get(game)?.retreat??{active:new Map(),readyAt:new WeakMap(),homes:new WeakMap()};
+  retreat.observe=observe;
+  combatStates.set(game,{retreat});
 }
 
 // Each attacker contributes only to its own reachable, unobstructed melee target.
@@ -97,32 +97,6 @@ function endRetreat(state,unit,goal) {
   if (goal.event.time===undefined) return;
   state.readyAt.set(unit,goal.event.time+RETREAT_REST);
   state.observe?.(goal.event);
-}
-
-function retreatPost(unit,group) {
-  return group?.atPost && !group.pursuit && !group.squad.reforming && !group.passageTargets && !group.crossings
-    && !group.state.turning && !group.state.relief?.assigned.has(unit.id) && !group.state.reliefReturns?.has(unit.id)
-    && !group.state.relief?.clearance?.has(unit.id) && !roleStops(unit) && !unit.planted && unit.hp>0;
-}
-
-function retreatHome(state,unit,member) {
-  const home=state.homes.get(unit);
-  if (!home) return;
-  const group=member?.group;
-  if (retreatPost(unit,group) && home.squad===group.squad) {
-    const settled=home.squad.slots ? rankErrorSquared(home.squad,member.i,unit)<=timeTolerance**2
-      : withinRadius(unit.x,unit.z,home,timeTolerance);
-    if (!settled || state.active.has(unit)) return home;
-  }
-  state.homes.delete(unit);
-}
-
-// Reserve the whole backward step, then each ordinary segment on the way home.
-// Check moving bodies even on the short ticks without an arc sweep.
-function retreatBlocked(unit,end,next,dt,moves,neighbors) {
-  const reach=Math.hypot(end.x-unit.x,end.z-unit.z)+soldier.radius+maxSiegeRadius+Math.min(W+H,5*dt);
-  return neighbors(unit,reach).some(other=>other!==unit && other.hp>0
-    && (pathsCollide(unit,end,other,other) || moves.has(other) && pathsCollide(unit,next,other,moves.get(other))));
 }
 
 function proposeRetreats(s,dt,state,pressure,moves,neighbors,membership) {

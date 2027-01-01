@@ -4,7 +4,7 @@ import {
   archerReach, barricadePreview, CASTLE_Z, chooseSpecialization, create, deploy, deploymentPreview, march,
   placeBarricade, rallySquadKey, redirect, reform, setPikes, setRally, step, troopStats,
   upgrade, squadCost, troops, upgradeProgress, upgradesRemaining, TOWER_UNLOCK_TIME, WAVE_INTERVAL
-} from '../dist/game.js';
+} from '../dist/game.js?v=breakthrough1';
 import {createOpponent} from '../dist/opponent.js';
 import {executeOrder, hostOrders} from '../dist/duel-orders.js';
 

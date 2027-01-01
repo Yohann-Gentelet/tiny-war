@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {canSee, chooseSpecialization, create, deploy, rallySquads, squadActiveOrder, step} from '../dist/game.js?v=horse-archer1';
+import {canSee, chooseSpecialization, create, deploy, rallySquads, squadActiveOrder, step} from '../dist/game.js?v=breakthrough1';
 import {createOpponent} from '../dist/opponent.js';
 import {shieldTarget} from '../dist/specializations.js';
 

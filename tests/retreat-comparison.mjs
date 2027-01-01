@@ -4,6 +4,7 @@ import {performance} from 'node:perf_hooks';
 import {dt,seed,loadEngines} from './combat-reference.mjs';
 import {placeRetreatScene,retreatScenes} from '../dev/admin/retreat-scenes.js';
 import {withRetreat} from '../dev/admin/retreat-experiment.mjs';
+import {withReference} from '../dev/admin/pressure-experiment.mjs';
 
 const ticks=400;
 const redirectTick=4;
@@ -123,7 +124,7 @@ function replay(runtime,scene,enabled,frames,redirect=false) {
 }
 
 export async function compare() {
-  const reference=await loadEngines({training:true});
+  const reference=await loadEngines({training:true,transform:withReference});
   const experiment=await loadEngines({training:true,transform:withRetreat});
   const rows=[];
   const contact=retreatScenes.find(s=>s.passiveHits);
@@ -180,7 +181,7 @@ function sample(runtime,dense,enabled) {
 }
 
 async function benchmark() {
-  const original=await loadEngines({training:true});
+  const original=await loadEngines({training:true,transform:withReference});
   const experiment=await loadEngines({training:true,transform:withRetreat});
   const variants=[original.plain,experiment.plain,experiment.plain];
   for (const dense of [false,true]) {

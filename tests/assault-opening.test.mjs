@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {rankStep} from '../dist/formations.js';
 import {fixture,loadEngines} from './combat-reference.mjs';
+import {withReference} from '../dev/admin/pressure-experiment.mjs';
 
 const {plain,observed}=await loadEngines();
 const {soldier}=plain.engine, spacing=rankStep(soldier.radius);
+const contact=2*soldier.radius+.08;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const angle=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
 
@@ -98,12 +100,13 @@ test('Hold stays on station and Engage keeps fighting within the defended sector
 test('one attacker binds the isolated guard while a neighbour rounds his shoulder',()=>{
   for (const dt of [.025,.05,.1,.5]) for (const team of [0,1]) {
     const {advance,attackers:[point,wing],guard,sign}=front({dt,team});
-    const initial=[guard.x,guard.z,point.x,point.z];
     for (let i=0;i<2/dt;i++) {
       advance();
-      assert.deepEqual([guard.x,guard.z,point.x,point.z],initial);
+      // Check the moving front. The guard can yield while still bound.
+      assert.ok(distance(point,guard)<=contact+.08);
+      assert.ok((guard.z-point.z)*sign>.9);
     }
-    assert.ok(wing.z*sign>0);
+    assert.ok((wing.z-guard.z)*sign>-.1 && wing.x-guard.x>.9);
     wing.hit=0;
     advance();
     assert.ok(guard.hp<soldier.hp);
@@ -111,11 +114,16 @@ test('one attacker binds the isolated guard while a neighbour rounds his shoulde
 });
 
 test('a symmetric approach turns onto a clear tangent without losing the first contact',()=>{
-  const {advance,attackers:[point,wing],guard}=front({offset:0});
-  for (let i=0;i<40;i++) advance();
-  assert.ok(point.z<-.9 && wing.z>-.6);
-  assert.ok(Math.abs(point.x)<.6 && wing.x>.9);
-  assert.ok(distance(point,guard)<=1.120001);
+  const {advance,attackers,guard}=front({offset:0});
+  for (let i=0;i<40;i++) {
+    advance();
+    assert.ok(attackers.some(u=>distance(u,guard)<=contact+.08));
+  }
+  // Either file can turn outwards when the guard steps back.
+  const [point,wing]=attackers.slice().sort((a,b)=>a.z-b.z);
+  assert.ok(point.z-guard.z<-.9 && wing.z-guard.z>-.6);
+  assert.ok(Math.abs(point.x)<.6 && Math.abs(wing.x)>.9);
+  assert.ok(distance(point,guard)<=contact+.08 && distance(wing,guard)<=contact+.08);
 });
 
 test('a barricade closes the exposed side until the terrain is clear',()=>{
@@ -131,10 +139,11 @@ test('a barricade closes the exposed side until the terrain is clear',()=>{
   assert.ok(wing.z>0);
 });
 
-test('additional ranks cannot push the first two through, but can replace a casualty',()=>{
+test('7A control: additional ranks cannot push the first two through, but can replace a casualty',async()=>{
+  const {plain:runtime}=await loadEngines({transform:withReference});
   const frames=[];
   for (const count of [2,6]) {
-    const {advance,attackers:[point,wing,next],guard}=front({formation:'block',count});
+    const {advance,attackers:[point,wing,next],guard}=front({runtime,formation:'block',count});
     for (let i=0;i<40;i++) {
       advance();
       const pose=[point.x,point.z,wing.x,wing.z,guard.x,guard.z];
@@ -149,6 +158,19 @@ test('additional ranks cannot push the first two through, but can replace a casu
       assert.ok(guard.hp<soldier.hp && distance(next,guard)<=1.120001);
     }
   }
+});
+
+test('a supporting file follows a yielding guard and replaces a casualty without passing through him',()=>{
+  const {advance,attackers:[point,,next],guard}=front({formation:'block',count:6});
+  for (let i=0;i<40;i++) {
+    advance();
+    assert.ok(next.z<point.z && point.z<guard.z);
+  }
+  assert.ok(guard.z>0 && next.z< -2);
+  point.hp=0;
+  next.hit=0;
+  for (let i=0;i<40;i++) advance();
+  assert.ok(guard.hp<soldier.hp && distance(next,guard)<=contact+.08);
 });
 
 test('soldiers approaching abreast can close on a lone target from outside contact',()=>{

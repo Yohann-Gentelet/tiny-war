@@ -5,6 +5,7 @@ import {soldier} from '../dist/game.js';
 import {dt as defaultDt,seed,loadEngines} from './combat-reference.mjs';
 import {placePressureScene,pressureScenes,observationScenes} from '../dev/admin/pressure-scenes.js';
 import {withRetreat} from '../dev/admin/retreat-experiment.mjs';
+import {withReference,withPressure,withCombatTrials} from '../dev/admin/pressure-experiment.mjs';
 import {placeRetreatScene,retreatScenes} from '../dev/admin/retreat-scenes.js';
 
 const round=n=>+n.toFixed(5);
@@ -37,15 +38,10 @@ export function* pendingRelief(game,team) {
 
 export async function pressureEngines(reference=false,collective=false) {
   const training={training:'ground',observeMovement:collective ? observeRelief : undefined};
-  const original=await loadEngines(training);
+  const original=await loadEngines({...training,transform:withReference});
   if (reference) return {'7A':original};
-  const {withPressure}=await import('../dev/admin/pressure-experiment.mjs');
   const retreat=await loadEngines({...training,transform:withRetreat});
-  const {withCollectiveRetreat}=collective ? await import('../dev/admin/collective-retreat.mjs') : {};
-  const pressure=await loadEngines({...training,transform:source=>{
-    const probe=withPressure(withRetreat(source));
-    return collective ? withCollectiveRetreat(probe) : probe;
-  }});
+  const pressure=await loadEngines({...training,transform:collective ? withCombatTrials : withPressure});
   return {'7A':original,'7B.1':retreat,'7B.2':pressure};
 }
 

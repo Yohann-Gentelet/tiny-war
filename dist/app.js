@@ -2,21 +2,21 @@ import {create, step, snapshot, CASTLE_HP, castleZ, deploymentLine, troopStats, 
   rallyGoal, rallyWaypoint, rallySquadKey, MAX_RALLY_WAYPOINTS, sameTroopGroup, movementSquads,
   TOWER_CAPTURE_TIME, TOWER_UNLOCK_TIME, towersUnlocked, barricadePreview, mergeSelectionIssue,
   previewFormationResize, previewStagedMove, elevationReachLimit, isPreparation, matchTime, recruitmentOpen,
-  splitOptions, squadActiveOrder, squadEditable, squadSize, teamView} from './game.js?v=horse-archer1';
+  splitOptions, squadActiveOrder, squadEditable, squadSize, teamView} from './game.js?v=breakthrough1';
 import {SPECIALIZATIONS, specializedTroopStats} from './specializations.js?v=horse-archer1';
 import {formations, isCrowdFormation, supportsFormation, supportsFormationResize} from './formations.js?v=horse-archer1';
-import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=player-placement1';
-import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=player-placement1';
-import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=horse-archer1';
-import {soldierSignal} from './soldier-signals.js?v=horse-archer1';
+import {DEPLOYMENT_FAILURE, executeOrder, hostOrders, previewPlayerDeployment, RULES_VERSION} from './duel-orders.js?v=breakthrough1';
+import {battlefield,CITY_KEEP_SETBACK} from './art.js?v=breakthrough1';
+import {createWeatherAudio,weatherVolumeScale} from './weather-audio.js?v=breakthrough1';
+import {soldierSignal} from './soldier-signals.js?v=breakthrough1';
 import {elevationRamp,impassableColor} from './elevation-palette.js?v=terrain-elevation3';
-import {village, updateVillage, squadKeys, squadNames} from './village.js?v=horse-archer1';
+import {village, updateVillage, squadKeys, squadNames} from './village.js?v=breakthrough1';
 import {connect, request} from './peer.js?v=optimization2';
-import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=horse-archer1';
+import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from './opponent.js?v=breakthrough1';
 import {createGuestPlayback} from './guest-playback.js?v=battering-ram1';
 import {createStateReceiver, createStateSender} from './state-sync.js?v=ai1';
 import {castleScale,clampToBattlefield,movementMargin,MAX_TERRAIN_HEIGHT,rotateBattlefieldPoint,towerBuildingX,towerScale} from './terrain.js?v=forest-zones1';
-import {createHomeVillage} from './home-village.js?v=horse-archer1';
+import {createHomeVillage} from './home-village.js?v=breakthrough1';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
 import {createVillageStore,recordVillageBattle} from './village-profile.js?v=village1';
 

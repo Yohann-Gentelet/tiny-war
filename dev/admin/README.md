@@ -74,6 +74,8 @@ Avec **Unités** et **Toujours afficher les troupes des deux camps**, un trait r
 
 ### Appuis et pression
 
+Le jeu libre et les duels appliquent d’emblée la pression collective et la percée de cavalerie. **Nettoyer le plateau** quitte le mode de comparaison et rétablit ces règles. Le choix **Recul collectif** isole la poussée de l’infanterie avec la charge historique pour reproduire les anciennes mesures.
+
 Sur `test7b`, ouvrir **Plateau → Appuis et pression · solo**. Le menu réunit les [séries A à G](pressure-scenes.js), les [charges de cavalerie H](charge-scenes.js) et les [12 témoins du recul individuel](retreat-scenes.js). Chaque lancement remplace le solo et le met en pause. **7A** conserve le comportement de référence et **7B.1** active le recul individuel. Pour 7B.2, **Pression observée** mesure les efforts sur les trajectoires de 7A et **Recul collectif** autorise les déplacements. Les scènes H comparent directement **7A** et **7B.2 · Percée de cavalerie**. Le panneau historique **Recul individuel** appelle encore 7B.1 « 7B ». Les essais sont indisponibles en duel.
 
 1. Choisir **A3 · Ligne 3×3 contre 3×1**, puis **Frappes → Différées de 100 s**. Décocher **Repères et diagnostic**, lancer **7B.2 · Pression observée** et regarder les files. Essayer de prévoir quelles unités soutiennent le premier rang. Les troupes continuent de poursuivre leur cible même pendant la récupération des armes.
@@ -118,6 +120,8 @@ Un rouge peut dépasser le front initial tout en restant devant les mêmes défe
 
 ### Percée de cavalerie
 
+En jeu libre, laisser de l’élan à une escouade de cavalerie indépendante et hors mêlée. Faire un clic droit sur un cavalier sans glisser ou un appui long au toucher. Choisir l’éclair **Charge an enemy squad**, puis cliquer sur un ennemi visible. Une attaque ordinaire ne déclenche pas la percée. Pour retrouver les conditions de H1, déployer les défenseurs sur un seul rang et laisser de l’espace derrière eux.
+
 Dans **Plateau → Appuis et pression · solo**, ouvrir **H · Charge de cavalerie**, choisir **H1** et lancer **7B.2 · Percée de cavalerie**. La charge rouge est déjà ordonnée. Les frappes restent actives. Dans **Temps**, choisir **×0,5** et suivre le compteur **Depuis le départ**. Il exclut le temps de préparation, plus long pour les piques.
 
 | Scène | Observation suggérée |
@@ -129,7 +133,7 @@ Dans **Plateau → Appuis et pression · solo**, ouvrir **H · Charge de cavaler
 
 Avec **Repères et diagnostic** et la vue des deux camps, **Plateau** et **Temps** indiquent combien de cavaliers vivants se trouvent entièrement derrière le dernier rang initial, leur centre encore dans la largeur du front. Le total peut redescendre pendant le virage. Le deuxième compteur suit les gardes vivants écartés de leur place initiale. Les dénominateurs sont les effectifs de départ. Le [banc de charge](../../tests/README.md#percée-de-cavalerie) vérifie séparément le passage, le retour et le maintien de la vitesse.
 
-Pour donner un nouvel ordre, prendre le contrôle du camp rouge. Le retour après la boucle reprend l’attaque ordinaire. Une nouvelle charge exige de dégager l’escouade, d’attendre sa récupération et de désigner une cible avec **Charge**. **Nettoyer le plateau** désactive l’expérience.
+Pour donner un nouvel ordre, prendre le contrôle du camp rouge. Le retour après la boucle reprend l’attaque ordinaire. Une nouvelle charge exige de dégager l’escouade, d’attendre sa récupération et de désigner une cible avec **Charge**. **Nettoyer le plateau** retire les repères de la scène et rend le jeu libre.
 
 ### Grandes batailles
 

@@ -608,12 +608,9 @@ const actions={
   cooldown:({game})=>resetTowers(game,choice('tower'),'cooldown'),
   owner:({game})=>resetTowers(game,choice('tower'),'owner'),
   clear:({game})=>{
-    if (stopPressure(game)) {
-      engine.setChargeBreakthrough(game,false);
-      engine.setCollectiveRetreat(game,false);
-      engine.setPressureExperiment(game,false);
-    }
-    if (stopTrial(game)) engine.setRetreatExperiment(game,false);
+    stopPressure(game);
+    stopTrial(game);
+    engine.resetCombatTrial(game);
     return clearBoard(game);
   },
   order:issueManualOrder
@@ -712,6 +709,7 @@ for (const [id,version] of Object.entries(versions)) field('pressure-'+id).oncli
   const scene=selectedPressure();
   const deferred=!scene.charge && value('pressure-hits')==='deferred';
   runTraining(scene,(game,scene)=>{
+    if (id==='a') engine.setCombatReference(game);
     const placement=retreatScenes.includes(scene)
       ? placeRetreatScene(game,scene,engine,executeOrder)
       : placePressureScene(game,scene,engine,executeOrder,{deferred});
@@ -719,10 +717,6 @@ for (const [id,version] of Object.entries(versions)) field('pressure-'+id).oncli
     const label=version+' · '+scene.label+' · Frappes '+(deferred ? 'différées' : 'actives');
     if (scene.charge) {
       trackCharge(game,label,markers,placement,engine);
-      if (id==='h') {
-        engine.setCollectiveRetreat(game,true);
-        engine.setChargeBreakthrough(game,true);
-      }
       return;
     }
     const observe=trackPressure(game,label,id,markers,placement.center?.id);

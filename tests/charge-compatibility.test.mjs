@@ -1,22 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {withRetreat} from '../dev/admin/retreat-experiment.mjs';
-import {withPressure} from '../dev/admin/pressure-experiment.mjs';
-import {withCollectiveRetreat} from '../dev/admin/collective-retreat.mjs';
-import {withChargeBreakthrough} from '../dev/admin/charge-breakthrough.mjs';
+import {withReference,withCombatTrials} from '../dev/admin/pressure-experiment.mjs';
 import {chargeScenes} from '../dev/admin/charge-scenes.js';
 import {dt,fixture,loadEngines,seed} from './combat-reference.mjs';
 import {preparePressure} from './pressure-comparison.mjs';
 
-const transform=source=>withChargeBreakthrough(withCollectiveRetreat(withPressure(withRetreat(source))));
-const field=await loadEngines({transform:source=>transform(source)+
+const field=await loadEngines({transform:source=>source+
   '\nexport const speedOf=unit=>mountedSpeed.get(unit)??0;'});
-const reference=await loadEngines({training:'ground'});
-const experiment=await loadEngines({training:'ground',transform});
+const reference=await loadEngines({training:'ground',transform:withReference});
+const live=await loadEngines({training:'ground'});
+const trials=await loadEngines({training:'ground',transform:withCombatTrials});
 
 function ride(runtime) {
   const {game,order,engine}=fixture(runtime,0,false);
-  engine.setChargeBreakthrough(game,true);
   game.villages[0].cavalry.stock.push(1);
   order(0,{action:'deploy',troop:'cavalry',formation:'free',x:14,z:30});
   const [rider]=game.units;
@@ -59,7 +55,7 @@ function replay(runtime,enabled,id='H1') {
   const line=chargeScenes.find(scene=>scene.id==='H1');
   const scene=id==='attack' ? {...line,charge:false} : chargeScenes.find(scene=>scene.id===id);
   const {game,attackers,defenders}=preparePressure(runtime,scene);
-  engine.setChargeBreakthrough?.(game,enabled);
+  if (!enabled) engine.setCombatReference?.(game);
   let state=seed;
   const random=Math.random;
   Math.random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
@@ -83,20 +79,20 @@ function replay(runtime,enabled,id='H1') {
 
 test('disabled breakthrough reproduces 7A and combat observation preserves the active charge',()=>{
   const baseline=replay(reference.plain,false);
-  compare(replay(experiment.plain,false),baseline);
-  const active=replay(experiment.plain,true);
+  compare(replay(trials.plain,false),baseline);
+  const active=replay(live.plain,true);
   assert.ok(active.some((frame,i)=>frame!==baseline[i]));
-  compare(replay(experiment.observed,true),active);
+  compare(replay(live.observed,true),active);
+  compare(replay(trials.plain,true),active);
 });
 
 test('planted pikes preserve the 7A trajectory through the interception',()=>{
-  compare(replay(experiment.plain,true,'H3'),replay(reference.plain,false,'H3'));
+  compare(replay(live.plain,true,'H3'),replay(reference.plain,false,'H3'));
 });
 
 test('a public rally after impact supersedes the return to the original fight',()=>{
-  const {engine,executeOrder}=experiment.plain;
-  const {game,attackers,defenders,red}=preparePressure(experiment.plain,chargeScenes.find(s=>s.id==='H1'));
-  engine.setChargeBreakthrough(game,true);
+  const {engine,executeOrder}=live.plain;
+  const {game,attackers,defenders,red}=preparePressure(live.plain,chargeScenes.find(s=>s.id==='H1'));
   const squad=game.squads.find(s=>s.id===attackers[0].squad);
   for (let i=0;i<100 && squad.chargePhase!=='melee';i++) engine.step(game,dt);
   assert.equal(squad.chargePhase,'melee');
@@ -112,5 +108,5 @@ test('a public rally after impact supersedes the return to the original fight',(
 });
 
 test('ordinary mounted attacks keep 7A motion even with a long approach',()=>{
-  compare(replay(experiment.plain,true,'attack'),replay(reference.plain,false,'attack'));
+  compare(replay(live.plain,true,'attack'),replay(reference.plain,false,'attack'));
 });

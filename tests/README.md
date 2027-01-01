@@ -366,6 +366,14 @@ La suite complète passe de 695 à 739 tests réussis. La caractérisation face 
 
 ## Refonte tactique · Étape 7B sur `test7b`
 
+La version intégrée applique ensemble la pression et la percée en solo et en duel. Lancer `node --test tests/live-combat.test.mjs tests/charge-breakthrough.test.mjs tests/charge-compatibility.test.mjs`. Le [test du jeu courant](live-combat.test.mjs) importe directement le moteur et les ordres. Il déploie les escouades, les rapproche sur terrain libre après stabilisation puis vérifie la poussée et la traversée à partir des ordres invités et des états transmis. La répétition du même ordre de charge conserve son résultat.
+
+Pour contrôler l’interface en duel HTTP local, déployer les chevaliers chez l’hôte et la cavalerie chez l’invité. Après les deux votes de préparation, attendre qu’une cible soit visible. Depuis l’onglet invité, faire un clic droit sur un cavalier, choisir **Charge an enemy squad** et cliquer sur un chevalier. Comparer la course et le choc dans les deux vues. Distinguer l’acceptation de l’ordre du franchissement. Une défense sur deux rangs peut arrêter les cavaliers.
+
+Dans la console, les [contrôles de pression](pressure-physics.test.mjs) vérifient aussi le passage de 7B.1 à l’observation sur une même partie puis le rétablissement du jeu courant à la sortie du mode d’observation.
+
+Les relevés ci-dessous décrivent les contrôles successifs. Le [banc](pressure-comparison.mjs) sélectionne explicitement les témoins historiques. Le mode `--collective` conserve la charge historique pour isoler les effets de l’infanterie. Les scènes H en 7B.2 utilisent les deux mécanismes du jeu courant.
+
 ### Pression collective en observation
 
 Le premier point de contrôle de 7B.2 couvre les situations, les chaînes d’appuis et le bilan des efforts. Le [contrat du moteur](../docs/design/movement-engine-architecture.md#pression-collective-en-observation) décrit le calcul. Pour examiner les liens sur le terrain, suivre le [parcours de la console](../dev/admin/README.md#appuis-et-pression). Dans la section historique **Expérience de recul individuel** ci-dessous, « 7B » désigne 7B.1.
@@ -408,7 +416,7 @@ En C1, les rangs espacés donnent 1,00 puis 1,60 à 0,55 s et 1,95 à 1,20 s. En
 
 ### Recul collectif et progression
 
-Le deuxième contrôle couvre la déformation du front et la réaction aux ouvertures. Voir le [parcours en solo](../dev/admin/README.md#recul-collectif) et le [contrat de déplacement](../docs/design/movement-engine-architecture.md#recul-collectif-et-progression-en-solo). Depuis la racine, sous Node 24, choisir les essais à reproduire.
+Le deuxième contrôle couvre la déformation du front et la réaction aux ouvertures. Voir le [parcours en solo](../dev/admin/README.md#recul-collectif) et le [contrat de déplacement](../docs/design/movement-engine-architecture.md#recul-collectif-et-progression). Depuis la racine, sous Node 24, choisir les essais à reproduire.
 
 ```sh
 node --test tests/collective-retreat.test.mjs tests/pressure-comparison.test.mjs dev/admin/pressure-view.test.mjs dev/admin/admin.test.mjs
@@ -597,11 +605,11 @@ En **H1**, les essais à 25, 50, 100 et 200 ms contrôlent la vitesse retenue et
 
 Pour isoler la profondeur, un même cavalier charge **H2** avec et sans les deux rangs de soutien. Il passe seulement après leur disparition. Les témoins comprennent aussi la ligne au mur, le manque d’élan, les piques au centre avec deux ailes exposées, le changement de cible, l’ordre de parcours inversé et une ligne en mouvement. La [compatibilité](charge-compatibility.test.mjs) couvre le déploiement, la reprise sur ordre, le mode désactivé, les vues des deux camps et la parité avec le journal de combat.
 
-**Limite de H4.** Les cavaliers en surnombre sur un même passage peuvent rester en mêlée. Dans les relevés des six premières secondes, cinq atteignent l’arrière à 25, 50 et 100 ms. À 200 ms, trois seulement dégagent le front et poursuivent jusqu’à quatre tuiles derrière lui. La sensibilité au pas long et les virages près des obstacles restent à examiner avant une adoption.
+**Limite de H4.** Les cavaliers en surnombre sur un même passage peuvent rester en mêlée. Dans les relevés des six premières secondes, cinq atteignent l’arrière à 25, 50 et 100 ms. À 200 ms, trois seulement dégagent le front et poursuivent jusqu’à quatre tuiles derrière lui. La sensibilité au pas long et les virages près des obstacles restent à examiner lors des prochains réglages.
 
 ### Expérience de recul individuel
 
-7A reste la référence validée. Le [prototype](../dev/admin/retreat-experiment.mjs) s’active uniquement pour la partie d’essai en solo ou pour une répétition du banc. Le [contrat expérimental](../docs/design/movement-engine-architecture.md#expérience-de-recul-individuel-en-solo) décrit son insertion dans le déplacement commun. La décision appartient à Bryan.
+7A est le témoin sans recul. Le [prototype](../dev/admin/retreat-experiment.mjs) s’active uniquement pour la partie d’essai en solo ou pour une répétition du banc. Le [contrat expérimental](../docs/design/movement-engine-architecture.md#expérience-de-recul-individuel-en-solo) décrit son insertion dans le déplacement commun. Ce recul individuel reste réservé aux comparaisons.
 
 Depuis la racine avec Node 24, lancer les vérifications et les mesures séparément.
 

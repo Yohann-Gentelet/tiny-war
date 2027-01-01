@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import test,{beforeEach} from 'node:test';
-import {withRetreat} from '../dev/admin/retreat-experiment.mjs';
-import {withPressure} from '../dev/admin/pressure-experiment.mjs';
-import {withCollectiveRetreat} from '../dev/admin/collective-retreat.mjs';
-import {withChargeBreakthrough} from '../dev/admin/charge-breakthrough.mjs';
+import {withReference} from '../dev/admin/pressure-experiment.mjs';
 import {chargeScenes} from '../dev/admin/charge-scenes.js';
 import {loadEngines,seed} from './combat-reference.mjs';
 import {preparePressure} from './pressure-comparison.mjs';
 
 const {plain}=await loadEngines({training:'ground',transform:source=>
-  withChargeBreakthrough(withCollectiveRetreat(withPressure(withRetreat(source))))+
+  source+
   '\nexport const retainedSpeed=u=>mountedSpeed.get(u)??0;'});
+const {plain:reference}=await loadEngines({training:'ground',transform:withReference});
 const {engine,executeOrder}=plain;
 const clearance=engine.cavalry.radius+engine.soldier.radius;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -22,7 +20,8 @@ beforeEach(t=>{
 
 function encounter(id='H1',{dt=.05,enabled=true,one=false,...options}={}) {
   const scene=chargeScenes.find(scene=>scene.id===id);
-  const actors=preparePressure(plain,one ? {...scene,attack:{...scene.attack,width:1}} : scene,options);
+  const runtime=enabled ? plain : reference;
+  const actors=preparePressure(runtime,one ? {...scene,attack:{...scene.attack,width:1}} : scene,options);
   const {game,attackers,defenders,sign,front}=actors;
   const start=game.time;
   const places=defenders.map(({x,z})=>({x,z}));
@@ -31,11 +30,9 @@ function encounter(id='H1',{dt=.05,enabled=true,one=false,...options}={}) {
   const guard=game.squads.find(s=>s.id===front[0].squad);
   const displaced=()=>Math.max(...defenders.map((u,i)=>distance(u,places[i])));
   const through=()=>attackers.filter(u=>u.hp>0 && sign*u.z>back+clearance && Math.abs(u.x)<=width);
-  engine.setCollectiveRetreat(game,enabled);
-  engine.setChargeBreakthrough(game,enabled);
   function until(time,check) {
     while (game.time-start+1e-7<time) {
-      engine.step(game,dt);
+      runtime.engine.step(game,dt);
       check?.(game.time-start);
     }
   }
@@ -74,7 +71,7 @@ for (const dt of [.025,.05,.1,.2]) {
   });
 }
 
-test('the same public charge in 7A and in the trial, with a larger mounted front',()=>{
+test('the same public charge in 7A and in the live engine, with a larger mounted front',()=>{
   for (const id of ['H1','H4']) {
     const reference=encounter(id,{enabled:false}),trial=encounter(id);
     reference.until(5);

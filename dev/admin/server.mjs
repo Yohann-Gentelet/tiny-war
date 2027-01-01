@@ -5,10 +5,7 @@ import {serveAsset, serveGame} from '../../server.mjs';
 import {DAY_MINUTES_PER_SECOND} from '../../dist/day-night.js';
 import {instrumentCombat} from './combat-instrumentation.mjs';
 import {developmentOrders,trainingPlacement,trainingTerrain} from './training-placement.mjs';
-import {withRetreat} from './retreat-experiment.mjs';
-import {withPressure} from './pressure-experiment.mjs';
-import {withCollectiveRetreat} from './collective-retreat.mjs';
-import {withChargeBreakthrough} from './charge-breakthrough.mjs';
+import {withCombatTrials} from './pressure-experiment.mjs';
 
 const clientFiles=new Map([
   ['training-ground.js','text/javascript'],
@@ -75,8 +72,7 @@ function frozenDay(state,time) {
 
 export function developmentGame(source) {
   source=trainingPlacement(source.replaceAll('\r\n','\n'));
-  source=withCollectiveRetreat(withPressure(withRetreat(source)));
-  source=withChargeBreakthrough(source);
+  source=withCombatTrials(source);
   for (const [before,after] of [
     ['nextWaveAt:WAVE_INTERVAL', 'nextWaveAt:0'],
     ['  else spawnWave(s);\n  return s;', '  return s;'],

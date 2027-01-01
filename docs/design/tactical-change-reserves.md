@@ -2,7 +2,7 @@
 
 ## Reprise rapide
 
-**Étapes 4 et 5 validées avec réserves. Étapes 6 et 7A validées. Expérience 7B autorisée, décision en attente.** Les pistes ci-dessous restent à discuter avec Bryan. La validation d’une étape laisse ses réserves ouvertes jusqu’à une nouvelle décision explicite.
+**Étapes 4 et 5 validées avec réserves. Étapes 6 et 7A validées. Version collective 7B.2 validée pour le jeu et les duels.** Les pistes ci-dessous restent à discuter avec Bryan. La validation d’une étape laisse ses réserves ouvertes jusqu’à une nouvelle décision explicite.
 
 | Étape | État | Sujet à reprendre |
 | --- | --- | --- |
@@ -15,10 +15,10 @@
 | 6 · Couverture des boucliers | Validée | [Recette de l’étape 6](../../tests/README.md#couverture-des-boucliers) |
 | 7A · Formations sans recul | Validée | [Résultats et référence](../../tests/README.md#formations-sans-recul-individuel) et [observations différées](#revue-de-la-version-sans-recul) |
 | 7B.1 · Recul individuel | Prototype conservé | [Comparaison](../../tests/README.md#expérience-de-recul-individuel) et [essais en solo](../../dev/admin/README.md#recul-individuel) |
-| 7B.2 · Pression collective | Deux premiers contrôles validés. Décision en attente | [Reprise](reprise-7b.md) et [grandes batailles](../../dev/admin/README.md#grandes-batailles) |
-| 7B.2 · Charge de cavalerie | Expérience en solo, à évaluer | [Essais H1 à H4](../../dev/admin/README.md#percée-de-cavalerie) et [résultats](../../tests/README.md#percée-de-cavalerie) |
+| 7B.2 · Pression collective | Validée et intégrée | [Reprise](reprise-7b.md) et [grandes batailles](../../dev/admin/README.md#grandes-batailles) |
+| 7B.2 · Charge de cavalerie | Validée et intégrée | [Essais H1 à H4](../../dev/admin/README.md#percée-de-cavalerie) et [résultats](../../tests/README.md#percée-de-cavalerie) |
 
-**Branches.** La référence 7A est `dc9ae50` sur `tactical-change`. Après l’interruption, Bryan a demandé de conserver l’expérience et son [document de reprise](reprise-7b.md) dans un commit sur une nouvelle branche `test7b` et de la pousser. Cette autorisation concerne cette sauvegarde. Ne pas fusionner dans `tactical-change` ni basculer sur `jib`. Vérifier `git status --short --branch` et préserver le travail local avant toute intervention.
+**Branches.** Le commit `dc9ae50` reste la référence historique de 7A. La branche `test7b` a servi à isoler les expériences et leur [document de reprise](reprise-7b.md). Après validation de 7B.2, Bryan a autorisé son intégration sur `test7b`, puis sa fusion dans `tactical-change`. La publication reste une opération distincte.
 
 **Références.** Le [plan de refonte du combat tactique](https://chatgpt.com/space/page_5732853ccd5c8191b8ab1da59c62baef) définit l’ordre des étapes. Le [contrat du moteur](movement-engine-architecture.md) décrit le comportement en place. Lire la section concernée et les [recettes de test](../../tests/README.md) avant de proposer un changement. Avancer une étape à la fois et soumettre les décisions de conception à Bryan.
 
@@ -92,4 +92,4 @@ Pour la reprise, lire le [contrat des boucliers](movement-engine-architecture.md
 
 Bryan a validé 7A et signalé des comportements qui dépendent de la situation. Il souhaite les reprendre au cas par cas après la refonte. Les cas précis restent à décrire avec lui. Les comparaisons de la Ligne et du Bloc éclairent les observations 4B et 5A. Les trois réserves 4A, 4B et 5A restent ouvertes. Repartir des [essais de formations](../../dev/admin/README.md#essais-de-formations) et du [contrat des ouvertures](movement-engine-architecture.md#ouvertures-locales-en-assaut).
 
-Le jeu reste en 7A pendant la revue. La première expérience de recul individuel est conservée comme témoin. Bryan a validé le calcul des appuis et des efforts, puis le recul coordonné, la progression dans l’espace libéré et les relèves lors des affrontements entre Ligne et Bloc. Il a demandé une légère augmentation de la réactivité et des scénarios de plus grande ampleur. Après le troisième contrôle, Bryan a retenu le raffinement de l’expérience. Le [contrôle de percée](../../tests/README.md#percée-entre-deux-défenseurs-vivants) examine la continuité des appuis et les intervalles entre défenseurs vivants. Attendre sa décision avant toute intégration.
+Pendant la revue, le jeu est resté en 7A. La première expérience de recul individuel est conservée comme témoin. Bryan a validé le calcul des appuis et des efforts, puis le recul coordonné, la progression dans l’espace libéré et les relèves lors des affrontements entre Ligne et Bloc. Il a demandé une légère augmentation de la réactivité et des scénarios de plus grande ampleur. Après le troisième contrôle, Bryan a retenu le raffinement de l’expérience. Le [contrôle de percée](../../tests/README.md#percée-entre-deux-défenseurs-vivants) examine la continuité des appuis et les intervalles entre défenseurs vivants. Bryan a ensuite validé l’intégration conjointe de la pression et de la percée de cavalerie. Les prochains réglages se feront au cas par cas.

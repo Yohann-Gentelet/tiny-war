@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as engine from '../dist/game.js?v=horse-archer1';
+import * as engine from '../dist/game.js?v=breakthrough1';
 import {executeOrder} from '../dist/duel-orders.js';
 import {fixture,loadEngines} from './combat-reference.mjs';
 

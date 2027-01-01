@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {canSee, concealed, create, step} from '../dist/game.js';
+import {canSee, concealed, create, step} from '../dist/game.js?v=breakthrough1';
 import {AI_DIFFICULTIES, DEFAULT_DIFFICULTY, createOpponent} from '../dist/opponent.js';
 
 function play(game, commands, seconds) {

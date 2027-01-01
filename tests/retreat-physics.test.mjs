@@ -13,7 +13,7 @@ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} vs ${b}`);
 function contact({team=0,x=0,z=0,enabled=true,defender={},count=2,spacing=count===1 ? 1.08 : .90}={}) {
   const setup=fixture(plain,team,false);
   const {game,place,deploy}=setup,events=[];
-  if (enabled) engine.setRetreatExperiment(game,true,event=>events.push(event));
+  engine.setRetreatExperiment(game,enabled,event=>events.push(event));
   const [unit]=place(deploy(team,defender),x,z);
   const enemies=place(deploy(1-team,{count}),x,z+(team ? 1 : -1)*spacing);
   const step=(duration=dt)=>engine.step(game,duration);

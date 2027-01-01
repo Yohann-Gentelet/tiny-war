@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {create,deploy,linkSquads,mergeSelectedSquads,mergeSquads,orderTrajectories,
-  rallySquads,setPosture,snapshot,splitSquad,step} from '../dist/game.js?v=horse-archer1';
+  rallySquads,setPosture,snapshot,splitSquad,step} from '../dist/game.js?v=breakthrough1';
 import {hostOrders} from '../dist/duel-orders.js';
 
 function field(phased=false) {

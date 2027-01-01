@@ -89,8 +89,8 @@ test('only the development host gets the console and production serves the origi
   assert.equal((await request(serveDevelopment,'/dev/admin/server.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/dev/admin/retreat-experiment.mjs')).status,404);
   assert.equal((await request(serveDevelopment,'/dev/admin/pressure-experiment.mjs')).status,404);
-  assert.equal((await request(serveDevelopment,'/dev/admin/collective-retreat.mjs')).status,404);
-  assert.equal((await request(serveDevelopment,'/dev/admin/charge-breakthrough.mjs')).status,404);
+  assert.equal((await request(serveGame,'/front-pressure.js')).status,200);
+  assert.equal((await import('../../dist/game.js')).setCombatReference,undefined);
   assert.equal((await import('../../dist/game.js')).setChargeBreakthrough,undefined);
   assert.equal((await import('../../dist/game.js')).setPressureExperiment,undefined);
   assert.equal((await import('../../dist/game.js')).setCollectiveRetreat,undefined);
@@ -369,10 +369,11 @@ test('paired solo trials match the measured positions, losses and retreats on th
   const {retreatScenes,placeRetreatScene}=await import(moduleUrl(body));
   const {loadEngines}=await import('../../tests/combat-reference.mjs');
   const {withRetreat}=await import('./retreat-experiment.mjs');
+  const {withReference}=await import('./pressure-experiment.mjs');
   const poses=state=>state.units.map(u=>[u.id,u.team,u.type,u.x,u.z,u.heading,u.hp,u.order,u.planted]);
   assert.equal((await import('../../dist/game.js')).setRetreatExperiment,undefined);
   for (const enabled of [false,true]) {
-    const {plain}=await loadEngines({training:true,transform:enabled ? withRetreat : undefined});
+    const {plain}=await loadEngines({training:true,transform:enabled ? withRetreat : withReference});
     for (const scene of retreatScenes) {
       const game=engine.create({mapSeed:DEFAULT_MAP_SEED});
       controlOpponent(()=>assert.fail());
@@ -440,13 +441,25 @@ test('solo charges start in one rank facing a stationary front and reach it at s
     assert.equal(riders.chargePhase,'preparing');
     assert.equal(attackers.length,scene.attack.width);
     assert.ok(attackers.every(u=>u.type==='cavalry' && u.z===attackers[0].z && u.z<-10));
+    const startZ=attackers[0].z;
+    const paths=attackers.map(({x,z})=>({x,z,length:0}));
     assert.equal(front.length,scene.defense.width);
     assert.equal(defenders.length,front.length*scene.defense.depth);
     assert.equal(game.squads.find(s=>s.id===center.squad).posture,'hold');
     if (scene.defense.role==='pikeman') assert.ok(front.every(u=>u.planted));
-    for (let i=0;i<50;i++) engine.step(game,.05);
+    for (let i=0;i<50;i++) {
+      engine.step(game,.05);
+      for (const [j,{x,z}] of attackers.entries()) {
+        const path=paths[j];
+        path.length+=Math.hypot(x-path.x,z-path.z);
+        Object.assign(path,{x,z});
+      }
+    }
     assert.equal(riders.chargePhase,'charging');
-    assert.ok(attackers.every(u=>u.z>-4 && u.z<-3));
+    // Riders on the wings fan out during their run-up. Measure the actual
+    // distance covered, including their lateral approach to a visible guard.
+    assert.ok(attackers.every((u,i)=>u.z<-3 && u.z>startZ+7 && paths[i].length>8),scene.id);
+    assert.ok(attackers.some(u=>u.z>-4),scene.id);
     assert.ok(front.every(u=>Math.abs(u.z)<.01));
   }
 });
@@ -709,7 +722,7 @@ test('solo card previews and both console deployments use exact coordinates on e
 
 test('relief markers follow each rank after a march and turn without changing the order or the guest view',async()=>{
   const development=await loadDevelopmentPlacement();
-  const production={engine:await import('../../dist/game.js?v=horse-archer1'),orders:await import('../../dist/duel-orders.js')};
+  const production={engine:await import('../../dist/game.js?v=breakthrough1'),orders:await import('../../dist/duel-orders.js')};
   function run({engine,orders},team,columns) {
     const game=engine.create({season:'spring'});
     game.units=[];

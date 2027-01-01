@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,reform,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=horse-archer1';
+import {CASTLE_Z,TOWER_UNLOCK_TIME,chargeSquad,create,deploy,linkSquads,march,mergeSelectedSquads,rallySquads,redirect,reform,resizeSquad,setRally,snapshot,step,turnSquad} from '../dist/game.js?v=breakthrough1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {angleDifference,mountedStep,mountedHeadingTolerance} from '../dist/mounted-motion.js?v=movement2';
 import {advanceColumn,columnPath} from '../dist/column-path.js?v=movement2';
@@ -92,7 +92,14 @@ for (const team of [0,1]) for (const level of [1,5,10]) {
     assert.ok(Math.abs(100-foe.hp-first)<1e-7);
     assert.ok(Math.abs(game.upgradeCharge[team]-before-first)<1e-7);
     const last=foe.hp;
-    for (let i=0;i<80 && foe.hp===last;i++) tick(game,1);
+    // On a successful pass the next blow comes after the turn, on the far
+    // side. It still uses ordinary melee damage even after recovery ends.
+    let cleared=false;
+    for (let i=0;i<180 && foe.hp===last;i++) {
+      tick(game,1);
+      cleared ||= (rider.z-foe.z)*(team ? 1 : -1)>4;
+    }
+    assert.ok(cleared);
     assert.ok(Math.abs(last-foe.hp-attack*(1-resistance))<1e-7);
     const json=JSON.stringify(snapshot(game));
     for (const key of ['columnTrace','mountedSpeed','columnTargets','progressAt','riders','travelled']) assert.ok(!json.includes('"'+key+'"'));
@@ -426,6 +433,11 @@ test('the charge targets surviving members, then cannot arm rear riders after th
   const [chosen,survivor]=enemy.ids.map(id=>game.units.find(u=>u.id===id));
   Object.assign(chosen,{x:14,z:17,hp:100,hit:100});
   Object.assign(survivor,{x:14,z:18,hp:100,hit:100});
+  // Keep the survivor's defended slot with the relocated fixture. After
+  // the breakthrough it will otherwise march back to the deployment zone.
+  const [dx,dz]=enemy.slots[enemy.ids.indexOf(survivor.id)];
+  enemy.defendX=enemy.x=survivor.x-dx;
+  enemy.defendZ=enemy.z=survivor.z-dz;
   Object.assign(middle,{x:37,z:40});
   Object.assign(rear,{x:68,z:39});
   assert.ok(chargeSquad(game,0,squad.id,chosen.id).ok);

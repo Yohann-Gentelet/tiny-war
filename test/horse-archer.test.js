@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {chargeSquad,create,deploy,linkSquads,movementSquads,rallySquadKey,rallySquads,snapshot,splitOptions,step,troopStats} from '../dist/game.js?v=horse-archer1';
+import {chargeSquad,create,deploy,linkSquads,movementSquads,rallySquadKey,rallySquads,snapshot,splitOptions,step,troopStats} from '../dist/game.js?v=breakthrough1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {mountedBowDrawTime} from '../dist/troop-types.js?v=horse-archer1';
 import {createStateReceiver,createStateSender} from '../dist/state-sync.js';

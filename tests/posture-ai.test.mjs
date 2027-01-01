@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {attackSquads, canSee, concealed, create, deploy, mergeSquads, squadActiveOrder, step,
-  TOWER_UNLOCK_TIME, troops} from '../dist/game.js?v=horse-archer1';
+  TOWER_UNLOCK_TIME, troops} from '../dist/game.js?v=breakthrough1';
 import {createOpponent} from '../dist/opponent.js';
 
 function field(mapSeed) {

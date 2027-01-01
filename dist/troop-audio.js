@@ -1,5 +1,5 @@
 import {clipBuffer,combatSound,loadRecordings} from './combat-sounds.js?v=village-steps1';
-import {isSoldier} from './soldier-signals.js?v=horse-archer1';
+import {isSoldier} from './soldier-signals.js?v=breakthrough1';
 import {stonePosition} from './catapult.js?v=catapult3';
 import {isSiege} from './siege.js?v=battering-ram1';
 import {isMounted} from './troop-types.js?v=horse-archer1';

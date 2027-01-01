@@ -1,6 +1,6 @@
-import {troopStats} from './game.js?v=horse-archer1';
+import {troopStats} from './game.js?v=breakthrough1';
 import {applyVillageAction} from './village-profile.js?v=village1';
-import {AI_DIFFICULTIES} from './opponent.js?v=horse-archer1';
+import {AI_DIFFICULTIES} from './opponent.js?v=breakthrough1';
 import {createVillageView,villageBuildings,villagePoints,villagePosition} from './village-map.js?v=forest-zones1';
 
 const locations=Object.entries({...villageBuildings,...villagePoints});

@@ -4,7 +4,7 @@ import {
   upgradeProgress, upgradesRemaining, openGround, teamView, groundHeight, elevationRangeBonus, concealed,
   isPreparation, matchTime, recruitmentOpen, setPreparationReady, pursuitRadius, setPosture, squadActiveOrder,
   archerReach, rallyGoal, rallySquads, turnSquad
-} from './game.js?v=horse-archer1';
+} from './game.js?v=breakthrough1';
 import {CLIFF_RISE} from './terrain.js?v=forest-zones1';
 import {hasBow,isMounted} from './troop-types.js?v=horse-archer1';
 

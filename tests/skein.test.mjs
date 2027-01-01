@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {create,deploy,mergeSelectedSquads,previewFormationResize,rallySquads,reform,resizeSquad,
-  snapshot,step,troops,turnSquad} from '../dist/game.js?v=horse-archer1';
+  snapshot,step,troops,turnSquad} from '../dist/game.js?v=breakthrough1';
 import {hostOrders} from '../dist/duel-orders.js';
 import {formationColumns,formationSlots,rankStep,supportsFormation} from '../dist/formations.js';
 

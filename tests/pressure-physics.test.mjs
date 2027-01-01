@@ -40,6 +40,28 @@ test('a missing or ambiguous observation point fails before loading the in-memor
   }
 });
 
+test('switching from individual retreat to observation removes the previous rule on the same board',()=>{
+  const {game,blue,step}=board({distance:.90,attack:{count:2}});
+  const retreats=[],frames=[];
+  engine.setRetreatExperiment(game,true,event=>retreats.push(event));
+  engine.setPressureExperiment(game,true,frame=>frames.push(frame));
+  for (let i=0;i<7;i++) step();
+  assert.equal(frames.length,7);
+  assert.equal(retreats.length,0);
+  near(blue[0].z,0);
+});
+
+test('leaving observation restores live pressure on the same board',()=>{
+  const {game,blue,step,press}=board({distance:touch,attack:{count:2}});
+  press();
+  for (const unit of game.units) unit.hit=100;
+  for (let i=0;i<20;i++) step();
+  near(blue[0].z,0);
+  engine.setPressureExperiment(game,false);
+  for (let i=0;i<40;i++) assert.equal(step(),undefined);
+  assert.ok(blue[0].z>0);
+});
+
 test('body contact uses clearance and the stopping margin independently of weapon reach',()=>{
   for (const [distance,count] of [[touch,2],[1.12,2],[1.121,0],[1.4,0]]) {
     const {press,step}=board({distance});

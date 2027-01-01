@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {executeOrder,hostOrders} from '../dist/duel-orders.js';
-import {create,orderTrajectories,snapshot,step} from '../dist/game.js?v=horse-archer1';
+import {create,orderTrajectories,snapshot,step} from '../dist/game.js?v=breakthrough1';
 
 function encounter(linked) {
   const game=create({season:'summer'});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as engine from '../dist/game.js?v=horse-archer1';
+import * as engine from '../dist/game.js?v=breakthrough1';
 import {executeOrder} from '../dist/duel-orders.js';
 import {rankStep} from '../dist/formations.js';
 import {attackScenarios} from './combat-attack.mjs';
@@ -71,11 +71,14 @@ for (const action of actions) {
       const flank=Math.max(...original.map(unit=>Math.abs(unit.x)));
       for (const unit of game.units) unit.hit=100; // No deaths or knockback can open a gap.
       attack(context,action,attackers[0],target);
-      let reached=false;
+      let reached=false,yielded=false;
       for (let tick=0;tick<10/dt;tick++) {
         const before=attackers.map(({x,z})=>({x,z}));
         engine.step(game,dt);
-        assert.ok(defenders.every((unit,i)=>distance(unit,original[i])<1e-6),'The held line was pushed apart');
+        // Two intact ranks can give ground without opening a file.
+        assert.ok(defenders.every((unit,i)=>distance(unit,original[i])<soldier.radius),
+          'A defender lost its place in an evenly matched front');
+        if (defenders.some((u,i)=>(u.z-original[i].z)*direction>.1)) yielded=true;
         for (const [i,unit] of attackers.entries()) {
           const start=before[i];
           if (start.z*direction>=0 || unit.z*direction<0) continue;
@@ -85,6 +88,7 @@ for (const action of actions) {
         if (attackers.some(unit=>distance(unit,defenders[4])<=2*soldier.radius+.08)) reached=true;
       }
       assert.ok(reached,'No attacker reached the middle of the front');
+      assert.ok(yielded,'The line never gave ground under sustained pressure');
     }
   });
 

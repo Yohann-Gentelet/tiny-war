@@ -2,9 +2,9 @@ import {
   attackSquads, chargeSquad, chooseSpecialization, deploy, deploymentPreview, groupSquads, isPosture, isPreparation, linkSquads,
   mergeSelectedSquads, mergeSquads, moveStagedSquads, placeBarricade, rallySquads, redirect, reform,
   recruitmentOpen, resizeSquad, setPikes, setPosture, setPreparationReady, splitSquad, turnSquad, ungroupSquad, unlinkSquads, upgrade
-} from './game.js?v=horse-archer1';
+} from './game.js?v=breakthrough1';
 
-export const RULES_VERSION = 65;
+export const RULES_VERSION = 66;
 export const DEPLOYMENT_FAILURE = 'The formation is blocked or the squad is unavailable.';
 
 // A player places a squad. Only a separate field order can send it marching.
